@@ -985,7 +985,7 @@
   "settings.universalPins.title": "Evrensel sabitlemeler",
   "settings.universalPins.subtitle": "Bir grubun lideri de dahil olmak üzere her gruptan sabitlenmiş botları kenar çubuğunun üst kısmında tutun. Listenin geri kalanı kaydırılırken onlar orada kalır.",
   "settings.sectionPins.title": "Departman içinde sabitle",
-  "settings.sectionPins.subtitle": "Bir departmandaki sabitlenmiş bot, kenar çubuğunun üstü yerine o departmanın en üstünde kalır ve departman daraltıldığında da görünür.",
+  "settings.sectionPins.subtitle": "Bir departmandaki sabitlenmiş bot, kenar çubuğunun üstü yerine o departmanın en üstünde kalır ve departman daraltıldığında da görünür. Evrensel sabitlemeler açık olsa da departmandaki botlar bu ayara uyar.",
   "settings.notificationSounds.title": "Bildirim sesleri",
   "settings.notificationSounds.subtitle": "Bir ajan işini bitirdiğinde veya size ihtiyaç duyduğunda bu bilgisayarın uyarı sesini çalın. Bildirimleri koruyup zil sesini kapatmak için devre dışı bırakın — ajanın sizinle zaten konuştuğu bir aramada kullanışlıdır.",
   "settings.notificationSounds.play": "Bildirim sesleri",

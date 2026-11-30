@@ -25,7 +25,7 @@ export function windowEntries(windowPref: WindowPref): SettingEntry[] {
       "Show pinned bots as circles", "Show pinned bots as rows"),
     flag("appearance.universalPins", "Universal pins", "Pinned bots stay pinned in every place on the rail.", "layout", ["universal pins", "pins everywhere"],
       "Keep pinned bots pinned in every place", "Pin bots in each place on its own"),
-    flag("appearance.sectionPins", "Keep pins in their department", "A pinned bot in a department stays at the top of that department, and still shows when the department is folded.", "layout",
+    flag("appearance.sectionPins", "Keep pins in their department", "A pinned bot in a department stays at the top of that department, and still shows when the department is folded. Department bots follow this even with appearance.universalPins on; Simple mode ignores it.", "layout",
       ["pin in department", "pin in group", "pin in team", "section pins"],
       "Keep pinned bots at the top of their own department", "Lift pinned bots out of their department to the top of the sidebar"),
     windowPref("appearance.pinnedPages", "Pinned pages", "Web pages pinned beside the chat. Send the full list; chat pages pinned from a conversation stay.", "layout",

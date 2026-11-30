@@ -1817,7 +1817,7 @@
   "settings.universalPins.title": "全局置顶",
   "settings.universalPins.subtitle": "把各群组中置顶的机器人（包括群组的参谋长）固定显示在侧栏顶部。列表其余部分滚动时，它们始终留在原位。",
   "settings.sectionPins.title": "在部门内置顶",
-  "settings.sectionPins.subtitle": "部门中置顶的机器人会留在该部门顶部，而不是侧栏顶部；部门折叠时也会显示。",
+  "settings.sectionPins.subtitle": "部门中置顶的机器人会留在该部门顶部，而不是侧栏顶部；部门折叠时也会显示。即使开启“全局置顶”，部门中的机器人也会按此设置显示。",
   "settings.notificationSounds.title": "通知音效",
   "settings.notificationSounds.subtitle": "当机器人完成工作或需要你时，播放这台电脑的提示音。关闭后仍保留横幅通知，只是没有提示音（通话时很实用，因为机器人已经在和你说话）。",
   "settings.notificationSounds.play": "通知音效",

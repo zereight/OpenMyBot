@@ -1427,7 +1427,7 @@
   "settings.universalPins.title": "Uniwersalne przypięcia",
   "settings.universalPins.subtitle": "Przypięte boty z każdej grupy są na górze panelu bocznego, w tym szef grupy. Pozostają tam, gdy reszta listy się przewija.",
   "settings.sectionPins.title": "Przypięcia w dziale",
-  "settings.sectionPins.subtitle": "Przypięty bot z działu zostaje na górze tego działu zamiast na górze panelu bocznego i jest widoczny także po zwinięciu działu.",
+  "settings.sectionPins.subtitle": "Przypięty bot z działu zostaje na górze tego działu zamiast na górze panelu bocznego i jest widoczny także po zwinięciu działu. Boty z działów stosują się do tego także wtedy, gdy Uniwersalne przypięcia są włączone.",
   "settings.notificationSounds.title": "Dźwięki powiadomień",
   "settings.notificationSounds.subtitle": "Odtwarzaj dźwięk alertu tego komputera, gdy agent kończy pracę lub cię potrzebuje. Wyłącz, aby zachować banery, ale stracić dzwonek — przydatne podczas rozmowy, gdy agent już z tobą rozmawia.",
   "settings.notificationSounds.play": "Dźwięki powiadomień",

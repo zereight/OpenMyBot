@@ -1705,7 +1705,7 @@
   "settings.universalPins.title": "全域釘選",
   "settings.universalPins.subtitle": "將所有聊天室中釘選的機器人（包括聊天室的幕僚長）固定在側邊欄頂端。捲動其餘清單時，它們會保持在原位。",
   "settings.sectionPins.title": "在部門內釘選",
-  "settings.sectionPins.subtitle": "部門中釘選的機器人會留在該部門頂端，而不是側邊欄頂端；部門收合時也會顯示。",
+  "settings.sectionPins.subtitle": "部門中釘選的機器人會留在該部門頂端，而不是側邊欄頂端；部門收合時也會顯示。即使開啟「全域釘選」，部門中的機器人也會依照此設定。",
   "settings.notificationSounds.title": "通知音效",
   "settings.notificationSounds.subtitle": "當機器人完成工作或需要你時，播放這台電腦的提示音。關閉後仍會保留橫幅通知，但不會發出提示音 — 在通話中很實用，因為機器人已經在對你說話了。",
   "settings.notificationSounds.play": "通知音效",
