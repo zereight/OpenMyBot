@@ -1578,6 +1578,8 @@
   "settings.pinnedCircles.subtitle": "固定したボットを Grok Bot のような大きなアバターで表示します。サイドバーを広げると、1 行に多く表示できます。",
   "settings.universalPins.title": "すべてのグループの固定ボット",
   "settings.universalPins.subtitle": "各グループのチーフを含め、すべてのグループの固定ボットをサイドバー上部に表示します。一覧のほかの部分をスクロールしても残ります。",
+  "settings.sectionPins.title": "部署内で固定",
+  "settings.sectionPins.subtitle": "部署に属する固定ボットは、サイドバー上部ではなくその部署の先頭に表示されます。部署を折りたたんでも表示されます。",
   "settings.notificationSounds.title": "通知音",
   "settings.notificationSounds.subtitle": "エージェントの完了時や対応が必要なときに、このコンピューターの通知音を鳴らします。オフにするとバナーだけが表示され、音は鳴りません。エージェントがすでに話しかけてくる通話中に便利です。",
   "settings.notificationSounds.play": "通知音",

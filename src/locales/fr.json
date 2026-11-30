@@ -3675,6 +3675,8 @@
   "settings.threadDisplay.title": "Fils",
   "settings.threads.title": "Fils en parallèle",
   "settings.universalPins.subtitle": "Garder les bots épinglés de chaque groupe en haut de la barre latérale, y compris le chef d'un groupe. Ils y restent pendant que le reste de la liste défile.",
+  "settings.sectionPins.title": "Épingles dans le département",
+  "settings.sectionPins.subtitle": "Un bot épinglé d'un département reste en haut de ce département plutôt qu'en haut de la barre latérale, et reste visible quand le département est replié.",
   "settings.universalPins.title": "Épingles universelles",
   "settings.userBubbles.aria": "Colorer mes messages avec la couleur du bot",
   "settings.userBubbles.simpleTitle": "Utiliser la couleur du bot pour mes messages",

@@ -3955,6 +3955,8 @@
   "settings.theme.lightOrDark": "Світла чи темна",
   "settings.theme.title": "Тема",
   "settings.universalPins.subtitle": "Тримати закріплених ботів з кожної групи вгорі бічної панелі, разом із головою групи. Вони лишаються там, поки решта списку прокручується.",
+  "settings.sectionPins.title": "Закріплення у відділі",
+  "settings.sectionPins.subtitle": "Закріплений бот із відділу лишається вгорі цього відділу, а не вгорі бічної панелі, і його видно навіть тоді, коли відділ згорнуто.",
   "settings.universalPins.title": "Універсальні закріплення",
   "settings.userBubbles.aria": "Фарбувати мої повідомлення кольором бота",
   "settings.userBubbles.simpleTitle": "Колір бота для моїх повідомлень",

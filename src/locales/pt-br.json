@@ -1775,6 +1775,8 @@
   "settings.pinnedCircles.subtitle": "Mostra os bots fixados como avatares grandes, como no Grok Bot. Com a barra lateral mais larga, cabem mais em cada linha.",
   "settings.universalPins.title": "Fixados de todas as equipes",
   "settings.universalPins.subtitle": "Mantém os bots fixados de todas as equipes no topo da barra lateral, inclusive o chefe de cada equipe. Eles ficam lá enquanto o resto da lista rola.",
+  "settings.sectionPins.title": "Fixados dentro da equipe",
+  "settings.sectionPins.subtitle": "Um bot fixado de uma equipe fica no topo dessa equipe em vez do topo da barra lateral, e continua visível quando a equipe está recolhida.",
   "settings.notificationSounds.title": "Sons de notificação",
   "settings.notificationSounds.subtitle": "Tocar o som de alerta deste computador quando um agente terminar ou precisar de você. Desligue para manter os avisos sem o som, o que ajuda durante chamadas, quando o agente já está falando com você.",
   "settings.notificationSounds.play": "Sons de notificação",

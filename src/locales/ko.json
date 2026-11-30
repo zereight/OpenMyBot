@@ -1499,6 +1499,8 @@
   "settings.pinnedCircles.subtitle": "고정된 봇을 Grok Bot처럼 큰 아바타로 보여 줘요. 사이드바를 넓히면 한 줄에 더 많이 들어가요.",
   "settings.universalPins.title": "전체 고정",
   "settings.universalPins.subtitle": "모든 그룹에서 고정한 봇을 그룹의 리더까지 포함해 사이드바 맨 위에 둬요. 나머지 목록을 스크롤해도 그 자리에 있어요.",
+  "settings.sectionPins.title": "부서 안에 고정",
+  "settings.sectionPins.subtitle": "부서에 속한 봇을 고정하면 사이드바 맨 위가 아니라 그 부서의 맨 위에 둬요. 부서를 접어도 보여요.",
   "settings.notificationSounds.title": "알림 소리",
   "settings.notificationSounds.subtitle": "에이전트가 작업을 마치거나 내가 필요할 때 이 컴퓨터의 알림음을 재생해요. 끄면 배너는 그대로 보이고 소리만 꺼져요. 에이전트가 이미 말하고 있는 통화 중에 편해요.",
   "settings.notificationSounds.play": "알림 소리",
