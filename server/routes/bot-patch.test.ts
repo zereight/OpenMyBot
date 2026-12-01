@@ -604,4 +604,22 @@ describe("PATCH /api/bots/:id toolGuardrails", () => {
     expect((await patch(bot.id, { toolGuardrails: [pushGate] })).status).toBe(200);
     expect(store.bot(bot.id)?.toolGuardrails).toEqual([pushGate]);
   });
+
+  it("takes log to enforce from a busy bot as a narrowing, and enforce to log as a loosening that needs a browser Origin while another bot works", async () => {
+    const { store, bot, patch } = fixture();
+    const watching: ToolGuardrailRule = { ...pushGate, mode: "log" };
+    expect((await patch(bot.id, { toolGuardrails: [watching] })).status).toBe(200);
+    expect(store.bot(bot.id)?.toolGuardrails).toEqual([watching]);
+    store.patchBot(store.createBot({ name: "Worker" }).id, { busy: true });
+
+    expect((await patch(bot.id, { toolGuardrails: [pushGate] })).status).toBe(200);
+    expect(store.bot(bot.id)?.toolGuardrails).toEqual([pushGate]);
+
+    expect((await patch(bot.id, { toolGuardrails: [watching] })).status).toBe(409);
+    expect(store.bot(bot.id)?.toolGuardrails).toEqual([pushGate]);
+
+    const fromUi = await patch(bot.id, { toolGuardrails: [watching] }, { headers: { origin: "http://localhost:5173" } });
+    expect(fromUi.status).toBe(200);
+    expect(store.bot(bot.id)?.toolGuardrails).toEqual([watching]);
+  });
 });

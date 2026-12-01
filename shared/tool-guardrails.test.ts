@@ -36,6 +36,12 @@ describe("parseToolGuardrails", () => {
   it("blocks every call when the stored rules cannot be read", () => {
     expect(evaluateToolGuardrails([{ id: "r" }], { tool: native("Read") })).toMatchObject({ blocked: true, ruleId: "invalid-policy" });
   });
+
+  it("keeps log as the only stored mode: enforce is the default and is not written back", () => {
+    expect(parseToolGuardrails([rule({ mode: "enforce" })])).toEqual({ ok: true, rules: [rule()] });
+    expect(parseToolGuardrails([rule({ mode: "log" })])).toEqual({ ok: true, rules: [rule({ mode: "log" })] });
+    expect(parseToolGuardrails([{ ...rule(), mode: "warn" }]).ok).toBe(false);
+  });
 });
 
 describe("evaluateToolGuardrails", () => {
@@ -86,6 +92,31 @@ describe("evaluateToolGuardrails", () => {
     expect(verdict(native("Read"), { file_path: "/data/runtime/guardrails/a.json" })).toEqual({ blocked: false });
     expect(verdict(native("Bash"), { command: "echo '[]' > /data/runtime/guardrails/a.json" }, [])).toEqual({ blocked: false });
   });
+
+  describe("log mode", () => {
+    const shell = native("Bash");
+    const input = { command: "git log --grep push" };
+    const watching = rule({ id: "watch", mode: "log", match: { patterns: ["push"] } });
+    const gate = rule({ id: "gate", match: { patterns: ["push"] } });
+
+    it("lets the call through and lists where the rule hit", () => {
+      expect(evaluateToolGuardrails([watching], { tool: shell, input })).toEqual({ blocked: false, observed: [{ ruleId: "watch", text: "git log --grep push", index: 15 }] });
+      expect(evaluateToolGuardrails([watching], { tool: shell, input: { command: "git status" } })).toEqual({ blocked: false });
+      expect(evaluateToolGuardrails([{ ...watching, enabled: false }], { tool: shell, input })).toEqual({ blocked: false });
+    });
+
+    it("leaves an enforced rule as it was: an explicit enforce mode and no mode block alike, and nothing is observed", () => {
+      const verdicts = [gate, rule({ ...gate, mode: "enforce" })].map((one) => evaluateToolGuardrails([one], { tool: shell, input }));
+      expect(verdicts[1]).toEqual(verdicts[0]);
+      expect(verdicts[0]).toEqual({ blocked: true, ruleId: "gate", message: "No.", reason: "Blocked by bot guardrail (gate): No." });
+    });
+
+    it("still blocks on an enforced rule and lists the log rule too, whichever of the two comes first", () => {
+      for (const rules of [[watching, gate], [gate, watching]]) {
+        expect(evaluateToolGuardrails(rules, { tool: shell, input })).toMatchObject({ blocked: true, ruleId: "gate", observed: [{ ruleId: "watch" }] });
+      }
+    });
+  });
 });
 
 describe("toolGuardrailsWidens", () => {
@@ -101,6 +132,12 @@ describe("toolGuardrailsWidens", () => {
     ["narrowing its tools", [{ ...base, tools: ["native:shell", "native:web"] }], [base], true],
     ["changing its patterns", [base], [{ ...base, match: { patterns: ["github.com"] } }], true],
     ["clearing all rules", [base], undefined, true],
+    ["switching an enforced rule to log", [base], [{ ...base, mode: "log" }], true],
+    ["replacing an enforced rule with a log copy under another id", [base], [{ ...base, id: "copy", mode: "log" }], true],
+    ["switching a log rule to enforce", [{ ...base, mode: "log" }], [base], false],
+    ["removing a log rule", [{ ...base, mode: "log" }], [], false],
+    ["turning a log rule off", [{ ...base, mode: "log" }], [{ ...base, mode: "log", enabled: false }], false],
+    ["adding a log rule beside an enforced one", [base], [base, rule({ id: "watch", mode: "log" })], false],
   ])("%s widens: %s", (_, before, after, expected) => {
     expect(toolGuardrailsWidens(before, after)).toBe(expected);
   });

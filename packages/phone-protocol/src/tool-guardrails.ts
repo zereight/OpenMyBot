@@ -3,6 +3,8 @@ import type { ToolIdentity } from "./tool-scope.ts";
 
 export type ToolGuardrailMatchKind = "contains" | "regex";
 
+export type ToolGuardrailMode = "enforce" | "log";
+
 export type ToolGuardrailMatch = {
   kind?: ToolGuardrailMatchKind;
   patterns?: string[];
@@ -21,6 +23,7 @@ export type ToolGuardrailExamples = {
 export type ToolGuardrailRule = {
   id: string;
   enabled?: boolean;
+  mode?: ToolGuardrailMode;
   tools: string[];
   match?: ToolGuardrailMatch;
   examples?: ToolGuardrailExamples;
@@ -31,9 +34,13 @@ export type ParsedToolGuardrails =
   | { ok: true; rules: ToolGuardrailRule[] | undefined }
   | { ok: false; error: string };
 
+/** A log-mode rule that matched a call: `text` is what the rule read, `index` where its first pattern hit. Nothing is
+ * masked or shortened here; whoever stores an observation masks `text` before keeping any of it. */
+export type ToolGuardrailObservation = { ruleId: string; text: string; index: number };
+
 export type ToolGuardrailVerdict =
-  | { blocked: false }
-  | { blocked: true; ruleId: string; message: string; reason: string };
+  | { blocked: false; observed?: ToolGuardrailObservation[] }
+  | { blocked: true; ruleId: string; message: string; reason: string; observed?: ToolGuardrailObservation[] };
 
 export const NATIVE_GUARDRAILS_UNSUPPORTED = "this engine cannot check its own tools against the bot's guardrails. Limit the guardrails to mcp: selectors or choose Claude, Codex, Pi or an OpenAI-compatible engine.";
 
@@ -79,7 +86,7 @@ const NATIVE_ALIASES: Readonly<Record<string, readonly string[]>> = {
 
 const SELF_PROTECTED_ALIASES = ["shell", "edit", "write"] as const;
 
-const ALLOWED_RULE_KEYS = new Set<PropertyKey>(["id", "enabled", "tools", "match", "examples", "message"]);
+const ALLOWED_RULE_KEYS = new Set<PropertyKey>(["id", "enabled", "mode", "tools", "match", "examples", "message"]);
 const ALLOWED_MATCH_KEYS = new Set<PropertyKey>(["kind", "patterns", "allPatterns", "excludePatterns", "fields"]);
 const EXAMPLE_SIDES = ["deny", "allow"] as const;
 const EXAMPLES_KEYS = new Set<PropertyKey>(EXAMPLE_SIDES);
@@ -327,6 +334,9 @@ export function parseToolGuardrails(value: unknown): ParsedToolGuardrails {
     if (entry.enabled !== undefined && typeof entry.enabled !== "boolean") {
       return { ok: false, error: `Guardrail "${id}" enabled must be a boolean.` };
     }
+    if (entry.mode !== undefined && entry.mode !== "enforce" && entry.mode !== "log") {
+      return { ok: false, error: `Guardrail "${id}" mode must be "enforce" or "log".` };
+    }
 
     if (!Array.isArray(entry.tools) || entry.tools.length === 0 || entry.tools.length > MAX_TOOLS_PER_RULE) {
       return { ok: false, error: `Guardrail "${id}" must specify 1 to ${MAX_TOOLS_PER_RULE} tool selectors.` };
@@ -362,6 +372,7 @@ export function parseToolGuardrails(value: unknown): ParsedToolGuardrails {
     rules.push({
       id,
       ...(entry.enabled === false ? { enabled: false } : {}),
+      ...(entry.mode === "log" ? { mode: "log" as const } : {}),
       tools: [...new Set(tools)],
       ...(match ? { match } : {}),
       ...(examples ? { examples } : {}),
@@ -373,6 +384,10 @@ export function parseToolGuardrails(value: unknown): ParsedToolGuardrails {
 
 export function activeToolGuardrails(rules: readonly ToolGuardrailRule[] | undefined): ToolGuardrailRule[] {
   return (rules ?? []).filter((rule) => rule.enabled !== false);
+}
+
+function enforcedToolGuardrails(rules: readonly ToolGuardrailRule[] | undefined): ToolGuardrailRule[] {
+  return activeToolGuardrails(rules).filter((rule) => rule.mode !== "log");
 }
 
 export function hasMcpToolGuardrails(rules: unknown): boolean {
@@ -410,16 +425,17 @@ function canonicalRuleSignature(rule: ToolGuardrailRule): string {
   return JSON.stringify({ tools: [...rule.tools].sort(), match });
 }
 
-/** Conservative widening check: any removal, disabling, or selector/match edit of a previously enabled rule counts as widening. */
+/** Conservative widening check: any removal, disabling, switch to log mode, or selector/match edit of a previously
+ * enforced rule counts as widening. Log-mode rules never block, so adding, changing or removing one never widens. */
 export function toolGuardrailsWidens(previous: unknown, next: unknown): boolean {
   const before = parseToolGuardrails(previous);
   const after = parseToolGuardrails(next);
   if (!after.ok) return false;
   if (!before.ok) return true;
-  const beforeActive = activeToolGuardrails(before.rules);
-  if (beforeActive.length === 0) return false;
-  const afterSignatures = new Set(activeToolGuardrails(after.rules).map(canonicalRuleSignature));
-  return beforeActive.some((rule) => !afterSignatures.has(canonicalRuleSignature(rule)));
+  const beforeEnforced = enforcedToolGuardrails(before.rules);
+  if (beforeEnforced.length === 0) return false;
+  const afterSignatures = new Set(enforcedToolGuardrails(after.rules).map(canonicalRuleSignature));
+  return beforeEnforced.some((rule) => !afterSignatures.has(canonicalRuleSignature(rule)));
 }
 
 function matchesGlob(pattern: string, candidate: string): boolean {
@@ -569,6 +585,20 @@ function patternMatchesText(pattern: string, kind: ToolGuardrailMatchKind, text:
   return text.toLowerCase().includes(pattern.toLowerCase());
 }
 
+function firstMatchIndex(match: ToolGuardrailMatch | undefined, text: string): number {
+  const kind = match?.kind ?? "contains";
+  for (const pattern of [...(match?.patterns ?? []), ...(match?.allPatterns ?? [])]) {
+    const index = kind === "regex" ? (compileRegex(pattern)?.exec(text)?.index ?? -1) : text.toLowerCase().indexOf(pattern.toLowerCase());
+    if (index >= 0) return index;
+  }
+  return 0;
+}
+
+function observe(rule: ToolGuardrailRule, input: unknown): ToolGuardrailObservation {
+  const text = extractMatchText(input, rule.match?.fields);
+  return { ruleId: rule.id, text, index: firstMatchIndex(rule.match, text) };
+}
+
 function matchesRuleArguments(match: ToolGuardrailMatch | undefined, input: unknown): boolean {
   if (!match) return true;
   const text = extractMatchText(input, match.fields);
@@ -623,7 +653,8 @@ export function toolGuardrailExampleFailures(rules: readonly ToolGuardrailRule[]
   return failures.length ? `Guardrail examples disagree with their rules: ${failures.join("; ")}. Fix the match or the example.` : null;
 }
 
-/** Evaluates active guardrails (plus immutable policy-file self-protection) against a tool call. */
+/** Evaluates active guardrails (plus immutable policy-file self-protection) against a tool call. The first matching
+ * enforced rule blocks; every matching log-mode rule is listed in `observed`, whether or not the call is blocked. */
 export function evaluateToolGuardrails(
   rules: unknown,
   call: { tool: ToolIdentity; input?: unknown },
@@ -651,14 +682,16 @@ export function evaluateToolGuardrails(
     };
   }
 
+  let blocking: ToolGuardrailRule | undefined;
+  const observed: ToolGuardrailObservation[] = [];
   for (const rule of active) {
-    if (!ruleMatches(rule, call)) continue;
-    return {
-      blocked: true,
-      ruleId: rule.id,
-      message: rule.message,
-      reason: formatGuardrailBlock(rule.id, rule.message),
-    };
+    const logs = rule.mode === "log";
+    if ((!logs && blocking) || !ruleMatches(rule, call)) continue;
+    if (logs) observed.push(observe(rule, call.input));
+    else blocking = rule;
   }
-  return { blocked: false };
+  const seen = observed.length ? { observed } : {};
+  return blocking
+    ? { blocked: true, ruleId: blocking.id, message: blocking.message, reason: formatGuardrailBlock(blocking.id, blocking.message), ...seen }
+    : { blocked: false, ...seen };
 }

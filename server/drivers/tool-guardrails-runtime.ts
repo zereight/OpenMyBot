@@ -7,9 +7,15 @@ import { activeToolGuardrails, hasMcpToolGuardrails, hasNativeToolGuardrails, pa
 import { writeFileAtomicIfChanged } from "../atomic.ts";
 import { DATA_DIR } from "../config.ts";
 import type { GuardrailPolicy } from "../tool-guardrail-policy-file.ts";
+import { GUARDRAIL_LOG_FOLDER, type GuardrailLogTarget } from "../tool-guardrail-log.ts";
 
 const TOOL_GUARD_TIMEOUT_SECONDS = 5;
 const POLICY_DIR = join(DATA_DIR, "runtime", "guardrails");
+export const GUARDRAIL_LOG_DIR = join(DATA_DIR, GUARDRAIL_LOG_FOLDER);
+
+export function guardrailLogTarget(botId: string | undefined): GuardrailLogTarget | undefined {
+  return botId ? { botId, dir: GUARDRAIL_LOG_DIR } : undefined;
+}
 
 export function guardrailProtectedPaths(): string[] {
   const absolute = [resolve(POLICY_DIR), resolve(DATA_DIR, "bots.json")];
@@ -26,7 +32,8 @@ export function turnGuardrailFiles(turn: { threadId: string; botId?: string; too
   if (!parsed.rules || activeToolGuardrails(parsed.rules).length === 0) return {};
   mkdirSync(POLICY_DIR, { recursive: true, mode: 0o700 });
   const rulesPath = join(POLICY_DIR, `${createHash("sha256").update(`${turn.botId ?? ""}\0${turn.threadId}`).digest("hex").slice(0, 32)}.json`);
-  const policy: GuardrailPolicy = { rules: parsed.rules, protectedPaths: guardrailProtectedPaths() };
+  const log = guardrailLogTarget(turn.botId);
+  const policy: GuardrailPolicy = { rules: parsed.rules, protectedPaths: guardrailProtectedPaths(), ...(log ? { log } : {}) };
   writeFileAtomicIfChanged(rulesPath, JSON.stringify(policy), { mode: 0o600, durable: false });
   return {
     rulesPath,

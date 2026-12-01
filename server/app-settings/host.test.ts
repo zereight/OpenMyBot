@@ -630,6 +630,7 @@ describe("every other setting applies at once with Undo, Full access or not", ()
       { botId: "kiwi", toolGuardrails: [{ ...reviewGateRule, enabled: false }, secondRule] },
       { botId: "kiwi", toolGuardrails: [{ ...reviewGateRule, tools: ["native:read"] }, secondRule] },
       { botId: "kiwi", toolGuardrails: [{ ...reviewGateRule, match: { kind: "regex", patterns: ["\\bgit\\s+push\\b"] } }, secondRule] },
+      { botId: "kiwi", toolGuardrails: [{ ...reviewGateRule, mode: "log" }, secondRule] },
     ];
     for (const payload of wideningPayloads) {
       const refused = await fx.set("bots.guardrails", JSON.stringify(payload));
@@ -656,6 +657,18 @@ describe("every other setting applies at once with Undo, Full access or not", ()
 
     fx.bots[0]!.toolGuardrails = [reviewGateRule, { ...secondRule, enabled: false }];
     expect(await fx.undo()).toEqual({ claimed: true, state: "invalid", error: UNDO_STALE, status: 409, stale: true });
+  });
+
+  it("takes a log-mode guardrail to enforce as a tightening, and refuses enforce back to log as owner-only", async () => {
+    const fx = fixture();
+    const gate: ToolGuardrailRule = { id: "watch-push", tools: ["native:shell"], match: { patterns: ["git push"] }, message: "Use the review gate." };
+    expect((await fx.set("bots.guardrails", JSON.stringify({ botId: "kiwi", toolGuardrails: [{ ...gate, mode: "log" }] }))).status).toBe(200);
+    expect((await fx.set("bots.guardrails", JSON.stringify({ botId: "kiwi", toolGuardrails: [gate] }))).status).toBe(200);
+    expect(fx.bots[0]!.toolGuardrails).toEqual([gate]);
+
+    const refused = await fx.set("bots.guardrails", JSON.stringify({ botId: "kiwi", toolGuardrails: [{ ...gate, mode: "log" }] }));
+    expect(refused).toMatchObject({ status: 409, body: { error: expect.stringContaining("is changed only by the person") } });
+    expect(fx.bots[0]!.toolGuardrails).toEqual([gate]);
   });
 
   it("enforces bot-patch widening checks through routeBackedRegistry while letting UI Undo restore guardrails", async () => {

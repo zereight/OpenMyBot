@@ -11,6 +11,7 @@ import { resolveCliSpawn } from "./env-path.ts";
 import { APP_ONLY_REFUSAL, AppObserver, GATE_APPS_ENV, modelVisible, parseAppMount, withUiExtension } from "./mcp-app-observer.ts";
 import { CALL_TOOL, directoryCallTarget, isDirectoryTool } from "./mcp-directory.ts";
 import { readGuardrailPolicyFile } from "./tool-guardrail-policy-file.ts";
+import { recordGuardrailObservations } from "./tool-guardrail-log.ts";
 import { QUERY_TOOL, QUERY_TOOL_NAME, ResultStore, answerQuery, describeShape, exampleQuery } from "./mcp-shape.ts";
 import { fitToolList } from "./mcp-tool-schema.ts";
 import { DEFAULT_RESULT_BUDGET, type HeldResult, trimResultText, trimStructured } from "./mcp-trim.ts";
@@ -354,12 +355,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       if (!loaded.ok) return replyToolError(message.id, formatGuardrailBlock("policy-load-error", loaded.error));
       for (const [target, args] of targets) {
         if (target === undefined) continue;
-        const verdict = evaluateToolGuardrails(
-          loaded.policy.rules,
-          { tool: { kind: "mcp", server: NAME, name: target }, input: args ?? {} },
-          { protectedPaths: loaded.policy.protectedPaths },
-        );
-        if (verdict.blocked) return replyToolError(message.id, verdict.reason);
+        const tool = { kind: "mcp", server: NAME, name: target } as const;
+        const verdict = evaluateToolGuardrails(loaded.policy.rules, { tool, input: args ?? {} }, { protectedPaths: loaded.policy.protectedPaths });
+        if (verdict.blocked) replyToolError(message.id, verdict.reason);
+        recordGuardrailObservations(loaded.policy.log, tool, verdict);
+        if (verdict.blocked) return;
       }
     }
   }
