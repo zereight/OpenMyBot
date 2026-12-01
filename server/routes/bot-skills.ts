@@ -1,10 +1,13 @@
 import { z } from "zod";
 
+import { skillMentions } from "../../shared/skill-command.ts";
 import type { SkillsLibrarySkillWire } from "../../shared/wire.ts";
 import type { AppConfig } from "../config.ts";
 import { setImportedSkillEnabled } from "../imported-skills.ts";
+import { typedSlashLines, type TypedSlashLine } from "../message-db-typed-lines.ts";
 import { setNativeSkillEnabled } from "../native-skill-choices.ts";
 import { botSkillTemplateSchema } from "../new-bot-defaults.ts";
+import type { RequestAuth } from "../request-auth.ts";
 import { fetchSkillFromSource } from "../skill-fetch.ts";
 import { skillImportSummary } from "../skill-folder.ts";
 import { installLibrarySkill, librarySkillOptOuts, listLibrarySkills, readLibrarySkillFile, readSkillLibraryIndex, setLibrarySkillEveryBot, setLibrarySkillOptOut, setLibrarySkillReviewState, skillsLibraryEnabled, unassignLibrarySkill } from "../skill-library.ts";
@@ -21,11 +24,34 @@ export interface BotSkillsRouteDeps {
   listBotSkills(bot: BotRecord, threadId?: string): SkillListing[];
   readBotSkillFile(bot: BotRecord, name: string): string | null;
   stagedSkillListing(staged: StagedSkillWrite): Omit<StagedSkillWrite, "files" | "baseSha256" | "baseAppliedStageId">;
+  sees(auth: RequestAuth, threadId: string): boolean;
+  ownLine(auth: RequestAuth): (senderId: string | null) => boolean;
+}
+
+const FREQUENT_SKILLS = 5;
+
+function mostUsedSkills(lines: readonly TypedSlashLine[]): string[] {
+  const uses = new Map<string, { count: number; lastAt: number }>();
+  for (const line of lines) {
+    for (const name of skillMentions(line.text)) {
+      const use = uses.get(name);
+      uses.set(name, { count: (use?.count ?? 0) + 1, lastAt: Math.max(use?.lastAt ?? 0, line.at) });
+    }
+  }
+  return [...uses].sort(([, a], [, b]) => b.count - a.count || b.lastAt - a.lastAt).map(([name]) => name);
 }
 
 export function createBotSkillsRoutes(deps: BotSkillsRouteDeps): RouteHandler {
-  const { store, cfg, listBotSkills, readBotSkillFile, stagedSkillListing } = deps;
-  return async ({ req, res, url, path, method, json, readBody }) => {
+  const { store, cfg, listBotSkills, readBotSkillFile, stagedSkillListing, sees, ownLine } = deps;
+  const botSkills = (bot: BotRecord, threadId: string) => {
+    if (!skillsLibraryEnabled(cfg)) return { skills: listBotSkills(bot, threadId) };
+    const { skills, library } = listBotSkillsWithOrigin(bot.id, bot.assignedSkills);
+    const names = new Set(skills.map((skill) => skill.name));
+    return { skills: [...skills, ...listBotSkills(bot, threadId).filter((skill) => !names.has(skill.name))], library };
+  };
+  // The thread names a folder on disk: only one of this bot's own threads may pick it.
+  const askedThread = (bot: BotRecord, asked: string | null) => (asked && store.taskByThread(bot.id, asked) ? asked : bot.threadId);
+  return async ({ req, res, url, path, method, auth, json, readBody }) => {
     let m: RegExpMatchArray | null = null;
     // Imports land DISABLED: a person enables one after reading SKILL.md and its scan warnings.
     m = path.match(/^\/api\/bots\/([\w-]+)\/skill-template$/);
@@ -44,27 +70,27 @@ export function createBotSkillsRoutes(deps: BotSkillsRouteDeps): RouteHandler {
       }
       return json(res, 201, { installed });
     }
+    m = path.match(/^\/api\/bots\/([\w-]+)\/frequent-skills$/);
+    if (m && method === "GET") {
+      const bot = store.bot(m[1]);
+      if (!bot) return json(res, 404, { error: "no such bot" });
+      const own = ownLine(auth);
+      const threads = [bot.threadId, ...(bot.tasks ?? []).map((task) => task.threadId)].filter((threadId) => sees(auth, threadId));
+      const used = mostUsedSkills(typedSlashLines(threads).filter((line) => own(line.senderId)));
+      if (!used.length) return json(res, 200, { skills: [] });
+      const enabled = new Map(botSkills(bot, askedThread(bot, url.searchParams.get("threadId"))).skills
+        .filter((skill) => skill.enabled).map((skill) => [skill.name, skill.description]));
+      const skills = used.filter((name) => enabled.has(name)).slice(0, FREQUENT_SKILLS)
+        .map((name) => ({ name, description: enabled.get(name) ?? "" }));
+      return json(res, 200, { skills });
+    }
     m = path.match(/^\/api\/bots\/([\w-]+)\/skills$/);
     if (m && method === "GET") {
       const bot = store.bot(m[1]);
       if (!bot) return json(res, 404, { error: "no such bot" });
-      // The thread names a folder on disk: only one of this bot's own threads may pick it.
-      const asked = url.searchParams.get("threadId");
-      const threadId = asked && store.taskByThread(bot.id, asked) ? asked : bot.threadId;
-      if (skillsLibraryEnabled(cfg)) {
-        const { skills, library } = listBotSkillsWithOrigin(m[1]!, store.bot(m[1])!.assignedSkills);
-        const names = new Set(skills.map((skill) => skill.name));
-        return json(res, 200, {
-          skills: [...skills, ...listBotSkills(bot, threadId).filter((skill) => !names.has(skill.name))],
-          library,
-          assignedSkills: store.bot(m[1])!.assignedSkills,
-          staged: listStagedSkillWrites(m[1]).map(stagedSkillListing),
-        });
-      }
-      return json(res, 200, {
-        skills: listBotSkills(bot, threadId),
-        staged: listStagedSkillWrites(m[1]).map(stagedSkillListing),
-      });
+      const listed = botSkills(bot, askedThread(bot, url.searchParams.get("threadId")));
+      const staged = listStagedSkillWrites(m[1]).map(stagedSkillListing);
+      return json(res, 200, "library" in listed ? { ...listed, assignedSkills: bot.assignedSkills, staged } : { ...listed, staged });
     }
     if (m && method === "POST") {
       if (!store.bot(m[1])) return json(res, 404, { error: "no such bot" });

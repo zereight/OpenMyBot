@@ -1,4 +1,4 @@
-import { blankCode, offersSkillCommand } from "../../shared/skill-command";
+import { blankCode, BUILT_IN_SLASH_COMMANDS, offersSkillCommand, skillMentions } from "../../shared/skill-command";
 
 export type ComposerSlashCommandId = "goal" | "learn" | "setup" | "burst";
 
@@ -56,4 +56,12 @@ export function replaceComposerSlashTrigger(
 ): { text: string; caret: number } {
   const next = `${text.slice(0, trigger.start)}${replacement}${text.slice(trigger.end)}`;
   return { text: next, caret: trigger.start + replacement.length };
+}
+
+export function withSkillCall(text: string, name: string): { text: string; caret: number } {
+  if (skillMentions(text).includes(name)) return { text, caret: text.length };
+  const builtIn = /^\/([a-z]+)(?:\s+|$)/.exec(text);
+  const keptCommand = builtIn && BUILT_IN_SLASH_COMMANDS.includes(builtIn[1]!) ? builtIn : null;
+  const lead = `${keptCommand ? `/${keptCommand[1]} ` : ""}/${name} `;
+  return { text: lead + text.slice(keptCommand?.[0].length ?? 0).trimStart(), caret: lead.length };
 }

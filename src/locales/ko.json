@@ -2399,6 +2399,7 @@
   "composer.failed.dismissAria": "보내지 못한 메시지 닫기",
   "composer.commands.aria": "입력창 명령",
   "composer.commands.title": "명령",
+  "composer.frequentSkills.aria": "자주 쓰는 스킬",
   "composer.mention.aria": "봇 태그",
   "composer.mention.agent": "에이전트",
   "composer.mention.person": "사람",
