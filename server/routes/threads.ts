@@ -462,7 +462,7 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
       return json(res, 201, saved);
     }
 
-    // Raw bytes; a UUID uploadId is stable across retries, and the quota rejects rather than delete files old prompts reference.
+    // Raw bytes; a UUID uploadId is stable across retries.
     if (method === "POST" && path === "/api/files") {
       let uploadId: string | undefined;
       try {

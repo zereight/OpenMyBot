@@ -3155,6 +3155,7 @@
   "settings.threadCleanup.error": "Could not save event log settings. Please try again.",
   "settings.attachments.title": "Attachments",
   "settings.attachments.used": "{used} of {max} used",
+  "settings.attachments.evicts": "When it fills up, files more than a day old are removed, oldest first, to make room. Bot and profile pictures, the sidebar banner and files your routines use stay.",
   "settings.attachments.help": "Pictures and files added to chats are kept here. Clearing removes the ones older than 10 minutes; bot and profile pictures, the sidebar banner and files your routines use stay.",
   "settings.attachments.confirmText": "Older messages will no longer show the files they had. This can't be undone.",
   "settings.attachments.clear": "Clear attachments",

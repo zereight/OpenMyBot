@@ -62,8 +62,8 @@ export function createWebhookRoomPost(deps: WebhookRoomDeps): Pick<WebhookManage
           fail(502, `The voice note could not be made: ${error instanceof Error ? error.message : String(error)}`);
         }
       },
-      saveAudio,
-      saveImage,
+      saveAudio: (bytes, mime) => saveAudio(bytes, mime, { evict: false }),
+      saveImage: (bytes, mime) => saveImage(bytes, mime, undefined, { evict: false }),
       removeStaged: deleteAttachment,
       appendRoomPost: (_trigger, botId, room, content) => {
         const bot = botRoom(botId);

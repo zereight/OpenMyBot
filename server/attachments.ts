@@ -33,7 +33,6 @@ export function attachmentsMaxBytes(env: NodeJS.ProcessEnv = process.env): numbe
   return env.OMB_CLOUD_ROLE === "home" || env.OMB_CLOUD_ROLE === "team" ? CLOUD_HOME_ATTACHMENTS_MAX_BYTES : DEFAULT_ATTACHMENTS_MAX_BYTES;
 }
 
-/** Never evict: prompts refer to attachment paths, so at this ceiling a new upload gets an explicit 507. */
 export const ATTACHMENTS_MAX_BYTES = attachmentsMaxBytes();
 
 function formatStoreLimit(bytes: number): string {
@@ -217,9 +216,9 @@ export function deleteAttachment(path: string): void {
 }
 
 /** Settings → General: what the store holds against its ceiling, rescanned so files removed outside the app count. */
-export function attachmentStorageUsage(): { usedBytes: number; maxBytes: number } {
+export function attachmentStorageUsage(): { usedBytes: number; maxBytes: number; evictsWhenFull: boolean } {
   invalidateAttachmentAccounting();
-  return { usedBytes: committedBytes(), maxBytes: ATTACHMENTS_MAX_BYTES };
+  return { usedBytes: committedBytes(), maxBytes: ATTACHMENTS_MAX_BYTES, evictsWhenFull: evictionKept !== null };
 }
 
 /** What a Settings clear leaves, as stored names: pictures given by their /api/attachments/ url (bot and profile
@@ -243,24 +242,44 @@ export function offerAttachmentClear(offered: boolean): void {
 /** A file this new may still be on its way into a message or a turn, so a clear leaves it. */
 export const ATTACHMENT_CLEAR_MIN_AGE_MS = 10 * 60 * 1000;
 
-/** The person's Clear in Settings: every stored file older than a few minutes goes, except the ones `kept` holds
- * (pictures, routine files). A message that showed a removed file shows it missing. */
-export function clearAttachments(kept: ReadonlySet<string>, now = Date.now()): { removed: number; freedBytes: number; failed: number } {
+/** A file waiting in a queued message, a hand-off or a draft is named nowhere `kept` can see, so making room leaves
+ * anything younger than a day. */
+const ATTACHMENT_EVICT_MIN_AGE_MS = 24 * 60 * 60 * 1000;
+const EVICTION_HEADROOM_BYTES = Math.min(64 * 1024 * 1024, Math.floor(ATTACHMENTS_MAX_BYTES / 10));
+
+interface StoredAttachment {
+  name: string;
+  size: number;
+  mtimeMs: number;
+}
+
+function removableAttachments(kept: ReadonlySet<string>, minAgeMs: number, now: number): { files: StoredAttachment[]; unreadable: number } {
   ensureAttachmentsDir();
+  const files: StoredAttachment[] = [];
+  let unreadable = 0;
+  for (const entry of readdirSync(ATTACHMENTS_DIR, { withFileTypes: true })) {
+    if (!entry.isFile() || PARTIAL_NAME.test(entry.name) || kept.has(entry.name)) continue;
+    try {
+      const { mtimeMs, size } = statSync(join(ATTACHMENTS_DIR, entry.name));
+      if (now - mtimeMs >= minAgeMs) files.push({ name: entry.name, size, mtimeMs });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") unreadable += 1;
+    }
+  }
+  return { files, unreadable };
+}
+
+function removeAttachments(files: readonly StoredAttachment[]): { removed: number; freedBytes: number; failed: number } {
   let removed = 0;
   let freedBytes = 0;
   let failed = 0;
   const gone: string[] = [];
-  for (const entry of readdirSync(ATTACHMENTS_DIR, { withFileTypes: true })) {
-    if (!entry.isFile() || PARTIAL_NAME.test(entry.name) || kept.has(entry.name)) continue;
-    const path = join(ATTACHMENTS_DIR, entry.name);
+  for (const file of files) {
     try {
-      const { mtimeMs, size } = statSync(path);
-      if (now - mtimeMs < ATTACHMENT_CLEAR_MIN_AGE_MS) continue;
-      unlinkSync(path);
-      gone.push(entry.name);
+      unlinkSync(join(ATTACHMENTS_DIR, file.name));
+      gone.push(file.name);
       removed += 1;
-      freedBytes += size;
+      freedBytes += file.size;
     } catch (error) {
       // Gone already is fine; anything else (permissions, a busy file on Windows) the person is told about.
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") failed += 1;
@@ -269,6 +288,40 @@ export function clearAttachments(kept: ReadonlySet<string>, now = Date.now()): {
   dropBoxUploadCopies(gone);
   invalidateAttachmentAccounting();
   return { removed, freedBytes, failed };
+}
+
+/** The person's Clear in Settings: every stored file older than a few minutes goes, except the ones `kept` holds
+ * (pictures, routine files). A message that showed a removed file shows it missing. */
+export function clearAttachments(kept: ReadonlySet<string>, now = Date.now()): { removed: number; freedBytes: number; failed: number } {
+  const { files, unreadable } = removableAttachments(kept, ATTACHMENT_CLEAR_MIN_AGE_MS, now);
+  const result = removeAttachments(files);
+  return { ...result, failed: result.failed + unreadable };
+}
+
+let evictionKept: (() => ReadonlySet<string> | null) | null = null;
+
+/** A full store then makes room by removing its oldest files, except the ones `kept` names; while `kept` answers null
+ * (routines still loading), or the old files cannot cover a write, nothing is removed and the write gets its 507. */
+export function evictOldAttachmentsWhenFull(kept: () => ReadonlySet<string> | null): void {
+  evictionKept = kept;
+}
+
+function evictOldestAttachments(shortfall: number): void {
+  const kept = evictionKept?.();
+  if (!kept) return;
+  const { files } = removableAttachments(kept, ATTACHMENT_EVICT_MIN_AGE_MS, Date.now());
+  if (files.reduce((sum, file) => sum + file.size, 0) < shortfall) return;
+  files.sort((left, right) => left.mtimeMs - right.mtimeMs);
+  const target = shortfall + EVICTION_HEADROOM_BYTES;
+  const oldest: StoredAttachment[] = [];
+  let covered = 0;
+  for (const file of files) {
+    if (covered >= target) break;
+    oldest.push(file);
+    covered += file.size;
+  }
+  const { removed, freedBytes } = removeAttachments(oldest);
+  console.log(`[attachments] store full: removed ${removed} oldest file(s), ${formatStoreLimit(freedBytes)} freed`);
 }
 
 export function __resetAttachmentAccountingForTests(): void {
@@ -297,6 +350,11 @@ function cleanupAttachmentPartialsForUpload(uploadId: string): void {
 class AttachmentReservation {
   private held = 0;
   private released = false;
+  private readonly evict: boolean;
+
+  constructor(evict: boolean) {
+    this.evict = evict;
+  }
 
   reserve(bytes: number): void {
     if (this.released || bytes <= 0) return;
@@ -308,6 +366,10 @@ class AttachmentReservation {
     if (available < required) {
       // People free space by deleting attachments outside the app, which the cache never sees.
       invalidateAttachmentAccounting();
+      available = ATTACHMENTS_MAX_BYTES - committedBytes() - reservedAttachmentBytes;
+    }
+    if (available < required && this.evict) {
+      evictOldestAttachments(required - available);
       available = ATTACHMENTS_MAX_BYTES - committedBytes() - reservedAttachmentBytes;
     }
     if (available < required) {
@@ -490,7 +552,7 @@ export async function saveFile(
     const id = uploadId ?? randomUUID();
     const path = join(ATTACHMENTS_DIR, `${id}${extension}`);
     const partialPath = join(ATTACHMENTS_DIR, `.openmaus-upload-${id}-${randomUUID()}.partial`);
-    const reservation = new AttachmentReservation();
+    const reservation = new AttachmentReservation(true);
     if (expectedBytes) reservation.reserve(expectedBytes);
     activePartials.add(partialPath);
     let file: Awaited<ReturnType<typeof open>> | undefined;
@@ -554,7 +616,7 @@ export async function saveNamedAttachment(name: string, chunks: AsyncIterable<Ui
   ensureAttachmentsDir();
   const path = join(ATTACHMENTS_DIR, name);
   const partialPath = join(ATTACHMENTS_DIR, `.openmaus-upload-${randomUUID()}-${randomUUID()}.partial`);
-  const reservation = new AttachmentReservation();
+  const reservation = new AttachmentReservation(false);
   activePartials.add(partialPath);
   let file: Awaited<ReturnType<typeof open>> | undefined;
   let partialCleanupFailed = false;
@@ -588,8 +650,9 @@ export async function saveNamedAttachment(name: string, chunks: AsyncIterable<Ui
   }
 }
 
-/** The UUID filename is never attacker-controlled and never collides. */
-export function saveImage(bytes: Buffer, mime: string, requestedUploadId?: string): SavedAttachment {
+/** The UUID filename is never attacker-controlled and never collides. `evict: false` for a sender outside this
+ * computer, which must never remove the person's files to make room for its own. */
+export function saveImage(bytes: Buffer, mime: string, requestedUploadId?: string, { evict = true } = {}): SavedAttachment {
   const ext = extensionForMime(mime);
   if (!ext) throw Object.assign(new Error("unsupported image type"), { status: 400 });
   if (bytes.byteLength === 0) throw Object.assign(new Error("empty image"), { status: 400 });
@@ -607,7 +670,7 @@ export function saveImage(bytes: Buffer, mime: string, requestedUploadId?: strin
     return { path: existing, mime: mime.split(";")[0]!.trim().toLowerCase(), bytes: bytes.byteLength };
   }
 
-  const reservation = new AttachmentReservation();
+  const reservation = new AttachmentReservation(evict);
   reservation.reserve(bytes.byteLength);
   const id = uploadId ?? randomUUID();
   const name = `${id}${ext}`;
@@ -651,7 +714,7 @@ const AUDIO_MIMES: Readonly<Record<string, { mime: string; ext: string }>> = {
   "audio/wave": { mime: "audio/wav", ext: ".wav" },
 };
 
-export function saveAudio(bytes: Buffer, mime: string): SavedAttachment {
+export function saveAudio(bytes: Buffer, mime: string, { evict = true } = {}): SavedAttachment {
   const format = AUDIO_MIMES[mime.split(";")[0]!.trim().toLowerCase()];
   if (!format) {
     throw Object.assign(new Error("unsupported audio type"), { status: 400 });
@@ -662,7 +725,7 @@ export function saveAudio(bytes: Buffer, mime: string): SavedAttachment {
     throw Object.assign(new Error(`audio exceeds ${PREVIEW_MAX_BYTES} bytes`), { status: 413 });
   }
   ensureAttachmentsDir();
-  const reservation = new AttachmentReservation();
+  const reservation = new AttachmentReservation(evict);
   reservation.reserve(bytes.byteLength);
   const id = randomUUID();
   const name = `${id}${format.ext}`;

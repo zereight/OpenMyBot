@@ -2606,6 +2606,7 @@
   "settings.threadCleanup.error": "イベントログの設定を保存できませんでした。もう一度お試しください。",
   "settings.attachments.title": "添付ファイル",
   "settings.attachments.used": "{max} のうち {used} を使用中",
+  "settings.attachments.evicts": "いっぱいになると、追加から 1 日以上たったファイルが古い順に削除され、空きが作られます。ボットとプロフィールの画像、サイドバーのバナー、ルーティンが使うファイルは残ります。",
   "settings.attachments.help": "チャットに追加した画像とファイルは、ここに保存されます。消去すると、追加から 10 分以上たったものが削除されます。ボットとプロフィールの画像、サイドバーのバナー、ルーティンが使うファイルは残ります。",
   "settings.attachments.confirmText": "以前のメッセージに含まれていたファイルは表示されなくなります。この操作は元に戻せません。",
   "settings.attachments.clear": "添付ファイルを消去",
