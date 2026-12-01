@@ -1952,6 +1952,8 @@
   "settings.pinnedCircles.subtitle": "Show pinned bots as large avatars, like Grok Bot. Widening the sidebar fits more on each row.",
   "settings.universalPins.title": "Universal pins",
   "settings.universalPins.subtitle": "Keep pinned bots from every group at the top of the sidebar, including a group's chief. They stay there while the rest of the list scrolls.",
+  "settings.sectionPins.title": "Keep pins in their department",
+  "settings.sectionPins.subtitle": "A pinned bot in a department stays at the top of that department instead of the top of the sidebar, and still shows when the department is folded. Department bots follow this even when Universal pins is on.",
   "settings.notificationSounds.title": "Notification sounds",
   "settings.notificationSounds.subtitle": "Play this computer's alert sound when an agent finishes or needs you. Turn it off to keep the banners but lose the chime (handy on a call, where the agent is already talking to you).",
   "settings.notificationSounds.play": "Notification sounds",

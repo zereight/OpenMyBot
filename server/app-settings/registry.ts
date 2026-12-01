@@ -175,7 +175,7 @@ export function createSettingsRegistry(deps: RegistryDeps): SettingEntry[] {
       current: () => deps.bots().map((bot) => bot.id), read: () => names(deps.bots().map((bot) => bot.id)), write: (botIds: string[]) => deps.reorderBots(botIds),
     }),
     writable({
-      id: "bots.pinned", label: "Pinned bots", help: "Which bots are pinned to the top of the sidebar. Send every bot id that should be pinned, including ones already pinned; the rest are unpinned.", where: "sidebar",
+      id: "bots.pinned", label: "Pinned bots", help: "Which bots are pinned to the top of the sidebar, or to the top of their own department where appearance.sectionPins is on. Send every bot id that should be pinned, including ones already pinned; the rest are unpinned.", where: "sidebar",
       synonyms: ["pin", "pinned", "unpin", "favorite", "favourite", "top", "star"], value: z.array(z.string().regex(/^[\w-]+$/)).max(100), allowed: "an array of the bot ids to pin; an empty array unpins every bot",
       current: pinned, read: () => names(pinned()),
       write: async (botIds: string[]) => {

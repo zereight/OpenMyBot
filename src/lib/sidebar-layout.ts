@@ -109,15 +109,15 @@ export function pinnedCircleThreadListVisible(
 
 export function partitionSidebarBots<T extends SidebarBot>(
   bots: T[],
-  options?: { universalPins?: boolean; viewerEmail?: string | null; welcoming?: string | null; searching?: boolean },
+  options?: { universalPins?: boolean; sectionPins?: boolean; viewerEmail?: string | null; welcoming?: string | null; searching?: boolean },
 ) {
   const universalPins = options?.universalPins === true;
+  const sectionPins = options?.sectionPins === true;
   // A search also finds the viewer's own MausBot when it is hidden from the sidebar, so it can always be reached.
   const listed = (bot: T) => !hiddenFromSidebar(bot, options?.viewerEmail) || (options?.searching === true && Boolean(bot.defaultBot) && !someoneElsesDefaultBot(bot, options.viewerEmail));
   const visible = bots.filter((bot) => !bot.hidden && listed(bot) && bot.id !== options?.welcoming);
-  // The pin flag is the server's, the same on every client. Only the main Chief keeps its own top slot when pins are
-  // not universal (a device's layout choice); a pinned Chief of a group is listed with the other pinned bots.
-  const pinnedBots = visible.filter((bot) => Boolean(bot.pinned) && (universalPins || !bot.chiefOfStaff || Boolean(bot.section)));
+  const liftedToPinnedList = (bot: T) => Boolean(bot.pinned) && (bot.section ? !sectionPins : universalPins || !bot.chiefOfStaff);
+  const pinnedBots = visible.filter(liftedToPinnedList);
   const pinnedIds = new Set(pinnedBots.map((bot) => bot.id));
   const unsectionedChief = visible.find((bot) => bot.chiefOfStaff && !bot.section && !pinnedIds.has(bot.id)) ?? null;
   const sectionChiefs = visible.filter((bot) => bot.chiefOfStaff && Boolean(bot.section) && !pinnedIds.has(bot.id));
@@ -149,6 +149,16 @@ export function activeBotsFirst<T>(parts: { pinnedBots: T[]; sectionedBots: T[];
     return [...bots.filter((_, index) => flags[index]), ...bots.filter((_, index) => !flags[index])];
   };
   return { pinnedBots: first(parts.pinnedBots), sectionedBots: first(parts.sectionedBots), unsectionedBots: first(parts.unsectionedBots) };
+}
+
+export function pinnedBotsFirst<T extends Pick<SidebarBot, "pinned">>(bots: T[]): T[] {
+  return [...bots.filter((bot) => bot.pinned), ...bots.filter((bot) => !bot.pinned)];
+}
+
+export function foldedSectionBots<T extends Pick<SidebarBot, "pinned">>(bots: T[], folded: boolean, department: boolean): { kept: T[]; away: T[] } {
+  if (!folded) return { kept: [], away: [] };
+  const kept = department ? bots.filter((bot) => bot.pinned) : [];
+  return { kept, away: bots.filter((bot) => !kept.includes(bot)) };
 }
 
 export function partitionSidebarGroups<T extends SidebarGroup>(groups: T[]) {

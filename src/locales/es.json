@@ -1272,6 +1272,8 @@
   "settings.pinnedCircles.subtitle": "Muestra los bots fijados como avatares grandes, como Grok Bot. Si ensanchas la barra lateral, caben más en cada fila.",
   "settings.universalPins.title": "Fijados universales",
   "settings.universalPins.subtitle": "Mantén los bots fijados de todos los grupos en la parte superior de la barra lateral, incluido el jefe de cada grupo. Se quedan ahí mientras el resto de la lista se desplaza.",
+  "settings.sectionPins.title": "Fijados dentro del departamento",
+  "settings.sectionPins.subtitle": "Un bot fijado de un departamento se queda arriba de ese departamento en lugar de arriba de la barra lateral, y se sigue viendo cuando el departamento está plegado. Los bots de un departamento siguen esta opción aunque Fijados universales esté activado.",
   "settings.notificationSounds.title": "Sonidos de notificación",
   "settings.notificationSounds.subtitle": "Reproduce el sonido de alerta de este equipo cuando un agente termina o te necesita. Desactívalo para mantener los avisos sin el sonido: útil en una llamada, donde el agente ya te está hablando.",
   "settings.notificationSounds.play": "Sonidos de notificación",
