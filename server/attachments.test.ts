@@ -730,7 +730,7 @@ describe("clearing attachments from Settings", () => {
     expect(existsSync(old.path)).toBe(false);
     expect(existsSync(picture.path)).toBe(true);
     expect(existsSync(fresh.path)).toBe(true);
-    expect(attachmentStorageUsage()).toEqual({ usedBytes: "avatar".length + "fresh".length, maxBytes: ATTACHMENTS_MAX_BYTES });
+    expect(attachmentStorageUsage()).toEqual({ usedBytes: "avatar".length + "fresh".length, maxBytes: ATTACHMENTS_MAX_BYTES, evictsWhenFull: false });
     expect(() => saveImage(Buffer.from("x".repeat(100)), "image/png")).not.toThrow();
   });
 

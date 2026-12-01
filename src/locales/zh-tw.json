@@ -2784,6 +2784,7 @@
   "settings.threadCleanup.error": "無法儲存事件紀錄設定，請再試一次。",
   "settings.attachments.title": "附件",
   "settings.attachments.used": "已使用 {used}，共 {max}",
+  "settings.attachments.evicts": "存滿時，會從最舊的開始移除超過一天的檔案來騰出空間；機器人和個人資料相片、側邊欄橫幅以及例行工作使用的檔案會保留。",
   "settings.attachments.help": "加入聊天的圖片和檔案會保存在這裡。清除會移除超過 10 分鐘的附件；機器人和個人資料相片、側邊欄橫幅以及例行工作使用的檔案會保留。",
   "settings.attachments.confirmText": "較舊的訊息將不再顯示原有的檔案。此動作無法復原。",
   "settings.attachments.clear": "清除附件",

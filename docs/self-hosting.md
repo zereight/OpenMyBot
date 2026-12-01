@@ -1305,9 +1305,13 @@ download it and never show those cards.
 ## Attachment storage
 
 Files people attach, and pictures a bot shows inline, live in the
-`attachments` folder of the data directory. Nothing there is deleted, since
-old messages still point at it, so the server stops taking new files once the
-folder holds 512 MB. A team fills that sooner: set
+`attachments` folder of the data directory, which holds 512 MB. When a new
+file does not fit, the server removes the oldest files more than a day old
+until it does, keeping bot and profile pictures, the sidebar banner and files
+routines use; an old message whose file went shows it missing. When those old
+files cannot cover the new one, nothing is removed and the file is refused. A
+room webhook's files never make room this way. A team fills the folder
+sooner: set
 `OMB_ATTACHMENTS_MAX_BYTES` in the server's environment and restart, for
 example `OMB_ATTACHMENTS_MAX_BYTES=4294967296` for 4 GB.
 

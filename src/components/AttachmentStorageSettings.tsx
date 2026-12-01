@@ -5,7 +5,7 @@ import { t } from "@/lib/i18n";
 import { api } from "@/state/store";
 import { SettingRow } from "./SettingsPrimitives";
 
-interface Usage { usedBytes: number; maxBytes: number }
+interface Usage { usedBytes: number; maxBytes: number; evictsWhenFull: boolean }
 interface Cleared extends Usage { removed: number; freedBytes: number; failed: number }
 
 /** Whole MB, or KB below one MB so a small store or a small clear never reads as "0 MB". */
@@ -49,6 +49,7 @@ export function AttachmentStorageSettings() {
       title={t("settings.attachments.title")}
       subtitle={<>
         <span data-attachments-used className="block">{t("settings.attachments.used", { used: size(usage.usedBytes), max: size(usage.maxBytes) })}</span>
+        {usage.evictsWhenFull && <span className="block">{t("settings.attachments.evicts")}</span>}
         {confirming && <span className="block">{t("settings.attachments.confirmText")}</span>}
       </>}
       message={result && <p role={result.kind === "error" ? "alert" : "status"} className={cn(result.kind === "error" ? "text-danger" : "text-success")}>

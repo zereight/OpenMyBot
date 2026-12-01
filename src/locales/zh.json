@@ -8619,6 +8619,7 @@
   "chat.automation.partial": "部分完成",
   "settings.attachments.title": "附件",
   "settings.attachments.used": "已用 {used}，共 {max}",
+  "settings.attachments.evicts": "存满时，会从最早的开始删除超过一天的文件来腾出空间；机器人和配置图片、侧边栏横幅以及例行任务用到的文件都会保留。",
   "settings.attachments.help": "加入对话的图片和文件会保存在这里。清理只删除超过 10 分钟的；机器人和配置图片、侧边栏横幅以及例行任务用到的文件都会保留。",
   "settings.attachments.confirmText": "较早的消息将不再显示它们原有的文件。此操作无法撤销。",
   "settings.attachments.clear": "清理附件",

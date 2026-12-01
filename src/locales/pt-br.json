@@ -2965,6 +2965,7 @@
   "settings.threadCleanup.error": "Não foi possível salvar as configurações dos registros de eventos. Tente novamente.",
   "settings.attachments.title": "Anexos",
   "settings.attachments.used": "{used} de {max} em uso",
+  "settings.attachments.evicts": "Quando o espaço acaba, os arquivos que estão aqui há mais de um dia são removidos, dos mais antigos para os mais novos, para liberar espaço. As imagens dos bots e dos perfis, o banner da barra lateral e os arquivos que suas rotinas usam são mantidos.",
   "settings.attachments.help": "As imagens e os arquivos adicionados aos chats ficam aqui. A limpeza remove os que estão aqui há mais de 10 minutos, mas mantém as imagens dos bots e dos perfis, o banner da barra lateral e os arquivos que suas rotinas usam.",
   "settings.attachments.confirmText": "As mensagens antigas deixam de mostrar os arquivos que tinham. Não é possível desfazer.",
   "settings.attachments.clear": "Limpar anexos",
