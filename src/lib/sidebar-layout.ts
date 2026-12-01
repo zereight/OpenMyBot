@@ -35,6 +35,7 @@ export type SidebarBot = DefaultBotFields & {
   chiefOfStaff?: boolean;
   section?: string;
   pinned?: boolean;
+  pinnedInSection?: boolean;
   hidden?: boolean;
 };
 
@@ -116,7 +117,7 @@ export function partitionSidebarBots<T extends SidebarBot>(
   // A search also finds the viewer's own MausBot when it is hidden from the sidebar, so it can always be reached.
   const listed = (bot: T) => !hiddenFromSidebar(bot, options?.viewerEmail) || (options?.searching === true && Boolean(bot.defaultBot) && !someoneElsesDefaultBot(bot, options.viewerEmail));
   const visible = bots.filter((bot) => !bot.hidden && listed(bot) && bot.id !== options?.welcoming);
-  const liftedToPinnedList = (bot: T) => Boolean(bot.pinned) && (bot.section ? !sectionPins : universalPins || !bot.chiefOfStaff);
+  const liftedToPinnedList = (bot: T) => Boolean(bot.pinned) && (bot.section ? !(sectionPins && bot.pinnedInSection) : universalPins || !bot.chiefOfStaff);
   const pinnedBots = visible.filter(liftedToPinnedList);
   const pinnedIds = new Set(pinnedBots.map((bot) => bot.id));
   const unsectionedChief = visible.find((bot) => bot.chiefOfStaff && !bot.section && !pinnedIds.has(bot.id)) ?? null;

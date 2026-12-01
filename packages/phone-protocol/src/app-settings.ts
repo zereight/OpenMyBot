@@ -66,7 +66,6 @@ export const WINDOW_PREFS = {
   "appearance.toolsLayout": z.enum(["rows", "toolbar"]),
   "appearance.pinnedCircles": z.boolean(),
   "appearance.universalPins": z.boolean(),
-  "appearance.sectionPins": z.boolean(),
   "appearance.pinnedPages": z.array(pinnedPage).max(6),
   "appearance.showComputers": z.boolean(),
   "appearance.windowFrame": z.boolean(),
