@@ -17,7 +17,7 @@ import { setColorUserBubbles, useColorUserBubbles } from "@/lib/user-bubble-pref
 import { setShowThreads, useShowThreadsChoice } from "@/lib/thread-preferences";
 import { setAdvancedMode, useAdvancedMode } from "@/lib/interface-mode";
 import { SIMPLE_ONLY } from "@/lib/simple-only";
-import { setPinnedCircles, setSectionPins, setUniversalPins, usePinnedCircles, useSectionPins, useUniversalPins } from "@/lib/sidebar-preferences";
+import { setPinnedCircles, setUniversalPins, usePinnedCircles, useUniversalPins } from "@/lib/sidebar-preferences";
 import { setShowRunCard, useShowRunCard } from "@/lib/run-card-preferences";
 import { parseSendKey, SEND_KEYS, sendKeyLabel, setSendKey, useSendKey } from "@/lib/send-key";
 import { alternateSendLabel, parseFollowUpDefault, setFollowUpDefault, useFollowUpDefault } from "@/lib/follow-up";
@@ -340,19 +340,6 @@ export function UniversalPinsRow() {
         checked={enabled}
         aria-label={t("settings.universalPins.title")}
         onClick={() => setUniversalPins(!enabled)}
-      />
-    </SettingRow>
-  );
-}
-
-export function SectionPinsRow() {
-  const enabled = useSectionPins();
-  return (
-    <SettingRow title={t("settings.sectionPins.title")} subtitle={t("settings.sectionPins.subtitle")}>
-      <Switch
-        checked={enabled}
-        aria-label={t("settings.sectionPins.title")}
-        onClick={() => setSectionPins(!enabled)}
       />
     </SettingRow>
   );

@@ -206,6 +206,16 @@ export function BotContextMenu({
     </button>
   );
   const divider = (key: string) => <div key={key} role="separator" className={MENU_ITEM_SEPARATOR} />;
+  const pinTo = (label: string, inSection: boolean) => item(<Pin size={16} className="text-ink-secondary" />, label,
+    () => dispatch({ type: "updateBot", botId: bot.id, patch: { pinned: true, pinnedInSection: inSection } }));
+  const unpin = item(<PinOff size={16} className="text-ink-secondary" />, t("sidebar.bot.unpin"), () => dispatch({ type: "updateBot", botId: bot.id, patch: { pinned: false } }));
+  const pinToggle = bot.pinned ? unpin : pinTo(t("sidebar.bot.pin"), false);
+  const section = bot.section?.trim(), pinnedInSection = Boolean(bot.pinned && bot.pinnedInSection);
+  const pinPlaces = !section ? [pinToggle] : [
+    ...(bot.pinned ? [unpin] : []),
+    ...(bot.pinned && !pinnedInSection ? [] : [pinTo(t("sidebar.bot.pinToTop"), false)]),
+    ...(pinnedInSection ? [] : [pinTo(t("sidebar.bot.pinInSection", { name: section }), true)]),
+  ];
 
   // Only the owner or an admin pauses; a bot paused with its department is resumed from the department's menu.
   const pausedHere = isPausedHere(state.config, "bot", bot.id), everyBotPaused = isEveryBotPaused(state.config);
@@ -330,11 +340,7 @@ export function BotContextMenu({
         className={cn("fixed z-40 max-h-[calc(100dvh-16px)] w-max min-w-[198px] max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain", MENU_SHEET, motion.className)} {...motion.exitProps}
       >
         {remoteClient ? [moveToSection, ...threads, ...(rename ? [divider("rename"), rename] : []), divider("copy"), copyId, moreRow] : [
-          item(
-            bot.pinned ? <PinOff size={16} className="text-ink-secondary" /> : <Pin size={16} className="text-ink-secondary" />,
-            bot.pinned ? t("sidebar.bot.unpin") : t("sidebar.bot.pin"),
-            () => dispatch({ type: "updateBot", botId: bot.id, patch: { pinned: !bot.pinned } }),
-          ),
+          pinToggle,
           moveToSection,
           readState,
           ...threads,
@@ -411,11 +417,7 @@ export function BotContextMenu({
           void copyText(bot.threadId);
         }),
       ] : [
-        item(
-          bot.pinned ? <PinOff size={16} className="text-ink-secondary" /> : <Pin size={16} className="text-ink-secondary" />,
-          bot.pinned ? t("sidebar.bot.unpin") : t("sidebar.bot.pin"),
-          () => dispatch({ type: "updateBot", botId: bot.id, patch: { pinned: !bot.pinned } }),
-        ),
+        ...pinPlaces,
         team ? null : chiefItem(),
         mayMove && item(<FolderPlus size={16} className="text-ink-secondary" />, t("sidebar.bot.moveToSection"), () => {
           onClose();

@@ -33,6 +33,7 @@ export type BotUpdatePatch = Partial<
     | "teamFilesEdit"
     | "toolsOff"
     | "pinned"
+    | "pinnedInSection"
     | "hidden"
     | "sidebarHidden"
     | "welcomed"

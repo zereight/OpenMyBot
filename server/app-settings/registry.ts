@@ -155,6 +155,7 @@ export function createSettingsRegistry(deps: RegistryDeps): SettingEntry[] {
   });
   const enumOf = (values: readonly string[]) => values.join(", ");
   const pinned = () => deps.bots().filter((bot) => bot.pinned).map((bot) => bot.id);
+  const groupPinned = () => deps.bots().filter((bot) => bot.pinned && bot.pinnedInSection && bot.section).map((bot) => bot.id);
   const groups = () => Object.fromEntries(deps.sections().map((section) => [section, deps.bots().filter((bot) => bot.section === section).map((bot) => bot.id)]));
 
   const safe: SettingEntry[] = [
@@ -175,7 +176,7 @@ export function createSettingsRegistry(deps: RegistryDeps): SettingEntry[] {
       current: () => deps.bots().map((bot) => bot.id), read: () => names(deps.bots().map((bot) => bot.id)), write: (botIds: string[]) => deps.reorderBots(botIds),
     }),
     writable({
-      id: "bots.pinned", label: "Pinned bots", help: "Which bots are pinned to the top of the sidebar, or to the top of their own department where appearance.sectionPins is on. Send every bot id that should be pinned, including ones already pinned; the rest are unpinned.", where: "sidebar",
+      id: "bots.pinned", label: "Pinned bots", help: "Which bots are pinned: at the top of the sidebar, or at the top of their own group for the ones in bots.groupPins. Send every bot id that should be pinned, including ones already pinned; the rest are unpinned. A bot this newly pins goes to the top of the sidebar.", where: "sidebar",
       synonyms: ["pin", "pinned", "unpin", "favorite", "favourite", "top", "star"], value: z.array(z.string().regex(/^[\w-]+$/)).max(100), allowed: "an array of the bot ids to pin; an empty array unpins every bot",
       current: pinned, read: () => names(pinned()),
       write: async (botIds: string[]) => {
@@ -184,6 +185,23 @@ export function createSettingsRegistry(deps: RegistryDeps): SettingEntry[] {
         for (const bot of deps.bots()) {
           if (Boolean(bot.pinned) === botIds.includes(bot.id)) continue;
           const refusal = await deps.pinBot(bot.id, botIds.includes(bot.id));
+          if (refusal) return refusal;
+        }
+        return null;
+      },
+    }),
+    writable({
+      id: "bots.groupPins", label: "Bots pinned in their group", help: "Which bots are pinned at the top of their own sidebar group (department) instead of the top of the sidebar. Send every bot id that should be pinned this way, including ones already; each must be in a group. One you leave out stays pinned, at the top of the sidebar.", where: "sidebar",
+      synonyms: ["pin in group", "pin in department", "pin in team", "group pins", "department pins"], value: z.array(z.string().regex(/^[\w-]+$/)).max(100), allowed: "an array of bot ids, each in a group; an empty array moves every such pin to the top of the sidebar",
+      current: groupPinned, read: () => names(groupPinned()),
+      write: async (botIds: string[]) => {
+        const loose = botIds.find((id) => !deps.bots().find((bot) => bot.id === id)?.section);
+        if (loose) return deps.bots().some((bot) => bot.id === loose) ? `${names([loose])} is in no group. Put it in one with bots.groups first.` : `No bot has the id ${loose}. Use list_bots for the ids.`;
+        const before = groupPinned();
+        for (const bot of deps.bots()) {
+          const wanted = botIds.includes(bot.id);
+          if (wanted === before.includes(bot.id)) continue;
+          const refusal = await deps.patchBot(bot.id, wanted ? { pinned: true, pinnedInSection: true } : { pinnedInSection: false });
           if (refusal) return refusal;
         }
         return null;

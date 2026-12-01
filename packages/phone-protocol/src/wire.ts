@@ -9,6 +9,7 @@ import type { CommandAllowlistCandidate } from "./command-allowlist.ts";
 import type { TurnDigest } from "./digest.ts";
 import type { BotAvatarCrop, MascotFaceColor } from "./bot-avatar.ts";
 import type { BotBodyId } from "./bot-body.ts";
+import type { BotPinFields } from "./bot-pin.ts";
 import type { ReplyStyle } from "./reply-style.ts";
 import type { CredentialTargetId, CUSTOM_SECRET_TARGET, SecretDelivery } from "./credential-request.ts"; import type { EmailOutgoingFields } from "./email.ts";
 import type { TeamSetupRequest } from "./team-setup.ts"; import type { DefaultBotFields, HelperIntroField } from "./default-bot.ts";
@@ -263,7 +264,7 @@ export const helperModelAllowed = (bot: { helperModel?: unknown }): boolean => b
 
 /** A bot as a client may see it. avatarUrl is always present (null when the
  * bot has none). */
-export interface WireBot extends DefaultBotFields, BotAccessFields {
+export interface WireBot extends DefaultBotFields, BotAccessFields, BotPinFields {
   waitingForTeammates?: boolean;
   id: string;
   /** The task selected in the UI; running turns keep their own thread id. */
@@ -344,7 +345,6 @@ export interface WireBot extends DefaultBotFields, BotAccessFields {
   parkDirectMessages?: boolean;
   /** true after an edit/branch-switch rewound the visible conversation. */
   rewound?: boolean;
-  pinned?: boolean;
   hidden?: boolean;
   /** On My Cloud, a bot its person moved into one of their teams: `moving` while it goes (no turns, its routines off),
    * `moved` once it lives there (archived here, shown as a line that opens the team). */

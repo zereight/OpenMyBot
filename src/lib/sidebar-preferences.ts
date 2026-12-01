@@ -17,7 +17,6 @@ export const SIDEBAR_SECTION_ORDER_KEY = "openmausbot.sidebarSectionOrder.v1";
 export const SIMPLE_SIDEBAR_SECTION_ORDER_KEY = "openmausbot.sidebarSectionOrder.simple.v1";
 export const PINNED_CIRCLES_KEY = "openmausbot.pinnedCircles";
 export const UNIVERSAL_PINS_KEY = "openmausbot.universalPins";
-export const SECTION_PINS_KEY = "openmausbot.sectionPins";
 export const PINNED_CIRCLE_ORDER_KEY = "openmausbot.pinnedCircleOrder.v1";
 
 /** What the sidebar's key keeps for the column of avatars. The values an older app kept there ("compact", "icons") open
@@ -378,54 +377,6 @@ export function setUniversalPins(enabled: boolean): void {
 
 export function useUniversalPins(): boolean {
   return useSyncExternalStore(subscribeUniversalPins, loadUniversalPins, () => false);
-}
-
-let sessionSectionPins: boolean | undefined;
-const sectionPinListeners = new Set<() => void>();
-
-function notifySectionPins(): void {
-  for (const listener of sectionPinListeners) listener();
-}
-
-function onSectionPinsStorage(event: StorageEvent): void {
-  if (event.key !== SECTION_PINS_KEY && event.key !== null) return;
-  sessionSectionPins = undefined;
-  notifySectionPins();
-}
-
-function subscribeSectionPins(listener: () => void): () => void {
-  sectionPinListeners.add(listener);
-  if (sectionPinListeners.size === 1 && typeof window !== "undefined" && typeof window.addEventListener === "function") {
-    window.addEventListener("storage", onSectionPinsStorage);
-  }
-  return () => {
-    sectionPinListeners.delete(listener);
-    if (sectionPinListeners.size === 0 && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
-      window.removeEventListener("storage", onSectionPinsStorage);
-    }
-  };
-}
-
-export function loadSectionPins(): boolean {
-  if (sessionSectionPins !== undefined) return sessionSectionPins;
-  try {
-    return globalThis.localStorage?.getItem(SECTION_PINS_KEY) === "true";
-  } catch {
-    return false;
-  }
-}
-
-export function setSectionPins(enabled: boolean): void {
-  sessionSectionPins = enabled;
-  try {
-    globalThis.localStorage?.setItem(SECTION_PINS_KEY, enabled ? "true" : "false");
-  } catch {
-  }
-  notifySectionPins();
-}
-
-export function useSectionPins(): boolean {
-  return useSyncExternalStore(subscribeSectionPins, loadSectionPins, () => false);
 }
 
 

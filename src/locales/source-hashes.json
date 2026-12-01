@@ -3547,7 +3547,7 @@
       "settings.runCard.show": "a2af5173be9b23c9443857220788aa54c035c72a9a5dc1123bfe8d6e531eaa80",
       "settings.pinnedCircles.title": "20193dabc6fabc95d7d480cd7bb6f35d9c0c1637e8367f948a42e36c7849b269",
       "settings.universalPins.title": "b839687657900f3080a1c8678aec3cc8e75f45740431e4cf82fb3ca5ec6fc175",
-      "settings.universalPins.subtitle": "193d4af748e38c8be032ce6571add317b0c88dd616ebdb72e4c489532353fed7",
+      "settings.universalPins.subtitle": "fbd11d515729bf700e4aad08c5c811ecdeae2ce12aad7d3c5d36315c8b890d41",
       "settings.notificationSounds.title": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
       "settings.notificationSounds.subtitle": "ededc384d3f5710f0b49c68d9871802636532a64fb0ea226d955742520a92365",
       "settings.notificationSounds.play": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
@@ -4061,8 +4061,8 @@
       "backup.scopeEssentialsShort": "98d94f75c7b40b96ad04b4190653038fc4b9cd142b300892b4c7acafdf0c25fe",
       "backup.scopeFullShort": "75304cf77db08b6e8386c3101ccc2a49435093ebf86a40bbb2ea3c6b5d24b096",
       "sidebar.nav.workflows": "e2073645cb0dbbddb2464dacc4ed2a03923b8e4a4b680245c36c69763766fb40",
-      "settings.sectionPins.title": "bac45c43f8eb51499519393d508072a64a530836ea742b89eecc53b21592e2e1",
-      "settings.sectionPins.subtitle": "975d1cb7944a7133cfaa8df62c4650d6da09bfe8e7597a64ecfa292b789774bc"
+      "sidebar.bot.pinToTop": "e961fa7ba88517f8d1c747778c046179ff6972e4ce3bfbaad617b88f09bab5ea",
+      "sidebar.bot.pinInSection": "ca0bc7c47cc44fe3091813b3822dfd946e89d0b93ed7626b4e6c748c3ac0d562"
     },
     "es": {
       "whop.description": "1a07cf04ef17029448d3781415cbac16d54e66b821907a40d94e0e6349710e70",
@@ -4903,7 +4903,7 @@
       "settings.pinnedCircles.title": "20193dabc6fabc95d7d480cd7bb6f35d9c0c1637e8367f948a42e36c7849b269",
       "settings.pinnedCircles.subtitle": "2316c926b8273bb1f5667645bd5386532f47c414053f80ab2b15b862eeaa3f80",
       "settings.universalPins.title": "b839687657900f3080a1c8678aec3cc8e75f45740431e4cf82fb3ca5ec6fc175",
-      "settings.universalPins.subtitle": "193d4af748e38c8be032ce6571add317b0c88dd616ebdb72e4c489532353fed7",
+      "settings.universalPins.subtitle": "fbd11d515729bf700e4aad08c5c811ecdeae2ce12aad7d3c5d36315c8b890d41",
       "settings.notificationSounds.title": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
       "settings.notificationSounds.subtitle": "ededc384d3f5710f0b49c68d9871802636532a64fb0ea226d955742520a92365",
       "settings.notificationSounds.play": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
@@ -10479,8 +10479,8 @@
       "backup.scopeEssentialsShort": "98d94f75c7b40b96ad04b4190653038fc4b9cd142b300892b4c7acafdf0c25fe",
       "backup.scopeFullShort": "75304cf77db08b6e8386c3101ccc2a49435093ebf86a40bbb2ea3c6b5d24b096",
       "sidebar.nav.workflows": "e2073645cb0dbbddb2464dacc4ed2a03923b8e4a4b680245c36c69763766fb40",
-      "settings.sectionPins.title": "bac45c43f8eb51499519393d508072a64a530836ea742b89eecc53b21592e2e1",
-      "settings.sectionPins.subtitle": "975d1cb7944a7133cfaa8df62c4650d6da09bfe8e7597a64ecfa292b789774bc"
+      "sidebar.bot.pinToTop": "e961fa7ba88517f8d1c747778c046179ff6972e4ce3bfbaad617b88f09bab5ea",
+      "sidebar.bot.pinInSection": "ca0bc7c47cc44fe3091813b3822dfd946e89d0b93ed7626b4e6c748c3ac0d562"
     },
     "fr": {
       "pro.fromPrice": "a48a04a457d60b08b54fc83e7a6c4584ffedb1e23621859084900c8521a3af7b",
@@ -13844,7 +13844,7 @@
       "settings.runCard.show": "a2af5173be9b23c9443857220788aa54c035c72a9a5dc1123bfe8d6e531eaa80",
       "settings.pinnedCircles.title": "20193dabc6fabc95d7d480cd7bb6f35d9c0c1637e8367f948a42e36c7849b269",
       "settings.universalPins.title": "b839687657900f3080a1c8678aec3cc8e75f45740431e4cf82fb3ca5ec6fc175",
-      "settings.universalPins.subtitle": "193d4af748e38c8be032ce6571add317b0c88dd616ebdb72e4c489532353fed7",
+      "settings.universalPins.subtitle": "fbd11d515729bf700e4aad08c5c811ecdeae2ce12aad7d3c5d36315c8b890d41",
       "settings.notificationSounds.title": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
       "settings.notificationSounds.subtitle": "ededc384d3f5710f0b49c68d9871802636532a64fb0ea226d955742520a92365",
       "settings.notificationSounds.play": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
@@ -14308,8 +14308,8 @@
       "backup.scopeEssentialsShort": "98d94f75c7b40b96ad04b4190653038fc4b9cd142b300892b4c7acafdf0c25fe",
       "backup.scopeFullShort": "75304cf77db08b6e8386c3101ccc2a49435093ebf86a40bbb2ea3c6b5d24b096",
       "sidebar.nav.workflows": "e2073645cb0dbbddb2464dacc4ed2a03923b8e4a4b680245c36c69763766fb40",
-      "settings.sectionPins.title": "bac45c43f8eb51499519393d508072a64a530836ea742b89eecc53b21592e2e1",
-      "settings.sectionPins.subtitle": "975d1cb7944a7133cfaa8df62c4650d6da09bfe8e7597a64ecfa292b789774bc"
+      "sidebar.bot.pinToTop": "e961fa7ba88517f8d1c747778c046179ff6972e4ce3bfbaad617b88f09bab5ea",
+      "sidebar.bot.pinInSection": "ca0bc7c47cc44fe3091813b3822dfd946e89d0b93ed7626b4e6c748c3ac0d562"
     },
     "hi": {
       "pro.fromPrice": "a48a04a457d60b08b54fc83e7a6c4584ffedb1e23621859084900c8521a3af7b",
@@ -17526,7 +17526,7 @@
       "settings.runCard.show": "a2af5173be9b23c9443857220788aa54c035c72a9a5dc1123bfe8d6e531eaa80",
       "settings.pinnedCircles.title": "20193dabc6fabc95d7d480cd7bb6f35d9c0c1637e8367f948a42e36c7849b269",
       "settings.universalPins.title": "b839687657900f3080a1c8678aec3cc8e75f45740431e4cf82fb3ca5ec6fc175",
-      "settings.universalPins.subtitle": "193d4af748e38c8be032ce6571add317b0c88dd616ebdb72e4c489532353fed7",
+      "settings.universalPins.subtitle": "fbd11d515729bf700e4aad08c5c811ecdeae2ce12aad7d3c5d36315c8b890d41",
       "settings.notificationSounds.title": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
       "settings.notificationSounds.subtitle": "ededc384d3f5710f0b49c68d9871802636532a64fb0ea226d955742520a92365",
       "settings.notificationSounds.play": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
@@ -17991,8 +17991,8 @@
       "backup.scopeEssentialsShort": "98d94f75c7b40b96ad04b4190653038fc4b9cd142b300892b4c7acafdf0c25fe",
       "backup.scopeFullShort": "75304cf77db08b6e8386c3101ccc2a49435093ebf86a40bbb2ea3c6b5d24b096",
       "sidebar.nav.workflows": "e2073645cb0dbbddb2464dacc4ed2a03923b8e4a4b680245c36c69763766fb40",
-      "settings.sectionPins.title": "bac45c43f8eb51499519393d508072a64a530836ea742b89eecc53b21592e2e1",
-      "settings.sectionPins.subtitle": "975d1cb7944a7133cfaa8df62c4650d6da09bfe8e7597a64ecfa292b789774bc"
+      "sidebar.bot.pinToTop": "e961fa7ba88517f8d1c747778c046179ff6972e4ce3bfbaad617b88f09bab5ea",
+      "sidebar.bot.pinInSection": "ca0bc7c47cc44fe3091813b3822dfd946e89d0b93ed7626b4e6c748c3ac0d562"
     },
     "ja": {
       "whop.description": "1a07cf04ef17029448d3781415cbac16d54e66b821907a40d94e0e6349710e70",
@@ -18981,7 +18981,7 @@
       "settings.pinnedCircles.title": "20193dabc6fabc95d7d480cd7bb6f35d9c0c1637e8367f948a42e36c7849b269",
       "settings.pinnedCircles.subtitle": "2316c926b8273bb1f5667645bd5386532f47c414053f80ab2b15b862eeaa3f80",
       "settings.universalPins.title": "b839687657900f3080a1c8678aec3cc8e75f45740431e4cf82fb3ca5ec6fc175",
-      "settings.universalPins.subtitle": "193d4af748e38c8be032ce6571add317b0c88dd616ebdb72e4c489532353fed7",
+      "settings.universalPins.subtitle": "fbd11d515729bf700e4aad08c5c811ecdeae2ce12aad7d3c5d36315c8b890d41",
       "settings.notificationSounds.title": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
       "settings.notificationSounds.subtitle": "ededc384d3f5710f0b49c68d9871802636532a64fb0ea226d955742520a92365",
       "settings.notificationSounds.play": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
@@ -25964,8 +25964,8 @@
       "backup.scopeEssentialsShort": "98d94f75c7b40b96ad04b4190653038fc4b9cd142b300892b4c7acafdf0c25fe",
       "backup.scopeFullShort": "75304cf77db08b6e8386c3101ccc2a49435093ebf86a40bbb2ea3c6b5d24b096",
       "sidebar.nav.workflows": "e2073645cb0dbbddb2464dacc4ed2a03923b8e4a4b680245c36c69763766fb40",
-      "settings.sectionPins.title": "bac45c43f8eb51499519393d508072a64a530836ea742b89eecc53b21592e2e1",
-      "settings.sectionPins.subtitle": "975d1cb7944a7133cfaa8df62c4650d6da09bfe8e7597a64ecfa292b789774bc"
+      "sidebar.bot.pinToTop": "e961fa7ba88517f8d1c747778c046179ff6972e4ce3bfbaad617b88f09bab5ea",
+      "sidebar.bot.pinInSection": "ca0bc7c47cc44fe3091813b3822dfd946e89d0b93ed7626b4e6c748c3ac0d562"
     },
     "pt-br": {
       "voice.gemini.keyPlaceholder": "8c87ba2043a4a89d63c90cae8a6dafd5cbd193652e923b97988e381a74773e10",
@@ -27474,7 +27474,7 @@
       "settings.pinnedCircles.title": "20193dabc6fabc95d7d480cd7bb6f35d9c0c1637e8367f948a42e36c7849b269",
       "settings.pinnedCircles.subtitle": "2316c926b8273bb1f5667645bd5386532f47c414053f80ab2b15b862eeaa3f80",
       "settings.universalPins.title": "b839687657900f3080a1c8678aec3cc8e75f45740431e4cf82fb3ca5ec6fc175",
-      "settings.universalPins.subtitle": "193d4af748e38c8be032ce6571add317b0c88dd616ebdb72e4c489532353fed7",
+      "settings.universalPins.subtitle": "fbd11d515729bf700e4aad08c5c811ecdeae2ce12aad7d3c5d36315c8b890d41",
       "settings.notificationSounds.title": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
       "settings.notificationSounds.subtitle": "ededc384d3f5710f0b49c68d9871802636532a64fb0ea226d955742520a92365",
       "settings.notificationSounds.play": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
@@ -37315,8 +37315,8 @@
       "canvas.view.board": "4816cbfd74aa8297b9c9cdaae89e2f0d2ced6041e952dfcd114e01b4c82e9c6d",
       "canvas.view.map": "be176b0015c424b78e9f343f8bc3014a7a701cc2eb9000b6acbc04d67dbecb8f",
       "sidebar.nav.workflows": "e2073645cb0dbbddb2464dacc4ed2a03923b8e4a4b680245c36c69763766fb40",
-      "settings.sectionPins.title": "bac45c43f8eb51499519393d508072a64a530836ea742b89eecc53b21592e2e1",
-      "settings.sectionPins.subtitle": "975d1cb7944a7133cfaa8df62c4650d6da09bfe8e7597a64ecfa292b789774bc"
+      "sidebar.bot.pinToTop": "e961fa7ba88517f8d1c747778c046179ff6972e4ce3bfbaad617b88f09bab5ea",
+      "sidebar.bot.pinInSection": "ca0bc7c47cc44fe3091813b3822dfd946e89d0b93ed7626b4e6c748c3ac0d562"
     },
     "zh": {
       "pro.fromPrice": "a48a04a457d60b08b54fc83e7a6c4584ffedb1e23621859084900c8521a3af7b",
@@ -41396,7 +41396,7 @@
       "settings.pinnedCircles.title": "20193dabc6fabc95d7d480cd7bb6f35d9c0c1637e8367f948a42e36c7849b269",
       "settings.pinnedCircles.subtitle": "2316c926b8273bb1f5667645bd5386532f47c414053f80ab2b15b862eeaa3f80",
       "settings.universalPins.title": "b839687657900f3080a1c8678aec3cc8e75f45740431e4cf82fb3ca5ec6fc175",
-      "settings.universalPins.subtitle": "193d4af748e38c8be032ce6571add317b0c88dd616ebdb72e4c489532353fed7",
+      "settings.universalPins.subtitle": "fbd11d515729bf700e4aad08c5c811ecdeae2ce12aad7d3c5d36315c8b890d41",
       "settings.notificationSounds.title": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
       "settings.notificationSounds.subtitle": "ededc384d3f5710f0b49c68d9871802636532a64fb0ea226d955742520a92365",
       "settings.notificationSounds.play": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
@@ -47420,8 +47420,8 @@
       "backup.scopeEssentialsShort": "98d94f75c7b40b96ad04b4190653038fc4b9cd142b300892b4c7acafdf0c25fe",
       "backup.scopeFullShort": "75304cf77db08b6e8386c3101ccc2a49435093ebf86a40bbb2ea3c6b5d24b096",
       "sidebar.nav.workflows": "e2073645cb0dbbddb2464dacc4ed2a03923b8e4a4b680245c36c69763766fb40",
-      "settings.sectionPins.title": "bac45c43f8eb51499519393d508072a64a530836ea742b89eecc53b21592e2e1",
-      "settings.sectionPins.subtitle": "975d1cb7944a7133cfaa8df62c4650d6da09bfe8e7597a64ecfa292b789774bc"
+      "sidebar.bot.pinToTop": "e961fa7ba88517f8d1c747778c046179ff6972e4ce3bfbaad617b88f09bab5ea",
+      "sidebar.bot.pinInSection": "ca0bc7c47cc44fe3091813b3822dfd946e89d0b93ed7626b4e6c748c3ac0d562"
     },
     "zh-tw": {
       "whop.description": "1a07cf04ef17029448d3781415cbac16d54e66b821907a40d94e0e6349710e70",
@@ -47992,7 +47992,7 @@
       "settings.pinnedCircles.title": "20193dabc6fabc95d7d480cd7bb6f35d9c0c1637e8367f948a42e36c7849b269",
       "settings.pinnedCircles.subtitle": "2316c926b8273bb1f5667645bd5386532f47c414053f80ab2b15b862eeaa3f80",
       "settings.universalPins.title": "b839687657900f3080a1c8678aec3cc8e75f45740431e4cf82fb3ca5ec6fc175",
-      "settings.universalPins.subtitle": "193d4af748e38c8be032ce6571add317b0c88dd616ebdb72e4c489532353fed7",
+      "settings.universalPins.subtitle": "fbd11d515729bf700e4aad08c5c811ecdeae2ce12aad7d3c5d36315c8b890d41",
       "settings.notificationSounds.title": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
       "settings.notificationSounds.subtitle": "ededc384d3f5710f0b49c68d9871802636532a64fb0ea226d955742520a92365",
       "settings.notificationSounds.play": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
@@ -57624,8 +57624,8 @@
       "backup.scopeEssentialsShort": "98d94f75c7b40b96ad04b4190653038fc4b9cd142b300892b4c7acafdf0c25fe",
       "backup.scopeFullShort": "75304cf77db08b6e8386c3101ccc2a49435093ebf86a40bbb2ea3c6b5d24b096",
       "sidebar.nav.workflows": "e2073645cb0dbbddb2464dacc4ed2a03923b8e4a4b680245c36c69763766fb40",
-      "settings.sectionPins.title": "bac45c43f8eb51499519393d508072a64a530836ea742b89eecc53b21592e2e1",
-      "settings.sectionPins.subtitle": "975d1cb7944a7133cfaa8df62c4650d6da09bfe8e7597a64ecfa292b789774bc"
+      "sidebar.bot.pinToTop": "e961fa7ba88517f8d1c747778c046179ff6972e4ce3bfbaad617b88f09bab5ea",
+      "sidebar.bot.pinInSection": "ca0bc7c47cc44fe3091813b3822dfd946e89d0b93ed7626b4e6c748c3ac0d562"
     },
     "uk": {
       "pro.fromPrice": "a48a04a457d60b08b54fc83e7a6c4584ffedb1e23621859084900c8521a3af7b",
@@ -61274,7 +61274,7 @@
       "settings.runCard.show": "a2af5173be9b23c9443857220788aa54c035c72a9a5dc1123bfe8d6e531eaa80",
       "settings.pinnedCircles.title": "20193dabc6fabc95d7d480cd7bb6f35d9c0c1637e8367f948a42e36c7849b269",
       "settings.universalPins.title": "b839687657900f3080a1c8678aec3cc8e75f45740431e4cf82fb3ca5ec6fc175",
-      "settings.universalPins.subtitle": "193d4af748e38c8be032ce6571add317b0c88dd616ebdb72e4c489532353fed7",
+      "settings.universalPins.subtitle": "fbd11d515729bf700e4aad08c5c811ecdeae2ce12aad7d3c5d36315c8b890d41",
       "settings.notificationSounds.title": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
       "settings.notificationSounds.subtitle": "ededc384d3f5710f0b49c68d9871802636532a64fb0ea226d955742520a92365",
       "settings.notificationSounds.play": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
@@ -61727,8 +61727,8 @@
       "backup.scopeEssentialsShort": "98d94f75c7b40b96ad04b4190653038fc4b9cd142b300892b4c7acafdf0c25fe",
       "backup.scopeFullShort": "75304cf77db08b6e8386c3101ccc2a49435093ebf86a40bbb2ea3c6b5d24b096",
       "sidebar.nav.workflows": "e2073645cb0dbbddb2464dacc4ed2a03923b8e4a4b680245c36c69763766fb40",
-      "settings.sectionPins.title": "bac45c43f8eb51499519393d508072a64a530836ea742b89eecc53b21592e2e1",
-      "settings.sectionPins.subtitle": "975d1cb7944a7133cfaa8df62c4650d6da09bfe8e7597a64ecfa292b789774bc"
+      "sidebar.bot.pinToTop": "e961fa7ba88517f8d1c747778c046179ff6972e4ce3bfbaad617b88f09bab5ea",
+      "sidebar.bot.pinInSection": "ca0bc7c47cc44fe3091813b3822dfd946e89d0b93ed7626b4e6c748c3ac0d562"
     },
     "vi": {
       "whop.description": "1a07cf04ef17029448d3781415cbac16d54e66b821907a40d94e0e6349710e70",
@@ -62384,7 +62384,7 @@
       "settings.pinnedCircles.title": "20193dabc6fabc95d7d480cd7bb6f35d9c0c1637e8367f948a42e36c7849b269",
       "settings.pinnedCircles.subtitle": "2316c926b8273bb1f5667645bd5386532f47c414053f80ab2b15b862eeaa3f80",
       "settings.universalPins.title": "b839687657900f3080a1c8678aec3cc8e75f45740431e4cf82fb3ca5ec6fc175",
-      "settings.universalPins.subtitle": "193d4af748e38c8be032ce6571add317b0c88dd616ebdb72e4c489532353fed7",
+      "settings.universalPins.subtitle": "fbd11d515729bf700e4aad08c5c811ecdeae2ce12aad7d3c5d36315c8b890d41",
       "settings.notificationSounds.title": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
       "settings.notificationSounds.subtitle": "ededc384d3f5710f0b49c68d9871802636532a64fb0ea226d955742520a92365",
       "settings.notificationSounds.play": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
@@ -67647,8 +67647,8 @@
       "backup.scopeEssentialsShort": "98d94f75c7b40b96ad04b4190653038fc4b9cd142b300892b4c7acafdf0c25fe",
       "backup.scopeFullShort": "75304cf77db08b6e8386c3101ccc2a49435093ebf86a40bbb2ea3c6b5d24b096",
       "sidebar.nav.workflows": "e2073645cb0dbbddb2464dacc4ed2a03923b8e4a4b680245c36c69763766fb40",
-      "settings.sectionPins.title": "bac45c43f8eb51499519393d508072a64a530836ea742b89eecc53b21592e2e1",
-      "settings.sectionPins.subtitle": "975d1cb7944a7133cfaa8df62c4650d6da09bfe8e7597a64ecfa292b789774bc"
+      "sidebar.bot.pinToTop": "e961fa7ba88517f8d1c747778c046179ff6972e4ce3bfbaad617b88f09bab5ea",
+      "sidebar.bot.pinInSection": "ca0bc7c47cc44fe3091813b3822dfd946e89d0b93ed7626b4e6c748c3ac0d562"
     },
     "tr": {
       "whop.description": "1a07cf04ef17029448d3781415cbac16d54e66b821907a40d94e0e6349710e70",
@@ -68304,7 +68304,7 @@
       "settings.pinnedCircles.title": "20193dabc6fabc95d7d480cd7bb6f35d9c0c1637e8367f948a42e36c7849b269",
       "settings.pinnedCircles.subtitle": "2316c926b8273bb1f5667645bd5386532f47c414053f80ab2b15b862eeaa3f80",
       "settings.universalPins.title": "b839687657900f3080a1c8678aec3cc8e75f45740431e4cf82fb3ca5ec6fc175",
-      "settings.universalPins.subtitle": "193d4af748e38c8be032ce6571add317b0c88dd616ebdb72e4c489532353fed7",
+      "settings.universalPins.subtitle": "fbd11d515729bf700e4aad08c5c811ecdeae2ce12aad7d3c5d36315c8b890d41",
       "settings.notificationSounds.title": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
       "settings.notificationSounds.subtitle": "ededc384d3f5710f0b49c68d9871802636532a64fb0ea226d955742520a92365",
       "settings.notificationSounds.play": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
@@ -73567,8 +73567,8 @@
       "backup.scopeEssentialsShort": "98d94f75c7b40b96ad04b4190653038fc4b9cd142b300892b4c7acafdf0c25fe",
       "backup.scopeFullShort": "75304cf77db08b6e8386c3101ccc2a49435093ebf86a40bbb2ea3c6b5d24b096",
       "sidebar.nav.workflows": "e2073645cb0dbbddb2464dacc4ed2a03923b8e4a4b680245c36c69763766fb40",
-      "settings.sectionPins.title": "bac45c43f8eb51499519393d508072a64a530836ea742b89eecc53b21592e2e1",
-      "settings.sectionPins.subtitle": "975d1cb7944a7133cfaa8df62c4650d6da09bfe8e7597a64ecfa292b789774bc"
+      "sidebar.bot.pinToTop": "e961fa7ba88517f8d1c747778c046179ff6972e4ce3bfbaad617b88f09bab5ea",
+      "sidebar.bot.pinInSection": "ca0bc7c47cc44fe3091813b3822dfd946e89d0b93ed7626b4e6c748c3ac0d562"
     },
     "pl": {
       "whop.description": "1a07cf04ef17029448d3781415cbac16d54e66b821907a40d94e0e6349710e70",
@@ -74549,7 +74549,7 @@
       "settings.pinnedCircles.title": "20193dabc6fabc95d7d480cd7bb6f35d9c0c1637e8367f948a42e36c7849b269",
       "settings.pinnedCircles.subtitle": "2316c926b8273bb1f5667645bd5386532f47c414053f80ab2b15b862eeaa3f80",
       "settings.universalPins.title": "b839687657900f3080a1c8678aec3cc8e75f45740431e4cf82fb3ca5ec6fc175",
-      "settings.universalPins.subtitle": "193d4af748e38c8be032ce6571add317b0c88dd616ebdb72e4c489532353fed7",
+      "settings.universalPins.subtitle": "fbd11d515729bf700e4aad08c5c811ecdeae2ce12aad7d3c5d36315c8b890d41",
       "settings.notificationSounds.title": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
       "settings.notificationSounds.subtitle": "ededc384d3f5710f0b49c68d9871802636532a64fb0ea226d955742520a92365",
       "settings.notificationSounds.play": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
@@ -80688,8 +80688,8 @@
       "backup.scopeEssentialsShort": "98d94f75c7b40b96ad04b4190653038fc4b9cd142b300892b4c7acafdf0c25fe",
       "backup.scopeFullShort": "75304cf77db08b6e8386c3101ccc2a49435093ebf86a40bbb2ea3c6b5d24b096",
       "sidebar.nav.workflows": "e2073645cb0dbbddb2464dacc4ed2a03923b8e4a4b680245c36c69763766fb40",
-      "settings.sectionPins.title": "bac45c43f8eb51499519393d508072a64a530836ea742b89eecc53b21592e2e1",
-      "settings.sectionPins.subtitle": "975d1cb7944a7133cfaa8df62c4650d6da09bfe8e7597a64ecfa292b789774bc"
+      "sidebar.bot.pinToTop": "e961fa7ba88517f8d1c747778c046179ff6972e4ce3bfbaad617b88f09bab5ea",
+      "sidebar.bot.pinInSection": "ca0bc7c47cc44fe3091813b3822dfd946e89d0b93ed7626b4e6c748c3ac0d562"
     },
     "ru": {
       "whop.description": "1a07cf04ef17029448d3781415cbac16d54e66b821907a40d94e0e6349710e70",
@@ -81676,7 +81676,7 @@
       "settings.pinnedCircles.title": "20193dabc6fabc95d7d480cd7bb6f35d9c0c1637e8367f948a42e36c7849b269",
       "settings.pinnedCircles.subtitle": "2316c926b8273bb1f5667645bd5386532f47c414053f80ab2b15b862eeaa3f80",
       "settings.universalPins.title": "b839687657900f3080a1c8678aec3cc8e75f45740431e4cf82fb3ca5ec6fc175",
-      "settings.universalPins.subtitle": "193d4af748e38c8be032ce6571add317b0c88dd616ebdb72e4c489532353fed7",
+      "settings.universalPins.subtitle": "fbd11d515729bf700e4aad08c5c811ecdeae2ce12aad7d3c5d36315c8b890d41",
       "settings.notificationSounds.title": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
       "settings.notificationSounds.subtitle": "ededc384d3f5710f0b49c68d9871802636532a64fb0ea226d955742520a92365",
       "settings.notificationSounds.play": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
@@ -87863,8 +87863,8 @@
       "backup.scopeEssentialsShort": "98d94f75c7b40b96ad04b4190653038fc4b9cd142b300892b4c7acafdf0c25fe",
       "backup.scopeFullShort": "75304cf77db08b6e8386c3101ccc2a49435093ebf86a40bbb2ea3c6b5d24b096",
       "sidebar.nav.workflows": "e2073645cb0dbbddb2464dacc4ed2a03923b8e4a4b680245c36c69763766fb40",
-      "settings.sectionPins.title": "bac45c43f8eb51499519393d508072a64a530836ea742b89eecc53b21592e2e1",
-      "settings.sectionPins.subtitle": "975d1cb7944a7133cfaa8df62c4650d6da09bfe8e7597a64ecfa292b789774bc"
+      "sidebar.bot.pinToTop": "e961fa7ba88517f8d1c747778c046179ff6972e4ce3bfbaad617b88f09bab5ea",
+      "sidebar.bot.pinInSection": "ca0bc7c47cc44fe3091813b3822dfd946e89d0b93ed7626b4e6c748c3ac0d562"
     },
     "it": {
       "whop.description": "1a07cf04ef17029448d3781415cbac16d54e66b821907a40d94e0e6349710e70",
@@ -88823,7 +88823,7 @@
       "settings.pinnedCircles.title": "20193dabc6fabc95d7d480cd7bb6f35d9c0c1637e8367f948a42e36c7849b269",
       "settings.pinnedCircles.subtitle": "2316c926b8273bb1f5667645bd5386532f47c414053f80ab2b15b862eeaa3f80",
       "settings.universalPins.title": "b839687657900f3080a1c8678aec3cc8e75f45740431e4cf82fb3ca5ec6fc175",
-      "settings.universalPins.subtitle": "193d4af748e38c8be032ce6571add317b0c88dd616ebdb72e4c489532353fed7",
+      "settings.universalPins.subtitle": "fbd11d515729bf700e4aad08c5c811ecdeae2ce12aad7d3c5d36315c8b890d41",
       "settings.notificationSounds.title": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
       "settings.notificationSounds.subtitle": "ededc384d3f5710f0b49c68d9871802636532a64fb0ea226d955742520a92365",
       "settings.notificationSounds.play": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
@@ -94850,8 +94850,8 @@
       "backup.scopeEssentialsShort": "98d94f75c7b40b96ad04b4190653038fc4b9cd142b300892b4c7acafdf0c25fe",
       "backup.scopeFullShort": "75304cf77db08b6e8386c3101ccc2a49435093ebf86a40bbb2ea3c6b5d24b096",
       "sidebar.nav.workflows": "e2073645cb0dbbddb2464dacc4ed2a03923b8e4a4b680245c36c69763766fb40",
-      "settings.sectionPins.title": "bac45c43f8eb51499519393d508072a64a530836ea742b89eecc53b21592e2e1",
-      "settings.sectionPins.subtitle": "975d1cb7944a7133cfaa8df62c4650d6da09bfe8e7597a64ecfa292b789774bc"
+      "sidebar.bot.pinToTop": "e961fa7ba88517f8d1c747778c046179ff6972e4ce3bfbaad617b88f09bab5ea",
+      "sidebar.bot.pinInSection": "ca0bc7c47cc44fe3091813b3822dfd946e89d0b93ed7626b4e6c748c3ac0d562"
     },
     "ko": {
       "connectedWorkspaces.localTitle": "7d6deafeab011d734c3fdd1bfd6f69544fbb746a004019269bdb48544b01164b",
@@ -96049,7 +96049,7 @@
       "settings.pinnedCircles.title": "20193dabc6fabc95d7d480cd7bb6f35d9c0c1637e8367f948a42e36c7849b269",
       "settings.pinnedCircles.subtitle": "2316c926b8273bb1f5667645bd5386532f47c414053f80ab2b15b862eeaa3f80",
       "settings.universalPins.title": "b839687657900f3080a1c8678aec3cc8e75f45740431e4cf82fb3ca5ec6fc175",
-      "settings.universalPins.subtitle": "193d4af748e38c8be032ce6571add317b0c88dd616ebdb72e4c489532353fed7",
+      "settings.universalPins.subtitle": "fbd11d515729bf700e4aad08c5c811ecdeae2ce12aad7d3c5d36315c8b890d41",
       "settings.notificationSounds.title": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
       "settings.notificationSounds.subtitle": "ededc384d3f5710f0b49c68d9871802636532a64fb0ea226d955742520a92365",
       "settings.notificationSounds.play": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
@@ -102554,8 +102554,8 @@
       "settings.browser.chromeUpdateDone": "7279e71399f1c068e4f3f09ebedf089cf81ff9230ea4d8f0d10e72f32cfba181",
       "settings.browser.chromeUpdateDoneDeferred": "b6cfcc320fc0729f81eac6dd8964ec31e4d322e0312134373df5cab46f9b583f",
       "sidebar.nav.workflows": "e2073645cb0dbbddb2464dacc4ed2a03923b8e4a4b680245c36c69763766fb40",
-      "settings.sectionPins.title": "bac45c43f8eb51499519393d508072a64a530836ea742b89eecc53b21592e2e1",
-      "settings.sectionPins.subtitle": "975d1cb7944a7133cfaa8df62c4650d6da09bfe8e7597a64ecfa292b789774bc"
+      "sidebar.bot.pinToTop": "e961fa7ba88517f8d1c747778c046179ff6972e4ce3bfbaad617b88f09bab5ea",
+      "sidebar.bot.pinInSection": "ca0bc7c47cc44fe3091813b3822dfd946e89d0b93ed7626b4e6c748c3ac0d562"
     }
   }
 }
