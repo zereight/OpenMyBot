@@ -38,6 +38,10 @@ describe("warm summary shape", () => {
       .toEqual({ ok: false, reason: "the summary did not say which session it wrote" });
     expect(parseWarmSummaryResult("", "error: unknown option '--fork-session'\n", 1, "live"))
       .toEqual({ ok: false, reason: "the summary failed: error: unknown option '--fork-session'" });
+    expect(parseWarmSummaryResult("", "\u001b[33m⚠ claude.ai connectors are disabled because ANTHROPIC_API_KEY or another auth source is set\u001b[39m\nAPI Error: 404 model not found\n[claude-code:unrecognized_model] {\"model\":\"group/cheap-first[1m]\",\"query_source\":\"compact\"}\n", 1, "live"))
+      .toEqual({ ok: false, reason: "the summary failed: API Error: 404 model not found" });
+    expect(parseWarmSummaryResult("", "⚠ claude.ai connectors are disabled because ANTHROPIC_API_KEY or another auth source is set\n", 1, "live"))
+      .toEqual({ ok: false, reason: "the summary exited 1" });
   });
 });
 
