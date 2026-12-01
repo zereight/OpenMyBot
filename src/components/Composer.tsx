@@ -35,6 +35,7 @@ import {
 } from "@/lib/drafts";
 import { DEVS_CHOICE, MentionMenu, teammateChoices, type MentionChoice } from "./MentionMenu"; import { useTeammates } from "@/state/team-people"; import { hiddenFromSidebar, useViewerEmail } from "@/lib/default-bot"; import { useMayAct } from "./SharedQueueLine";
 import { SlashCommandMenu } from "./SlashCommandMenu";
+import { FrequentSkillChips } from "./FrequentSkillChips";
 import { MentionTextarea } from "./MentionTextarea";
 import { ComposerAttachments, pathForFile } from "./ComposerAttachments";
 import { PointedChips } from "./app/PointedChips"; import { SetupRequestChip, setupRequestPlaceholder } from "./SetupOffer";
@@ -94,9 +95,11 @@ import {
   replaceComposerSlashTrigger,
   skillSlashCommands,
   slashCommandMatches,
+  withSkillCall,
   type ComposerSlashCommand,
 } from "@/lib/composer-commands";
 import { useSlashSkills } from "@/lib/use-slash-skills";
+import { useFrequentSkills } from "@/lib/use-frequent-skills";
 import { randomUuid } from "@/lib/random-uuid";
 
 const supportsAgents = (instances: InstanceInfo[], candidate?: Bot) =>
@@ -298,6 +301,8 @@ export function Composer({
   const slash = composerSlashTrigger(text, caret);
   const locale = activeLocale();
   const slashSkills = useSlashSkills(group ? undefined : bot?.id, threadId, Boolean(slash) && slash?.start !== dismissedSlashAt);
+  const lastSlashLineId = bot && !group ? visibleMessages(bot).findLast((line) => line.role === "user" && line.text?.includes("/"))?.id : undefined;
+  const frequentSkills = useFrequentSkills(group ? undefined : bot?.id, threadId, lastSlashLineId);
   const canLearn = skillAuthoringEnabled(state.config) &&
     (group ? (members ?? []).some((member) => supportsAgents(state.instances, member)) : supportsAgents(state.instances, bot));
   const commandCandidates = useMemo(() => {
@@ -406,6 +411,12 @@ export function Composer({
     setCaret(learn.length);
     setChannelMode("chat");
     requestAnimationFrame(() => { inputRef.current?.focus(); inputRef.current?.setSelectionRange(learn.length, learn.length); });
+  };
+  const callSkill = (name: string) => {
+    const next = withSkillCall(text, name);
+    if (next.text !== text) editText(next.text);
+    setCaret(next.caret);
+    requestAnimationFrame(() => { inputRef.current?.focus(); inputRef.current?.setSelectionRange(next.caret, next.caret); });
   };
 
   const sharedChat = Boolean(state.config?.team && !group && profile?.tasks?.some((task) => task.threadId === threadId && !task.private));
@@ -770,6 +781,7 @@ export function Composer({
           }}
           onEdit={locked ? undefined : editQueued}
         /><TeamAudienceLabel bot={bot} group={group} />
+        {!locked && <FrequentSkillChips skills={frequentSkills} onPick={callSkill} />}
         <div className="relative">
           {/* Plain canvas behind the composer and the strip below it, so the transcript ends at the composer
               with no fade. Simple mode starts it at the composer's top edge, Advanced at its middle. */}

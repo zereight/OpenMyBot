@@ -3044,6 +3044,7 @@
   "composer.failed.dismissAria": "Dismiss failed message",
   "composer.commands.aria": "Composer commands",
   "composer.commands.title": "Commands",
+  "composer.frequentSkills.aria": "Skills you use often",
   "composer.mention.aria": "Tag a bot",
   "composer.mention.agent": "Agent",
   "composer.mention.person": "Person",

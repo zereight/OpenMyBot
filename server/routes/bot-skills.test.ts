@@ -31,6 +31,8 @@ async function serve(botId: string) {
     listBotSkills: () => [],
     readBotSkillFile: () => null,
     stagedSkillListing: (staged) => staged,
+    sees: () => true,
+    ownLine: () => () => true,
   })];
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -117,6 +119,8 @@ describe("removing a skill from one bot", () => {
       ] as never,
       readBotSkillFile: () => null,
       stagedSkillListing: (staged) => staged,
+      sees: () => true,
+      ownLine: () => () => true,
     })];
     const server = createServer(async (req, res) => {
       const url = new URL(req.url ?? "/", "http://localhost");
@@ -181,6 +185,8 @@ describe("removing a skill from one bot", () => {
       listBotSkills: () => [],
       readBotSkillFile: () => null,
       stagedSkillListing: (staged) => staged,
+      sees: () => true,
+      ownLine: () => () => true,
     })];
     const server = createServer(async (req, res) => {
       const url = new URL(req.url ?? "/", "http://localhost");
