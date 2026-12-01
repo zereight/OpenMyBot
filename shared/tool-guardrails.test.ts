@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { evaluateToolGuardrails, parseToolGuardrails, toolGuardrailsWidens, type ToolGuardrailRule } from "./tool-guardrails.ts";
+import { evaluateToolGuardrails, parseToolGuardrails, toolGuardrailExampleFailures, toolGuardrailsWidens, type ToolGuardrailRule } from "./tool-guardrails.ts";
 import type { ToolIdentity } from "./tool-scope.ts";
 
 const rule = (patch: Partial<ToolGuardrailRule> = {}): ToolGuardrailRule => ({ id: "r", tools: ["*"], message: "No.", ...patch });
@@ -25,6 +25,10 @@ describe("parseToolGuardrails", () => {
     ["a regex that can backtrack forever", [rule({ match: { kind: "regex", patterns: ["(a+)+$"] } })]],
     ["an empty message", [rule({ message: " " })]],
     ["65 rules", Array.from({ length: 65 }, (_, index) => rule({ id: `r${index}` }))],
+    ["an unknown examples list", [rule({ examples: { maybe: ["x"] } as never })]],
+    ["an empty examples list", [rule({ examples: { deny: [] } })]],
+    ["a command string example on a rule that reads named fields", [rule({ match: { patterns: ["x"], fields: ["command"] }, examples: { deny: ["x"] } })]],
+    ["an example call without an input object", [rule({ examples: { deny: [{ tool: "Bash", input: "x" as never }] } })]],
   ])("refuses %s", (_, value) => {
     expect(parseToolGuardrails(value).ok).toBe(false);
   });
@@ -89,6 +93,7 @@ describe("toolGuardrailsWidens", () => {
   it.each<[string, unknown, unknown, boolean]>([
     ["adding a rule", [base], [base, rule({ id: "more" })], false],
     ["changing only the message", [base], [{ ...base, message: "Ask @PRCreator." }], false],
+    ["changing only the examples", [{ ...base, examples: { deny: ["bitbucket.org"] } }], [{ ...base, examples: { allow: ["github.com"] } }], false],
     ["turning a rule on", [{ ...base, enabled: false }], [base], false],
     ["starting from invalid rules", [{ id: "r" }], [base], true],
     ["removing a rule", [base], [], true],
@@ -98,5 +103,42 @@ describe("toolGuardrailsWidens", () => {
     ["clearing all rules", [base], undefined, true],
   ])("%s widens: %s", (_, before, after, expected) => {
     expect(toolGuardrailsWidens(before, after)).toBe(expected);
+  });
+});
+
+describe("toolGuardrailExampleFailures", () => {
+  const directPush = rule({
+    id: "no-direct-git-push",
+    tools: ["native:shell"],
+    match: { kind: "regex", patterns: ["(^|[;&|])\\s*[^;&|'\"]*\\bgit\\b[^;&|'\"]*\\spush\\b"] },
+  });
+  const failures = (patch: Partial<ToolGuardrailRule>) => {
+    const parsed = parseToolGuardrails([{ ...directPush, ...patch }]);
+    if (!parsed.ok) throw new Error(parsed.error);
+    return toolGuardrailExampleFailures(parsed.rules);
+  };
+
+  it("accepts examples that agree with the rule", () => {
+    expect(failures({ examples: { deny: ["git push origin feat/x"], allow: ["git stash list", "omb-push -u origin feat/x"] } })).toBeNull();
+  });
+
+  it("names an allow example the rule would block and a deny example it would let through", () => {
+    expect(failures({ examples: { deny: ["git pull"], allow: ["git stash push -m wip"] } })).toBe(
+      'Guardrail examples disagree with their rules: "no-direct-git-push" lets deny example "git pull" through; "no-direct-git-push" blocks allow example "git stash push -m wip". Fix the match or the example.',
+    );
+  });
+
+  it("checks a call example against the whole input, so text outside the command counts", () => {
+    expect(failures({ examples: { allow: [{ tool: "Bash", input: { command: "git log --oneline", description: "Check commits before a push" } }] } }))
+      .toContain('blocks allow example Bash {"command":"git log --oneline","description":"Check commits before a push"}');
+  });
+
+  it("checks a call example against the tool selectors and the fields the rule reads", () => {
+    const onCommand = { match: { kind: "regex" as const, patterns: ["\\bgit\\s+push\\b"], fields: ["command"] } };
+    expect(failures({ ...onCommand, examples: { deny: [{ tool: "Bash", input: { command: "git push" } }] } })).toBeNull();
+    expect(failures({ ...onCommand, examples: { deny: [{ tool: "exec_command", input: { cmd: "git push" } }] } }))
+      .toContain('lets deny example exec_command {"cmd":"git push"} through');
+    expect(failures({ ...onCommand, examples: { deny: [{ tool: "Read", input: { command: "git push" } }] } }))
+      .toContain('lets deny example Read {"command":"git push"} through');
   });
 });

@@ -587,4 +587,21 @@ describe("PATCH /api/bots/:id toolGuardrails", () => {
     expect(clearedWhenIdle.status).toBe(200);
     expect(store.bot(bot.id)?.toolGuardrails).toBeUndefined();
   });
+
+  it("refuses examples that disagree with their rule, and takes an examples-only change from a busy bot as a narrowing", async () => {
+    const { store, bot, patch } = fixture();
+    expect((await patch(bot.id, { toolGuardrails: [pushGate] })).status).toBe(200);
+    store.patchBot(store.createBot({ name: "Worker" }).id, { busy: true });
+
+    const refused = await patch(bot.id, { toolGuardrails: [{ ...pushGate, examples: { allow: ["git stash list", "git push --dry-run"] } }] });
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toBe('Guardrail examples disagree with their rules: "bankx-push-through-review-gate" blocks allow example "git push --dry-run". Fix the match or the example.');
+    expect(store.bot(bot.id)?.toolGuardrails).toEqual([pushGate]);
+
+    const withExamples = { ...pushGate, examples: { deny: ["git push origin feat/x"], allow: ["git stash list"] } };
+    expect((await patch(bot.id, { toolGuardrails: [withExamples] })).status).toBe(200);
+    expect(store.bot(bot.id)?.toolGuardrails).toEqual([withExamples]);
+    expect((await patch(bot.id, { toolGuardrails: [pushGate] })).status).toBe(200);
+    expect(store.bot(bot.id)?.toolGuardrails).toEqual([pushGate]);
+  });
 });

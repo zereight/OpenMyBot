@@ -11,11 +11,19 @@ export type ToolGuardrailMatch = {
   fields?: string[];
 };
 
+export type ToolGuardrailExample = string | { tool: string; input: Record<string, unknown> };
+
+export type ToolGuardrailExamples = {
+  deny?: ToolGuardrailExample[];
+  allow?: ToolGuardrailExample[];
+};
+
 export type ToolGuardrailRule = {
   id: string;
   enabled?: boolean;
   tools: string[];
   match?: ToolGuardrailMatch;
+  examples?: ToolGuardrailExamples;
   message: string;
 };
 
@@ -45,6 +53,8 @@ const MAX_PATTERNS_PER_LIST = 32;
 const MAX_PATTERN_LENGTH = 256;
 const MAX_FIELDS_PER_RULE = 32;
 const MAX_MESSAGE_LENGTH = 500;
+const MAX_EXAMPLES_PER_LIST = 16;
+const MAX_EXAMPLE_LENGTH = 2000;
 const MAX_WALK_DEPTH = 12;
 const MAX_WALK_NODES = 512;
 
@@ -69,8 +79,11 @@ const NATIVE_ALIASES: Readonly<Record<string, readonly string[]>> = {
 
 const SELF_PROTECTED_ALIASES = ["shell", "edit", "write"] as const;
 
-const ALLOWED_RULE_KEYS = new Set<PropertyKey>(["id", "enabled", "tools", "match", "message"]);
+const ALLOWED_RULE_KEYS = new Set<PropertyKey>(["id", "enabled", "tools", "match", "examples", "message"]);
 const ALLOWED_MATCH_KEYS = new Set<PropertyKey>(["kind", "patterns", "allPatterns", "excludePatterns", "fields"]);
+const EXAMPLE_SIDES = ["deny", "allow"] as const;
+const EXAMPLES_KEYS = new Set<PropertyKey>(EXAMPLE_SIDES);
+const EXAMPLE_CALL_KEYS = new Set<PropertyKey>(["tool", "input"]);
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -236,6 +249,57 @@ function parseMatch(value: unknown): { ok: true; match: ToolGuardrailMatch } | {
   return { ok: true, match };
 }
 
+function hasOnlyDataKeys(value: Record<string, unknown>, allowed: ReadonlySet<PropertyKey>): boolean {
+  return Reflect.ownKeys(value).every((key) => {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    return allowed.has(key) && descriptor !== undefined && "value" in descriptor;
+  });
+}
+
+function parseExample(raw: unknown): ToolGuardrailExample | undefined {
+  if (typeof raw === "string") {
+    return raw.trim() && raw.length <= MAX_EXAMPLE_LENGTH && !MESSAGE_CONTROL.test(raw) ? raw : undefined;
+  }
+  if (!isPlainRecord(raw) || !hasOnlyDataKeys(raw, EXAMPLE_CALL_KEYS)) return undefined;
+  const { tool, input } = raw;
+  if (typeof tool !== "string" || !tool.trim() || tool.length > MAX_SELECTOR_LENGTH || STRICT_CONTROL.test(tool) || !isPlainRecord(input)) return undefined;
+  let size: number;
+  try {
+    size = JSON.stringify(input).length;
+  } catch {
+    return undefined;
+  }
+  return size <= MAX_EXAMPLE_LENGTH ? { tool: tool.trim(), input } : undefined;
+}
+
+function parseExamples(value: unknown, hasFields: boolean): { ok: true; examples: ToolGuardrailExamples } | { ok: false; error: string } {
+  if (!isPlainRecord(value) || !hasOnlyDataKeys(value, EXAMPLES_KEYS)) {
+    return { ok: false, error: 'Guardrail examples must be an object with "deny" and/or "allow" lists.' };
+  }
+  const examples: ToolGuardrailExamples = {};
+  for (const side of EXAMPLE_SIDES) {
+    const list = value[side];
+    if (list === undefined) continue;
+    if (!Array.isArray(list) || list.length === 0 || list.length > MAX_EXAMPLES_PER_LIST) {
+      return { ok: false, error: `Guardrail examples.${side} must list 1 to ${MAX_EXAMPLES_PER_LIST} examples.` };
+    }
+    const parsed: ToolGuardrailExample[] = [];
+    for (const raw of Array.from(list)) {
+      if (typeof raw === "string" && hasFields) {
+        return { ok: false, error: `Guardrail examples.${side} must be {"tool","input"} calls when match.fields is set, so each example fills the fields the rule reads.` };
+      }
+      const example = parseExample(raw);
+      if (example === undefined) {
+        return { ok: false, error: `Guardrail examples.${side} has an invalid example: use a command string or a {"tool","input"} call.` };
+      }
+      parsed.push(example);
+    }
+    examples[side] = parsed;
+  }
+  if (!examples.deny && !examples.allow) return { ok: false, error: 'Guardrail examples need a "deny" or "allow" list.' };
+  return { ok: true, examples };
+}
+
 /** Validates and normalizes bot toolGuardrails. Undefined or an empty list means no rules; invalid input fails closed. */
 export function parseToolGuardrails(value: unknown): ParsedToolGuardrails {
   if (value === undefined) return { ok: true, rules: undefined };
@@ -282,6 +346,13 @@ export function parseToolGuardrails(value: unknown): ParsedToolGuardrails {
       match = parsedMatch.match;
     }
 
+    let examples: ToolGuardrailExamples | undefined;
+    if (entry.examples !== undefined) {
+      const parsedExamples = parseExamples(entry.examples, Boolean(match?.fields?.length));
+      if (!parsedExamples.ok) return { ok: false, error: `Guardrail "${id}": ${parsedExamples.error}` };
+      examples = parsedExamples.examples;
+    }
+
     if (typeof entry.message !== "string") return { ok: false, error: `Guardrail "${id}" requires a message.` };
     const message = entry.message.trim();
     if (!message || message.length > MAX_MESSAGE_LENGTH || MESSAGE_CONTROL.test(message)) {
@@ -293,6 +364,7 @@ export function parseToolGuardrails(value: unknown): ParsedToolGuardrails {
       ...(entry.enabled === false ? { enabled: false } : {}),
       tools: [...new Set(tools)],
       ...(match ? { match } : {}),
+      ...(examples ? { examples } : {}),
       message,
     });
   }
@@ -524,6 +596,33 @@ export function formatGuardrailBlock(ruleId: string, message: string): string {
   return `Blocked by bot guardrail (${ruleId}): ${message}`;
 }
 
+function ruleMatches(rule: ToolGuardrailRule, call: { tool: ToolIdentity; input?: unknown }): boolean {
+  return rule.tools.some((selector) => matchesToolSelector(selector, call.tool, call.input)) && matchesRuleArguments(rule.match, call.input);
+}
+
+function exampleMatches(rule: ToolGuardrailRule, example: ToolGuardrailExample): boolean {
+  return typeof example === "string"
+    ? matchesRuleArguments(rule.match, example)
+    : ruleMatches(rule, { tool: parseRawToolIdentity(example.tool), input: example.input });
+}
+
+function shownExample(example: ToolGuardrailExample): string {
+  return typeof example === "string" ? JSON.stringify(example) : `${example.tool} ${JSON.stringify(example.input)}`;
+}
+
+/** Runs every rule's examples through that rule's own matcher: a deny example must match and an allow example must not.
+ * Checked where rules are saved and never where they are enforced, so a matcher change cannot turn saved rules into a
+ * policy that blocks every call. Returns null when every example agrees. */
+export function toolGuardrailExampleFailures(rules: readonly ToolGuardrailRule[] | undefined): string | null {
+  const failures = (rules ?? []).flatMap((rule) => [
+    ...(rule.examples?.deny ?? []).filter((example) => !exampleMatches(rule, example))
+      .map((example) => `"${rule.id}" lets deny example ${shownExample(example)} through`),
+    ...(rule.examples?.allow ?? []).filter((example) => exampleMatches(rule, example))
+      .map((example) => `"${rule.id}" blocks allow example ${shownExample(example)}`),
+  ]);
+  return failures.length ? `Guardrail examples disagree with their rules: ${failures.join("; ")}. Fix the match or the example.` : null;
+}
+
 /** Evaluates active guardrails (plus immutable policy-file self-protection) against a tool call. */
 export function evaluateToolGuardrails(
   rules: unknown,
@@ -553,8 +652,7 @@ export function evaluateToolGuardrails(
   }
 
   for (const rule of active) {
-    if (!rule.tools.some((selector) => matchesToolSelector(selector, call.tool, call.input))) continue;
-    if (!matchesRuleArguments(rule.match, call.input)) continue;
+    if (!ruleMatches(rule, call)) continue;
     return {
       blocked: true,
       ruleId: rule.id,

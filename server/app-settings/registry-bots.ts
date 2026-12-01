@@ -5,7 +5,7 @@ import { z } from "zod";
 import { approvalModeFor, type ApprovalMode } from "../../shared/approval-mode.ts";
 import { BOT_PROFILE_LIMITS } from "../../shared/bot-profile.ts";
 import { TOOL_GROUP_LABELS, TOOL_GROUPS, type ToolGroup } from "../../shared/tool-groups.ts";
-import { parseToolGuardrails, toolGuardrailsWidens, type ToolGuardrailRule } from "../../shared/tool-guardrails.ts";
+import { parseToolGuardrails, toolGuardrailExampleFailures, toolGuardrailsWidens, type ToolGuardrailRule } from "../../shared/tool-guardrails.ts";
 import { EFFORT_LEVELS, MAUS_COLOR_NAMES } from "../../shared/wire.ts";
 import type { BotRecord } from "../store.ts";
 import { personOnly, withoutKeys, type RegistryDeps, type SettingEntry, type WritableSpec, type WriteCaller } from "./registry.ts";
@@ -60,7 +60,8 @@ const toolGuardrailsValue = z.union([z.array(z.unknown()), z.null()])
   .superRefine((raw, ctx) => {
     if (raw === null) return;
     const parsed = parseToolGuardrails(raw);
-    if (!parsed.ok) ctx.addIssue({ code: "custom", message: parsed.error });
+    const error = parsed.ok ? toolGuardrailExampleFailures(parsed.rules) : parsed.error;
+    if (error) ctx.addIssue({ code: "custom", message: error });
   })
   .transform((raw): ToolGuardrailRule[] => {
     if (raw === null) return [];
@@ -164,10 +165,10 @@ export function botEntries(deps: Pick<RegistryDeps, "bots" | "engines" | "patchB
     }),
     perBot({
       id: "bots.guardrails", label: "Bot tool guardrails", where: "bot-settings",
-      help: "Per-bot tool guardrail rules that block matching tool calls with a message. Send the full rule list to add or tighten rules; removing, disabling, or weakening an enabled rule is done only by the person.",
+      help: "Per-bot tool guardrail rules that block matching tool calls with a message. Send the full rule list to add or tighten rules; removing, disabling, or weakening an enabled rule is done only by the person. A rule's examples list calls it must block (deny) and must let through (allow): a command string, or a {\"tool\",\"input\"} call such as {\"tool\":\"Bash\",\"input\":{\"command\":\"git status\",\"description\":\"Show changes\"}} when match.fields is set or the whole input matters. A save whose examples disagree with the rule is refused and names each failing example.",
       synonyms: ["guardrails", "tool guardrails", "guardrail", "block tool", "block command", "policy", "rules", "safety"],
       value: forBot({ toolGuardrails: toolGuardrailsValue }),
-      allowed: '{"botId","toolGuardrails":[{"id","tools":[...],"match"?:{...},"message","enabled"?:boolean}]} (keep existing enabled rules when adding; removing, disabling, or loosening an enabled rule is owner-only)',
+      allowed: '{"botId","toolGuardrails":[{"id","tools":[...],"match"?:{...},"examples"?:{"deny"?:[...],"allow"?:[...]},"message","enabled"?:boolean}]} (keep existing enabled rules when adding; removing, disabling, or loosening an enabled rule is owner-only; examples can change freely)',
       read: () => deps.bots()
         .filter((one) => one.toolGuardrails?.length)
         .map((one) => `${one.name} (${one.id}): ${JSON.stringify(one.toolGuardrails)}`)
