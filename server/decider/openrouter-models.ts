@@ -28,7 +28,6 @@ export const OPENROUTER_DECIDER_MODELS: ReadonlyArray<{ id: string; name: string
   { id: "inception/mercury-decide", name: "Inception: Mercury Decide" },
   { id: "cloudflare/clef", name: "Cloudflare: Clef" },
   { id: "nace-ai/drex-v2.0", name: "Nace.AI: Drex v2.0" },
-  { id: "google/gemini-decision-1", name: "Google: Gemini Decision 1" },
 ];
 
 /** Gemini chat models: the fast Flash tier only (a decision must answer within 1.5 s), no `:batch` or other variant. */
