@@ -33,6 +33,7 @@ import type { ServerText } from "../../shared/server-text.ts";
 import { allowsTool, canUseMcpServer, parseToolScope, type ToolScope } from "../../shared/tool-scope.ts";
 import { evaluateToolGuardrails, formatGuardrailBlock, parseToolGuardrails, type ToolGuardrailRule } from "../../shared/tool-guardrails.ts";
 import { guardrailProtectedPaths } from "./tool-guardrails-runtime.ts";
+import { recordGuardrailObservations, type GuardrailLogTarget } from "../tool-guardrail-log.ts";
 import { OWN_APPS_SERVER } from "../../shared/own-apps.ts";
 import { CHAT_TOOL_LIMIT, type ToolBudget } from "../../shared/tool-budget.ts";
 
@@ -113,6 +114,7 @@ export interface ChatToolMountOptions {
   background?: boolean;
   onSettled?: (server: string) => void;
   toolGuardrails?: readonly ToolGuardrailRule[];
+  guardrailLog?: GuardrailLogTarget;
 }
 const DEFAULT_CALL_MS = 10 * 60_000;
 const FRAME_BYTES = 2 * 1024 * 1024;
@@ -837,10 +839,15 @@ export async function mountChatTools(integrations: SendTurnInput["integrations"]
       }
       const runsArgs = tool.searched && tool.name === CALL_TOOL && object(rawArgs) ? rawArgs.arguments : rawArgs;
       if (runs !== undefined) {
-        const mcpVerdict = evaluateToolGuardrails(guardrails, { tool: { kind: "mcp", server: tool.server, name: runs }, input: runsArgs }, { protectedPaths });
+        const mcpTool = { kind: "mcp", server: tool.server, name: runs } as const;
+        const mcpVerdict = evaluateToolGuardrails(guardrails, { tool: mcpTool, input: runsArgs }, { protectedPaths });
+        recordGuardrailObservations(options.guardrailLog, mcpTool, mcpVerdict);
         if (mcpVerdict.blocked) throw new Error(mcpVerdict.reason);
         if (tool.hostComputer) {
-          const nativeVerdict = evaluateToolGuardrails(guardrails, { tool: { kind: "native", name: runs }, input: runsArgs }, { protectedPaths });
+          const nativeTool = { kind: "native", name: runs } as const;
+          const nativeVerdict = evaluateToolGuardrails(guardrails, { tool: nativeTool, input: runsArgs }, { protectedPaths });
+          const recorded = new Set(mcpVerdict.observed?.map(({ ruleId }) => ruleId));
+          recordGuardrailObservations(options.guardrailLog, nativeTool, { ...nativeVerdict, observed: nativeVerdict.observed?.filter(({ ruleId }) => !recorded.has(ruleId)) });
           if (nativeVerdict.blocked) throw new Error(nativeVerdict.reason);
         }
       }

@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -73,5 +73,60 @@ describe("omb-tool-guard hook", () => {
     const { code, stdout } = await run(args.map((arg) => (arg === "RULES" ? rules : arg === "missing.json" ? join(scratch, arg) : arg)), stdin);
     expect(code).toBe(0);
     expect(denial(stdout).permissionDecision).toBe("deny");
+  });
+
+  describe("log-mode rules", () => {
+    const watchPush = { id: "watch-push", mode: "log", tools: ["native:shell", "mcp:browser:*"], match: { kind: "regex", patterns: ["\\bgit\\s+push\\b", "bitbucket\\.org"] }, message: "Use the review gate." };
+    const gate = { id: "gate", tools: ["native:shell"], match: { patterns: ["git push"] }, message: "No pushing." };
+    let logDir: string;
+    const logFile = () => join(logDir, `${new Date().toISOString().slice(0, 7)}.ndjson`);
+    const rows = () => (existsSync(logFile()) ? readFileSync(logFile(), "utf8").trim().split("\n").map((line) => JSON.parse(line)) : []);
+    const useRules = (list: unknown[], log: unknown = { botId: "fixture", dir: logDir }) => writeFileSync(rules, JSON.stringify({ rules: list, protectedPaths: [], log }));
+
+    beforeEach(() => {
+      logDir = join(scratch, "guardrail-log");
+    });
+
+    it("lets the call through, prints nothing, and writes one row naming bot, rule, tool and the text around the match", async () => {
+      useRules([watchPush]);
+      expect(await run(["--rules", rules], call("Bash", { command: "git log --grep push && git push origin main" }))).toEqual({ code: 0, stdout: "" });
+      expect(rows()).toMatchObject([{ botId: "fixture", ruleId: "watch-push", tool: "native:Bash", blockedBy: null, excerpt: "git log --grep push && git push origin main" }]);
+    });
+
+    it("masks a secret the excerpt window would cut in half", async () => {
+      const secret = `sk-${"a1b2c3d4".repeat(5)}`;
+      useRules([watchPush]);
+      await run(["--rules", rules], call("Bash", { command: `export OPENAI_API_KEY=${secret} ${"y".repeat(60)} git push` }));
+      expect(rows()).toHaveLength(1);
+      expect(rows()[0].excerpt).toContain("git push");
+      expect(rows()[0].excerpt).not.toContain("a1b2c3d4");
+    });
+
+    it("still denies when an enforced rule matches too, and records which rule blocked", async () => {
+      useRules([watchPush, gate]);
+      expect(denial((await run(["--rules", rules], call("Bash", { command: "git push" }))).stdout).permissionDecisionReason).toBe("Blocked by bot guardrail (gate): No pushing.");
+      expect(rows()).toMatchObject([{ ruleId: "watch-push", blockedBy: "gate" }]);
+    });
+
+    it("denies the same way when the log folder cannot be written", async () => {
+      const occupied = join(scratch, "occupied");
+      writeFileSync(occupied, "");
+      useRules([watchPush, gate], { botId: "fixture", dir: join(occupied, "log") });
+      const { code, stdout } = await run(["--rules", rules], call("Bash", { command: "git push" }));
+      expect(code).toBe(0);
+      expect(denial(stdout).permissionDecisionReason).toBe("Blocked by bot guardrail (gate): No pushing.");
+    });
+
+    it("leaves MCP calls to the gate, so one call is one row", async () => {
+      useRules([watchPush]);
+      expect(await run(["--rules", rules], call("mcp__browser__agent_browser_open", { url: "https://bitbucket.org/acme" }))).toEqual({ code: 0, stdout: "" });
+      expect(rows()).toEqual([]);
+    });
+
+    it("passes quietly when the policy names no log target", async () => {
+      writeFileSync(rules, JSON.stringify({ rules: [watchPush], protectedPaths: [] }));
+      expect(await run(["--rules", rules], call("Bash", { command: "git push" }))).toEqual({ code: 0, stdout: "" });
+      expect(existsSync(logDir)).toBe(false);
+    });
   });
 });

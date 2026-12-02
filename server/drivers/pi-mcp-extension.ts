@@ -6,6 +6,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { allowsTool, canUseMcpServer, parseToolScope, type ToolIdentity } from "../../shared/tool-scope.ts";
 import { evaluateToolGuardrails, formatGuardrailBlock, parseToolGuardrails } from "../../shared/tool-guardrails.ts";
+import { isGuardrailLogTarget, recordGuardrailObservations } from "../tool-guardrail-log.ts";
 import { ASK_USER_TOOL, formatQuestionAnswers, MAX_OPTIONS, MAX_QUESTIONS, parseAskQuestions } from "../../shared/ask-question.ts";
 import { CALL_TOOL, directoryCallTarget, isDirectoryTool } from "../mcp-directory.ts";
 import { REMOTE_MCP_STARTUP_MS } from "../mcp-http.ts";
@@ -25,6 +26,7 @@ interface McpConfig {
   toolScope?: unknown;
   toolGuardrails?: unknown;
   protectedPaths?: unknown;
+  guardrailLog?: unknown;
   scopeReadyPath?: string;
   approvalMode?: string;
   /** Register the ask_user tool: the driver sets it when the turn may ask. */
@@ -595,6 +597,7 @@ export default async function (pi: PiExtensionApi): Promise<void> {
   const guardrails = parsedGuardrails.rules;
   const protectedPaths = Array.isArray(config.protectedPaths) && config.protectedPaths.every((entry): entry is string => typeof entry === "string")
     ? config.protectedPaths : [];
+  const guardrailLog = isGuardrailLogTarget(config.guardrailLog) ? config.guardrailLog : undefined;
   if (scope !== undefined && (typeof pi.getActiveTools !== "function" || typeof pi.setActiveTools !== "function")) throw new Error("Pi tool selection enforcement APIs are unavailable");
 
   const used = new Set<string>();
@@ -614,6 +617,7 @@ export default async function (pi: PiExtensionApi): Promise<void> {
     if (guardrails && typeof event?.toolName === "string") {
       const identity = identities.get(event.toolName) ?? { kind: "native", name: event.toolName };
       const verdict = evaluateToolGuardrails(guardrails, { tool: identity, input: event.input }, { protectedPaths });
+      if (identity.kind === "native") recordGuardrailObservations(guardrailLog, identity, verdict);
       if (verdict.blocked) return { block: true, reason: verdict.reason };
     }
     if (event?.toolName !== "bash" && event?.toolName !== "powershell") return;
@@ -735,11 +739,13 @@ export default async function (pi: PiExtensionApi): Promise<void> {
                 throw new Error(formatGuardrailBlock("invalid-directory-call", "Directory tool call requires a valid tool name."));
               }
               if (target !== undefined) {
+                const tool: ToolIdentity = { kind: "mcp", server: serverName, name: target };
                 const verdict = evaluateToolGuardrails(
                   guardrails,
-                  { tool: { kind: "mcp", server: serverName, name: target }, input: targetArgs },
+                  { tool, input: targetArgs },
                   { protectedPaths },
                 );
+                recordGuardrailObservations(guardrailLog, tool, verdict);
                 if (verdict.blocked) throw new Error(verdict.reason);
               }
             }

@@ -3,6 +3,7 @@ import {
   formatGuardrailBlock,
   parseRawToolIdentity,
 } from "../../shared/tool-guardrails.ts";
+import { recordGuardrailObservations } from "../tool-guardrail-log.ts";
 import { readGuardrailPolicyFile } from "../tool-guardrail-policy-file.ts";
 
 const MAX_INPUT_BYTES = 1024 * 1024;
@@ -68,14 +69,12 @@ async function main(): Promise<void> {
     await writeDeny(formatGuardrailBlock("policy-load-error", loaded.error));
     return;
   }
-  const verdict = evaluateToolGuardrails(
-    loaded.policy.rules,
-    { tool: parseRawToolIdentity(payload.tool_name), input: payload.tool_input },
-    { protectedPaths: loaded.policy.protectedPaths },
-  );
+  const tool = parseRawToolIdentity(payload.tool_name);
+  const verdict = evaluateToolGuardrails(loaded.policy.rules, { tool, input: payload.tool_input }, { protectedPaths: loaded.policy.protectedPaths });
   if (verdict.blocked) {
     await writeDeny(verdict.reason);
   }
+  if (tool.kind === "native") recordGuardrailObservations(loaded.policy.log, tool, verdict);
 }
 
 main().then(() => process.exit(0), () => process.exit(0));

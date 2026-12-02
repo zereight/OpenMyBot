@@ -429,6 +429,22 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       expect(ran()).toEqual([]);
     });
 
+    it("lets a log-mode rule's call through to the upstream and records it once, with the rule that blocked it when an enforced one matched too", async () => {
+      const logDir = join(scratch, "guardrail-log");
+      const path = join(scratch, "log-guardrails.json");
+      const rows = () => readFileSync(join(logDir, `${new Date().toISOString().slice(0, 7)}.ndjson`), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+      writeFileSync(path, JSON.stringify({ rules: [{ ...delegatePr[0], id: "watch-pr", mode: "log" }], protectedPaths: [], log: { botId: "fixture", dir: logDir } }));
+      start({}, { OMB_GATE_GUARDRAILS_FILE: path, OMB_GATE_BUDGET: "0" }, DIRECTORY_UPSTREAM);
+      expect((await callWith("read", { url: "https://bitbucket.org/acme/app/pull-requests/7" }, 1)).result.isError).toBeUndefined();
+      expect(ran()).toEqual(["read"]);
+      expect(rows()).toMatchObject([{ botId: "fixture", ruleId: "watch-pr", tool: "mcp:shop:read", blockedBy: null }]);
+
+      writeFileSync(path, JSON.stringify({ rules: [{ ...delegatePr[0], id: "watch-pr", mode: "log" }, delegatePr[0]], protectedPaths: [], log: { botId: "fixture", dir: logDir } }));
+      expect((await callWith("read", { url: "https://bitbucket.org/acme/app/pull-requests/8" }, 2)).result.content[0].text).toBe("Blocked by bot guardrail (delegate-pr): Hand PR work to @PRCreator.");
+      expect(ran()).toEqual(["read"]);
+      expect(rows()).toMatchObject([{ blockedBy: null }, { ruleId: "watch-pr", blockedBy: "delegate-pr" }]);
+    });
+
     it("reads the policy on every call, so a policy that turns unreadable mid-session blocks instead of passing", async () => {
       const path = writePolicy(delegatePr);
       start({}, { OMB_GATE_GUARDRAILS_FILE: path, OMB_GATE_BUDGET: "0" }, DIRECTORY_UPSTREAM);
