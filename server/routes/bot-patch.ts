@@ -6,7 +6,7 @@ import { isBotLiveVoice } from "../../shared/live-call.ts";
 import { normalizeOutboundPolicy } from "../../shared/outbound.ts";
 import { normalizePhoneApps } from "../../shared/phone-apps.ts";
 import { parseToolScope, toolScopeWidens } from "../../shared/tool-scope.ts";
-import { parseToolGuardrails, toolGuardrailsWidens } from "../../shared/tool-guardrails.ts";
+import { parseToolGuardrails, toolGuardrailExampleFailures, toolGuardrailsWidens } from "../../shared/tool-guardrails.ts";
 import { parseToolsOff, TOOL_GROUPS } from "../../shared/tool-groups.ts";
 import { isMausColor, MAUS_COLOR_NAMES, type BotUpdateResponse, type WireBot, type WireGroup } from "../../shared/wire.ts";
 import { dropRemovedGrants, MAX_ALWAYS_ALLOW } from "../always-allow.ts";
@@ -355,6 +355,8 @@ export function createBotPatchRoutes(deps: BotPatchRouteDeps): RouteHandler {
       if (Object.hasOwn(body, "toolGuardrails")) {
         const parsed = parseToolGuardrails(body.toolGuardrails === null ? undefined : body.toolGuardrails);
         if (!parsed.ok) return json(res, 400, { error: parsed.error });
+        const exampleFailures = toolGuardrailExampleFailures(parsed.rules);
+        if (exampleFailures) return json(res, 400, { error: exampleFailures });
         patch.toolGuardrails = parsed.rules;
       }
       if (body.mcpServers !== undefined) {

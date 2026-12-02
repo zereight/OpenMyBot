@@ -648,6 +648,9 @@ describe("every other setting applies at once with Undo, Full access or not", ()
     const badRule = await fx.set("bots.guardrails", JSON.stringify({ botId: "kiwi", toolGuardrails: [{ id: "bad", tools: ["nope"], message: "blocked" }] }));
     expect(badRule.status).toBe(400);
     expect(String(badRule.body.error)).toContain("invalid tool selector");
+    const badExample = await fx.set("bots.guardrails", JSON.stringify({ botId: "kiwi", toolGuardrails: [{ ...reviewGateRule, examples: { allow: ["git push --dry-run"] } }] }));
+    expect(badExample.status).toBe(400);
+    expect(String(badExample.body.error)).toContain('"bankx-push-through-review-gate" blocks allow example "git push --dry-run"');
     expect((await fx.set("bots.guardrails", JSON.stringify({ botId: "kiwi", toolGuardrails: [], apiKey: OPENAI_KEY }))).status).toBe(400);
     expect((await fx.set("bots.guardrails", JSON.stringify({ botId: "missing", toolGuardrails: [reviewGateRule] }))).status).toBe(409);
 
