@@ -14,8 +14,7 @@ const { SidebarBotActivity } = await import("./SidebarBotActivity");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-// Nine loose threads: the short list keeps six, so the oldest are hidden until "Show all".
-const loose = Array.from({ length: 9 }, (_, index) => ({ threadId: `loose-${index}`, title: `Loose chat ${index}`, createdAt: 100 + index }));
+const loose = Array.from({ length: 9 }, (_, index) => ({ threadId: `loose-${index}`, title: `Loose chat ${index}`, createdAt: 100 + index, ...(index < 3 ? { archivedAt: 200 } : {}) }));
 const filed = [
   { threadId: "filed-pinned", title: "Filed pinned", createdAt: 1_000, projectId: "folder", pinned: true },
   { threadId: "filed-plain", title: "Filed plain", createdAt: 1_001, projectId: "folder" },
