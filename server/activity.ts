@@ -149,6 +149,9 @@ const TEAM_ACTION_KEYS: Record<string, string> = {
   usage_limits: "activity.tool.team.usageLimits",
   use_tool: "activity.tool.team.useTool",
   vm_exec: "activity.tool.team.vmExec",
+  workflow_info: "activity.tool.team.workflowInfo",
+  workflow: "activity.tool.team.workflow",
+  delete_workflow: "activity.tool.team.deleteWorkflow",
 };
 
 const COMPUTER_ACTION_KEYS: Record<string, string> = {
