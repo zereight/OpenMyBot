@@ -6,6 +6,7 @@
   "defaultEnabled": true,
   "triggerTerms": [
     "openmausbot",
+    "openmybot",
     "open mausbot",
     "mausbot settings",
     "mausbot config",

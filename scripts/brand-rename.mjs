@@ -29,7 +29,9 @@ import { sourceHash } from "./generate-locale.mjs";
 /** Files this script never touches. */
 export const SKIP_PATHS = [
   /^electron\/vendor\//, /^pnpm-lock\.yaml$/, /^cloudflare\//, /^LICENSE$/, /^NOTICE$/, /^CLA\.md$/, /^LICENSING\.md$/, /^enterprise\//, /^third_party\//,
-  /^electron-builder\.yml$/, /^docs\/verification\/evidence\//,
+  /^electron-builder\.yml$/, /^scripts\/verify-linux-package\.mjs$/, /^docs\/verification\/evidence\//,
+  /^companion\/src\/e2e\/vectors\//, /^companion\/src\/e2e\/gen-vectors\.ts$/, /^relay\/test\/vectors\//,
+  /^evals\/live\/judge\/prompts\//, /^shared\/package-fixtures\/.+\.v\d+\.(?:json|md)$/,
   /^docs\/brand-rename\.md$/, /^scripts\/brand-rename\.mjs$/, /^src\/lib\/brand-name\.test\.ts$/,
 ];
 /** Files that only get the entry point rename (they name build outputs). */
