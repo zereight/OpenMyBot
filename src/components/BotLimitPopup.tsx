@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { ArrowUpRight, X } from "lucide-react";
 import { CLOUD_PLAN_URL } from "@/lib/app-links";
 import { botRoom, closeBotLimit, planRefusal, showBotLimit, useBotLimitReason, useCreatedPausedBot, type BotLimitReason } from "@/lib/bot-limit";
+import { cloudPlanLabel } from "@/lib/cloud-plan";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { useStore } from "@/state/store";
@@ -10,10 +11,6 @@ import { MausAvatar } from "./Avatar";
 import { AwakeBotsPicker } from "./AwakeBotsPicker";
 import { LinkButton, NotNowButton, PRIMARY_BUTTON } from "./NoticeCard";
 
-function cloudPlanLabel(tier?: string): string {
-  const PLAN_LABEL: Record<string, string> = { starter: "Starter", personal: "Personal", pro: "Pro", max: "Max" };
-  return tier === undefined ? "Pro" : PLAN_LABEL[tier] ?? "Cloud";
-}
 type UpgradeNote = { tone: "good" | "info" | "bad"; text: string };
 function NoteLine(_props: { note: UpgradeNote | null }) { return null; }
 function UpgradeButton(_props: { usage?: unknown; upgrade?: unknown; className?: string }) { return null; }
