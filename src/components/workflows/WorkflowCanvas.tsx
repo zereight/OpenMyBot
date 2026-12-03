@@ -148,7 +148,7 @@ export function WorkflowCanvas({
                   stroke="currentColor"
                   strokeWidth={1.75}
                   markerEnd="url(#wf-arrow)"
-                  className="text-ink-secondary/60"
+                  className="text-ink-tertiary"
                 />
               );
             })}

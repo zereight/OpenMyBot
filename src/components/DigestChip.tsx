@@ -56,10 +56,10 @@ export function MemoryReceipt({ message }: { message: Message }) {
             <BookMarked size={11} aria-hidden="true" className="shrink-0" />
             <span className="truncate">{fileLabel(item.path)}</span>
             {isRestored && <span className="rounded bg-warning/15 px-1 text-[11px] font-medium text-warning">{t("chat.memoryReceipt.restored")}</span>}
-            {!isRestored && delta && <span className="shrink-0 text-[11px] tabular-nums text-ink-secondary/80">{delta}</span>}
+            {!isRestored && delta && <span className="shrink-0 text-[11px] tabular-nums text-ink-tertiary">{delta}</span>}
             {item.journalId && item.canRevert && (
               isUndone ? (
-                <span className="shrink-0 text-[11px] text-ink-secondary/70" data-memory-reverted={item.journalId}>{t("chat.memoryReceipt.reverted")}</span>
+                <span className="shrink-0 text-[11px] text-ink-tertiary" data-memory-reverted={item.journalId}>{t("chat.memoryReceipt.reverted")}</span>
               ) : (
                 <button type="button" disabled={busyId !== null} onClick={() => void undo(item.journalId!)}
                   data-memory-revert={item.journalId}
@@ -73,7 +73,7 @@ export function MemoryReceipt({ message }: { message: Message }) {
         );
       })}
       {Boolean(dropped && dropped > 0) && (
-        <span className="text-[11px] text-ink-secondary/80">{t("chat.run.more", { count: dropped! })}</span>
+        <span className="text-[11px] text-ink-tertiary">{t("chat.run.more", { count: dropped! })}</span>
       )}
       {error && <span role="alert" className="text-[11px] text-danger">{error}</span>}
     </div>

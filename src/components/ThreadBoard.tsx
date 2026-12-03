@@ -64,12 +64,12 @@ function Card({ card, bot, now, actions }: { card: BoardCard; bot: Bot | undefin
           <span data-board-links={card.threadId} className="flex items-center gap-1 text-[11px] text-ink-secondary">
             <Link2 size={11} aria-hidden="true" className="shrink-0" />
             <span className="truncate">{threadLinkDisplayLabel(card.links[0]!)}</span>
-            {card.links.length > 1 && <span className="shrink-0 text-ink-secondary/80">+{card.links.length - 1}</span>}
+            {card.links.length > 1 && <span className="shrink-0 text-ink-tertiary">+{card.links.length - 1}</span>}
           </span>
         )}
       </button>
       {editable && (
-        <div className="absolute right-1.5 top-1.5 flex gap-0.5 rounded-lg bg-card/95 opacity-0 shadow-sm ring-1 ring-hairline/40 transition-opacity focus-within:opacity-100 group-hover/card:opacity-100">
+        <div className="absolute right-1.5 top-1.5 flex gap-0.5 rounded-lg bg-card/95 opacity-0 shadow-sm ring-1 ring-hairline/40 transition-opacity focus-within:opacity-100 group-hover/card:opacity-100 touch:opacity-100">
           <button type="button" data-board-archive={card.threadId} disabled={card.locked} aria-label={archiveLabel} title={archiveLabel}
             onClick={() => actions.onArchive(card)} className={ACTION_CLS}>
             {card.archived ? <ArchiveRestore size={14} aria-hidden="true" /> : <Archive size={14} aria-hidden="true" />}
