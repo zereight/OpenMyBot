@@ -67,7 +67,7 @@ export const SETTINGS_PLACES = [
   {"id":"ai-apps","path":"Settings → Import & export → Bring things in → From your AI apps","words":["import","bring","skills","mcp","claude code","codex","cursor","gemini","hermes","openclaw"]},
   {"id":"backup-import","path":"Settings → Import & export → Bring things in → Import backup","words":["restore","import","bring","backup","backups","bring back"]},
   {"id":"bring-in","path":"Settings → Import & export → Bring things in","words":["import","move from","bring"]},
-  {"id":"backup-export","path":"Settings → Import & export → Take things out → Export full backup","words":["backup","backups","export","full backup","download"]},
+  {"id":"backup-export","path":"Settings → Import & export → Take things out → Export backup","words":["backup","backups","export","full backup","essentials backup","download"]},
   {"id":"take-out","path":"Settings → Import & export → Take things out","words":["export","backup"]},
   {"id":"move","path":"Settings → Import & export → Move to My Cloud","words":["keep here","move back","bring back","move to cloud"],"only":"the desktop app, on this computer's own page"},
   {"id":"storage","path":"Settings → Data → Storage","words":["attachments","clear attachments","event log","cleanup","retention"],"advanced":true},
