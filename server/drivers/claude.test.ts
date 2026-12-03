@@ -1771,6 +1771,7 @@ describe("ClaudeDriver turns (fake CLI)", () => {
 
   describe("the bot's own settings file", () => {
     const guard = { matcher: "Bash", hooks: [{ type: "command", command: "/opt/guards/no-force-push.sh" }] };
+    const hookRun = (hook: { command: string; args?: string[] }) => [hook.command, ...(hook.args ?? [])].join(" ");
     const botFolders = (name: string, settings: unknown) => {
       const bot = join(scratch, `${name}-bot`), thread = join(scratch, `${name}-thread`);
       mkdirSync(join(bot, ".claude"), { recursive: true });
@@ -1885,7 +1886,7 @@ describe("ClaudeDriver turns (fake CLI)", () => {
       const [entry] = seen.settings.hooks.PreToolUse;
       expect(entry.matcher).toBe("Bash|PowerShell|Monitor");
       expect(seen.settings.disableAllHooks).toBe(false);
-      expect(entry.hooks[0].command).toContain("omb-browser-guard");
+      expect(hookRun(entry.hooks[0])).toContain("omb-browser-guard");
     });
 
     it("runs a bot's tool guardrails beside the browser guard instead of replacing it", async () => {
@@ -1898,9 +1899,9 @@ describe("ClaudeDriver turns (fake CLI)", () => {
       const seen = JSON.parse(readFileSync(dump, "utf8"));
       const [browser, tools] = seen.settings.hooks.PreToolUse;
       expect(seen.settings.hooks.PreToolUse).toHaveLength(2);
-      expect(browser.hooks[0].command).toContain("omb-browser-guard");
+      expect(hookRun(browser.hooks[0])).toContain("omb-browser-guard");
       expect(tools.matcher).toBe("");
-      expect(tools.hooks[0].command).toMatch(/omb-tool-guard\.ts' '--rules' '.+[\\/]runtime[\\/]guardrails[\\/][0-9a-f]{32}\.json'$/);
+      expect(hookRun(tools.hooks[0])).toMatch(/omb-tool-guard\.ts'? '?--rules'? '?.+[\\/]runtime[\\/]guardrails[\\/][0-9a-f]{32}\.json'?$/);
       expect(seen.settings.disableAllHooks).toBe(false);
     });
 
