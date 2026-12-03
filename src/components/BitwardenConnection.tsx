@@ -82,7 +82,7 @@ export function BitwardenConnection({ status, disabled, team, onChange }: {
           </>}>
           <form id="bitwarden-connect" className="flex flex-col gap-3" onSubmit={connect}>
             <p className="text-[13px] leading-[18px] text-ink-secondary" data-bitwarden-guide>{t("settings.vault.bitwarden.guide")}</p>
-            <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-surface-muted/40 px-3 py-2.5" data-bitwarden-steps>
+            <div className="flex flex-col gap-1.5 rounded-lg border border-hairline/40 bg-inset px-3 py-2.5" data-bitwarden-steps>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[12px] font-medium leading-4 text-ink">{t("settings.vault.bitwarden.stepsTitle")}</span>
                 {webVaultUrl && (
