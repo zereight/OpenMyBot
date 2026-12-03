@@ -17,6 +17,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 
 import type { CacheWarmPingResult } from "../contracts.ts";
 import { killCliTree, spawnCli, type CliSpawnOptions } from "../procs.ts";
@@ -82,6 +83,19 @@ export const KEEP_WARM_DENY_HOOK = `process.stdout.write(JSON.stringify({ hookSp
 
 const count = (value: unknown): number => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
 
+const CLI_DIAGNOSTIC = /^(?:\[claude-code:[a-z_]+\]|⚠)/;
+
+/** The last thing a fork said that names why it failed. The CLI prints diagnostics on every run, failed or not
+ * (`[claude-code:unrecognized_model]` for a gateway's model alias, `⚠ claude.ai connectors are disabled ...` beside an API
+ * key), so a diagnostic as the last line says nothing about the failure. */
+export function forkFailureLine(stdout: string, stderr: string): string {
+  for (const output of [stderr, stdout]) {
+    const lines = output.split("\n").map((line) => stripVTControlCharacters(line).trim()).filter((line) => line && !CLI_DIAGNOSTIC.test(line));
+    if (lines.length) return lines[lines.length - 1]!.slice(0, 300);
+  }
+  return "";
+}
+
 export function parseKeepWarmResult(stdout: string, stderr: string, code: number | null): CacheWarmPingResult {
   let frame: Record<string, unknown> | null = null;
   try {
@@ -91,7 +105,7 @@ export function parseKeepWarmResult(stdout: string, stderr: string, code: number
     // Not JSON: the CLI failed before answering (an unknown flag, a session it cannot resume).
   }
   if (!frame || frame.type !== "result") {
-    const said = (stderr.trim() || stdout.trim()).split("\n").pop()?.slice(0, 300) ?? "";
+    const said = forkFailureLine(stdout, stderr);
     return { ok: false, reason: said ? `the ping failed: ${said}` : `the ping exited ${code ?? "without a code"}` };
   }
   const text = typeof frame.result === "string" ? frame.result : "";

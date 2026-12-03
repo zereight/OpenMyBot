@@ -72,6 +72,10 @@ describe("keep-warm ping shape", () => {
       .toMatchObject({ ok: false, reason: "the ping failed: API Error: 529 overloaded" });
     expect(parseKeepWarmResult("", "error: unknown option '--fork-session'\n", 1))
       .toEqual({ ok: false, reason: "the ping failed: error: unknown option '--fork-session'" });
+    expect(parseKeepWarmResult("", "error: unknown option '--fork-session'\n[claude-code:unrecognized_model] {\"model\":\"group/cheap-first[1m]\",\"query_source\":\"sdk\"}\n", 1))
+      .toEqual({ ok: false, reason: "the ping failed: error: unknown option '--fork-session'" });
+    expect(parseKeepWarmResult("", "[claude-code:unrecognized_model] {\"model\":\"group/cheap-first[1m]\",\"query_source\":\"sdk\"}\n", 1))
+      .toEqual({ ok: false, reason: "the ping exited 1" });
   });
 });
 
