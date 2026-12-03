@@ -90,7 +90,7 @@ const PROMPT_BUDGET_BASELINE: Record<string, number> = {
   "codex:direct-chat": 8391,
   "codex:setup-chat": 10787,
   "codex:resumed-instructions": 213,
-  "codex:volatile-note": 97,
+  "codex:volatile-note": 95,
 };
 
 describe("OpenMyBot's prompt text per turn", () => {

@@ -473,7 +473,7 @@ function verifySystemPackage(extracted, label, packageType) {
   requireFile(scalableIcon);
   const desktop = readFileSync(desktopFile, "utf8");
   for (const expected of [
-    "Name=OpenMyBot",
+    "Name=OpenMausBot",
     "Exec=/opt/OpenMausBot/openmausbot %U",
     "Icon=openmausbot",
     "StartupWMClass=com.openmausbot.app",
