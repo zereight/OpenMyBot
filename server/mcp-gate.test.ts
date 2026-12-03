@@ -442,7 +442,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       writeFileSync(path, JSON.stringify({ rules: [{ ...delegatePr[0], id: "watch-pr", mode: "log" }, delegatePr[0]], protectedPaths: [], log: { botId: "fixture", dir: logDir } }));
       expect((await callWith("read", { url: "https://bitbucket.org/acme/app/pull-requests/8" }, 2)).result.content[0].text).toBe("Blocked by bot guardrail (delegate-pr): Hand PR work to @PRCreator.");
       expect(ran()).toEqual(["read"]);
-      expect(rows()).toMatchObject([{ blockedBy: null }, { ruleId: "watch-pr", blockedBy: "delegate-pr" }]);
+      await expect.poll(rows).toMatchObject([{ blockedBy: null }, { ruleId: "watch-pr", blockedBy: "delegate-pr" }]);
     });
 
     it("reads the policy on every call, so a policy that turns unreadable mid-session blocks instead of passing", async () => {

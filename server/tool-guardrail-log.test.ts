@@ -25,7 +25,7 @@ describe("recordGuardrailObservations", () => {
     recordGuardrailObservations({ botId: "bot-1", dir }, shell, verdictFor("git log --grep push; git push origin main"), at);
     expect(guardrailLogFile(dir, at)).toBe(join(dir, "2026-12.ndjson"));
     expect(rows()).toEqual([{ at: "2026-12-02T03:04:05.000Z", botId: "bot-1", ruleId: "watch-push", tool: "native:Bash", blockedBy: null, excerpt: "git log --grep push; git push origin main" }]);
-    expect(statSync(guardrailLogFile(dir, at)).mode & 0o777).toBe(0o600);
+    if (process.platform !== "win32") expect(statSync(guardrailLogFile(dir, at)).mode & 0o777).toBe(0o600);
 
     recordGuardrailObservations({ botId: "bot-1", dir }, { kind: "mcp", server: "shop", name: "read" }, verdictFor("git push"), at);
     expect(rows().map((row) => row.tool)).toEqual(["native:Bash", "mcp:shop:read"]);
