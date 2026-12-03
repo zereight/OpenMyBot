@@ -43,6 +43,7 @@ shared/app-frame/app-host.html text eol=lf
 
 # Imported by a vitest test: a CRLF checkout of its first lines broke the import on Windows.
 scripts/tighten-ratchets.mjs text eol=lf
+scripts/brand-rename.mjs text eol=lf
 
 # The E2E wire vectors are pinned by SHA-256 and compared byte for byte with what companion/src/e2e/gen-vectors.ts
 # writes (LF), in companion/test/e2e/vectors.test.ts; the relay and the phone apps keep pinned copies. A CRLF checkout
