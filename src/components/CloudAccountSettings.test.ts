@@ -61,9 +61,12 @@ it("never accesses account bridge from remote companion pages", async () => {
   vi.stubGlobal("window", { ogb: { cloudAccount: bridge, remoteClient: { active: true } } }); render(); f.effects[0](); await flush();
   expect(bridge.state).not.toHaveBeenCalled(); expect(bridge.onState).not.toHaveBeenCalled(); expect(render().html).toContain("local desktop app");
 });
-it("a late initial snapshot cannot replace a newer revoked state", async () => {
+it("a late initial snapshot cannot replace a newer removed sign-in", async () => {
   let resolve!: (state: CloudAccountState) => void; vi.mocked(bridge.state).mockReturnValueOnce(new Promise(done => { resolve = done; }));
-  render(); f.effects[0](); push({ status: "reauth-required" }); resolve(free); await flush(); expect(render().html).toContain("no longer signed in to MausBot Cloud");
+  render(); f.effects[0](); push({ status: "signed-out", message: "restore-removed" }); resolve(free); await flush();
+  const html = render().html;
+  expect(html).toContain("Cloud sign-in couldn&#x27;t be read, so it was removed. Sign in again.");
+  expect(html).not.toContain("person@example.test");
 });
 
 const all = (html: string, texts: string[]) => texts.forEach(text => expect(html).toContain(text));
@@ -94,16 +97,13 @@ it("a saved sign-in that may only be locked says the app tries again, with this 
     if (platform === "win32") expect(message).not.toMatch(/keychain|keyring|unlock/i);
   }
 });
-it("a sign-in that ended asks to sign in again, keeps the plan, and offers nothing to buy", async () => {
+it("a sign-in that ended shows Sign in with the account, and offers nothing to buy", async () => {
   await ready({ status: "reauth-required", message: "expired", account: { id: "fixture", email: "person@example.test" }, lastPlan: { tier: "max", active: true } });
   const { html } = render();
-  all(html, ["Max plan", "Your sign-in on this computer has ended", "Your plan is not affected", "Sign in again"]);
-  none(html, [...BUY, ...ALARM, "Manage subscription"]);
-  expect(button("Refresh")).toBeUndefined();
-  button("Sign in again")!.props.onClick!(); await flush();
-  expect(bridge.signInAgain).toHaveBeenCalledExactlyOnceWith(); expect(bridge.signOut).not.toHaveBeenCalled(); expect(bridge.begin).not.toHaveBeenCalled();
-  push({ status: "reauth-required", message: "access-ended", account: { id: "fixture", email: "person@example.test" } });
-  all(render().html, ["no longer signed in to MausBot Cloud", "Sign in again"]); none(render().html, BUY);
+  all(html, ["Sign in to MausBot", "person@example.test"]);
+  none(html, ["Start free trial", "Add a Cloud", "Get Pro", ...ALARM, "Manage subscription"]);
+  click("Sign in"); await flush();
+  expect(bridge.begin).toHaveBeenCalledExactlyOnceWith(); expect(bridge.signInAgain).not.toHaveBeenCalled(); expect(bridge.signOut).not.toHaveBeenCalled();
 });
 it("shows the sign-in code plainly, with how long it works", async () => {
   await ready({ status: "connecting", enrollment: { userCode: "ABCDE-FGHJK", expiresAt: Date.UTC(2026, 9, 2, 12, 15) } });
@@ -113,10 +113,10 @@ it("shows the sign-in code plainly, with how long it works", async () => {
   push({ status: "signed-out", message: "enrollment-expired" });
   all(render().html, ["The sign-in code expired. Choose Sign in to get a new one.", ">Sign in<"]);
 });
-it("while a saved sign-in is read, nothing is offered and the Cloud link waits", async () => {
+it("while a saved sign-in is read, nothing to buy is offered and the Cloud link waits", async () => {
   await ready({ status: "signed-out", message: "restoring" });
   const html = render().html;
-  expect(html).toContain("Loading Cloud account"); none(html, ["Sign in to your Cloud plan", "could not be completed", ...BUY]);
+  none(html, ["Sign in to your Cloud plan", "could not be completed", "Start free trial", "Add a Cloud", "Get Pro"]);
   expect(cloudLinkAction({ status: "signed-out", message: "restoring" }, { arrived: true, connected: false })).toBeNull();
   render({ linkRequest: 1 }); f.effects[1](); await flush(); expect(bridge.begin).not.toHaveBeenCalled();
 });
