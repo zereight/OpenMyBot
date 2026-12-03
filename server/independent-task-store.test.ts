@@ -726,7 +726,7 @@ describe("independent bot task state", () => {
     const task = store.createTask(bot.id, "Idle")!;
     const archivedAt = Date.now();
     store.patchTask(bot.id, task.threadId, { archivedAt, archivedBy: "auto" });
-    const save = vi.spyOn(store as unknown as { saveBotsSoon(): void }, "saveBotsSoon").mockImplementation(() => { throw new Error("fixture disk full"); });
+    const save = vi.spyOn(store as unknown as { saveBotThread(): void }, "saveBotThread").mockImplementation(() => { throw new Error("fixture disk full"); });
     let messageText: string | undefined;
     try {
       messageText = store.appendMessage(task.threadId, { role: "user", kind: "text", text: "kept" }).text;
