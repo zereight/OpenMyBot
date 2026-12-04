@@ -221,4 +221,9 @@ describe("what of an earlier run is still running", () => {
     expect(leftBehind([row(10, { start: at(40) }), row(11, { pgid: 10, sid: 10, start: at(41) })], tag, new Map([[10, { start: at(40), at: null }]]), self)).toEqual([]);
     expect(leftBehind([row(11, { pgid: 10, sid: 10, env: env(self.tag) })], tag, leaders, self)).toEqual([]);
   });
+
+  it("matches a recorded start whatever spacing ps gives a one-digit day", () => {
+    const recorded = new Map([[10, { start: "Thu Dec  3 21:29:47 2026", at: null }]]);
+    expect(leftBehind([row(10, { start: "Thu Dec 3 21:29:47 2026" })], tag, recorded, { pid: 1_000, tag: "b".repeat(32), start: null })).toEqual([10]);
+  });
 });
