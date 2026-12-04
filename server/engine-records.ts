@@ -104,9 +104,12 @@ function exists(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
 }
 
+/** ps pads a one-digit day ("Dec  3"), so one process's start can read with different spacing. */
+const words = (start: string) => start.trim().split(/\s+/).join(" ");
+
 /** One process from two readings: the start tick (Linux) or lstart string, or on macOS within 2 s of when spawn returned. */
 function sameStart(leader: Leader, listed: string): boolean {
-  if (leader.start) return leader.start === listed;
+  if (leader.start) return words(leader.start) === words(listed);
   if (leader.at === null) return false;
   const seen = Date.parse(listed);
   return Number.isFinite(seen) && Math.abs(seen - leader.at) < 2_000;
