@@ -7308,7 +7308,7 @@
   "settings.pinnedSkills.title": "고정한 스킬",
   "settings.pinnedSkills.short": "모든 봇의 입력창 위에 맨 먼저 보입니다. 그 스킬을 켠 봇에서만 보입니다.",
   "settings.pinnedSkills.help": "채팅의 / 메뉴에서 스킬 옆 핀을 눌러 고정합니다. 최대 {max}개.",
-  "settings.pinnedSkills.empty": "고정한 스킬이 없습니다. 채팅에서 /를 입력하고 스킬 옆 핀을 누르세요.",
+  "settings.pinnedSkills.empty": "아직 고정한 스킬이 없습니다.",
   "settings.pinnedSkills.unpin": "해제",
   "settings.appearance.hideThemes": "테마 숨기기",
   "settings.appearance.layout": "레이아웃",

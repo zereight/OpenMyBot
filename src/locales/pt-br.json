@@ -10761,7 +10761,7 @@
   "settings.pinnedSkills.title": "Habilidades fixadas",
   "settings.pinnedSkills.short": "Aparecem primeiro acima da caixa de conversa de todos os bots, em cada bot que tem a habilidade ligada.",
   "settings.pinnedSkills.help": "Fixe uma habilidade pelo menu / de uma conversa. Até {max}.",
-  "settings.pinnedSkills.empty": "Nenhuma habilidade fixada. Digite / em uma conversa e toque no alfinete ao lado de uma habilidade.",
+  "settings.pinnedSkills.empty": "Nenhuma habilidade fixada ainda.",
   "settings.pinnedSkills.unpin": "Desafixar",
   "settings.appearance.hideThemes": "Ocultar temas",
   "settings.appearance.layout": "Layout",

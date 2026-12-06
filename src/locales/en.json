@@ -10824,7 +10824,7 @@
   "settings.pinnedSkills.title": "Pinned skills",
   "settings.pinnedSkills.short": "Shown first above every bot's chat box, on each bot that has the skill switched on.",
   "settings.pinnedSkills.help": "Pin a skill from the / menu in a chat. Up to {max}.",
-  "settings.pinnedSkills.empty": "No pinned skills. Type / in a chat and press the pin beside a skill.",
+  "settings.pinnedSkills.empty": "No pinned skills yet.",
   "settings.pinnedSkills.unpin": "Unpin",
   "settings.appearance.hideThemes": "Hide themes",
   "settings.appearance.layout": "Layout",
