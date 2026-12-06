@@ -23,7 +23,7 @@ function PinSkillButton({ name, pinned, full, highlighted }: { name: string; pin
       disabled={full && !pinned}
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => void setSkillPinned(store, name, !pinned)}
-      className={cn("absolute end-2 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md disabled:cursor-not-allowed",
+      className={cn("absolute end-2 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md after:absolute after:-inset-2 disabled:cursor-not-allowed",
         pinned ? "text-accent" : "text-ink-tertiary enabled:hover:text-ink",
         pinned || highlighted ? "opacity-100" : "opacity-0 group-hover/command:opacity-100 touch:opacity-100 focus-visible:opacity-100")}
     >

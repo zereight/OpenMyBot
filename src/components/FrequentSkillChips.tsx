@@ -26,7 +26,7 @@ export function FrequentSkillChips({ skills, onPick }: { skills: readonly SkillC
   return (
     <div ref={ref} data-frequent-skills role="toolbar" aria-label={t("composer.frequentSkills.aria")}
       onScroll={(event) => setMore(morePastEnd(event.currentTarget))} onWheel={scrollTabsWithWheel}
-      className={cn("mb-2 flex min-w-0 gap-1.5 overflow-x-auto [scrollbar-width:none]", more && "fade-end")}>
+      className={cn("mb-2 flex min-w-0 gap-1.5 overflow-x-auto overscroll-x-contain [scrollbar-width:none]", more && "fade-end")}>
       {skills.map((skill) => {
         const Icon = skill.pinned ? Pin : Sparkles;
         return (
