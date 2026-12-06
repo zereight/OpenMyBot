@@ -5506,6 +5506,7 @@
   "settings.app.upToDateLine": "{version} · Güncel",
   "settings.app.updateReadyLine": "{version} · Güncelleme hazır",
   "settings.appearance.chat": "Sohbet",
+  "settings.pinnedSkills.title": "Sabitlenmiş beceriler",
   "settings.appearance.hideThemes": "Temaları gizle",
   "settings.appearance.layout": "Düzen",
   "settings.appearance.look": "Görünüş",

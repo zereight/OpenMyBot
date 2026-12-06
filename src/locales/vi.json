@@ -5506,6 +5506,7 @@
   "settings.app.upToDateLine": "{version} · Mới nhất",
   "settings.app.updateReadyLine": "{version} · Đã có bản cập nhật",
   "settings.appearance.chat": "Trò chuyện",
+  "settings.pinnedSkills.title": "Kỹ năng đã ghim",
   "settings.appearance.hideThemes": "Ẩn chủ đề",
   "settings.appearance.layout": "Bố cục",
   "settings.appearance.look": "Hiển thị",

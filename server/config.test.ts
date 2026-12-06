@@ -88,6 +88,16 @@ describe("configuration boundaries", () => {
     expect(reloaded({ everyBotRules })).toEqual([]);
     expect(() => parseConfigPatch({ everyBotRules: "x".repeat(24_001) })).toThrow();
   });
+  it("pins only real skill names, at most 20, each once, and drops what a stored file got wrong", () => {
+    expect(parseConfigPatch({ pinnedSkills: ["ui-diff", "ui-diff", "code-review"] })).toEqual({ pinnedSkills: ["ui-diff", "code-review"] });
+    expect(parseConfigPatch({ pinnedSkills: [] })).toEqual({ pinnedSkills: [] });
+    expect(reloaded({ pinnedSkills: ["ui-diff"] })).toEqual([]);
+    for (const refused of [["goal"], ["Bad_Name"], ["-ui"], Array.from({ length: 21 }, (_, index) => `skill-${index}`)]) {
+      expect(() => parseConfigPatch({ pinnedSkills: refused }), refused.join(",")).toThrow("pinnedSkills");
+    }
+    expect(parseStoredConfig({ pinnedSkills: ["goal", "ui-diff", "Bad_Name", "ui-diff"] })).toEqual({ pinnedSkills: ["ui-diff"] });
+    expect(parseStoredConfig({ pinnedSkills: "ui-diff" })).toEqual({ pinnedSkills: [] });
+  });
   it("keeps the profile photo to a stored attachment picture, never an outside address or SVG", () => {
     const avatarUrl = "/api/attachments/5f0c2b1e-8a43-4c1d-9e7a-2b6f1d3c4e5a.webp";
     expect(parseConfigPatch({ profile: { avatarUrl } })).toEqual({ profile: { avatarUrl } });

@@ -9815,6 +9815,7 @@
   "settings.app.upToDateLine": "{version} · 已是最新",
   "settings.app.updateReadyLine": "{version} · 更新已就緒",
   "settings.appearance.chat": "聊天",
+  "settings.pinnedSkills.title": "已釘選的技能",
   "settings.appearance.hideThemes": "隱藏主題",
   "settings.appearance.layout": "版面",
   "settings.appearance.look": "樣式",

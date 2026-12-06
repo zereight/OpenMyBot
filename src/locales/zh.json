@@ -8111,6 +8111,7 @@
   "settings.app.upToDateLine": "{version} · 已是最新",
   "settings.app.updateReadyLine": "{version} · 更新已就绪",
   "settings.appearance.chat": "聊天",
+  "settings.pinnedSkills.title": "固定的技能",
   "settings.appearance.hideThemes": "隐藏主题",
   "settings.appearance.layout": "布局",
   "settings.appearance.look": "样式",

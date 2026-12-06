@@ -3355,6 +3355,7 @@
   "settings.app.upToDateLine": "{version} · À jour",
   "settings.app.updateReadyLine": "{version} · Mise à jour prête",
   "settings.appearance.chat": "Discussion",
+  "settings.pinnedSkills.title": "Compétences épinglées",
   "settings.appearance.hideThemes": "Masquer les thèmes",
   "settings.appearance.layout": "Disposition",
   "settings.appearance.look": "Aspect",

@@ -6767,6 +6767,7 @@
   "settings.app.upToDateLine": "{version} · Актуальная версия",
   "settings.app.updateReadyLine": "{version} · Обновление готово",
   "settings.appearance.chat": "Чат",
+  "settings.pinnedSkills.title": "Закреплённые навыки",
   "settings.appearance.hideThemes": "Скрыть темы",
   "settings.appearance.layout": "Расположение",
   "settings.appearance.look": "Вид",

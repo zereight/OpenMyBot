@@ -77,11 +77,15 @@ export function createBotSkillsRoutes(deps: BotSkillsRouteDeps): RouteHandler {
       const own = ownLine(auth);
       const threads = [bot.threadId, ...(bot.tasks ?? []).map((task) => task.threadId)].filter((threadId) => sees(auth, threadId));
       const used = mostUsedSkills(typedSlashLines(threads).filter((line) => own(line.senderId)));
-      if (!used.length) return json(res, 200, { skills: [] });
+      const pinned = cfg.pinnedSkills ?? [];
+      if (!used.length && !pinned.length) return json(res, 200, { skills: [] });
       const enabled = new Map(botSkills(bot, askedThread(bot, url.searchParams.get("threadId"))).skills
         .filter((skill) => skill.enabled).map((skill) => [skill.name, skill.description]));
-      const skills = used.filter((name) => enabled.has(name)).slice(0, FREQUENT_SKILLS)
-        .map((name) => ({ name, description: enabled.get(name) ?? "" }));
+      const skills = [
+        ...pinned.filter((name) => enabled.has(name)).map((name) => ({ name, description: enabled.get(name) ?? "", pinned: true })),
+        ...used.filter((name) => enabled.has(name) && !pinned.includes(name)).slice(0, FREQUENT_SKILLS)
+          .map((name) => ({ name, description: enabled.get(name) ?? "", pinned: false })),
+      ];
       return json(res, 200, { skills });
     }
     m = path.match(/^\/api\/bots\/([\w-]+)\/skills$/);
