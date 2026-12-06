@@ -375,7 +375,7 @@ posixOnly("mid-turn steering e2e", () => {
     expect(events.indexOf(completed[0])).toBeGreaterThan(answered);
   }, 40_000);
 
-  it("keeps two queued attachment messages as two native images in one follow-up turn", async () => {
+  it("keeps each of two queued attachment messages as a native image in its own follow-up turn", async () => {
     // The opener holds the bot's one slot on the gated slow instance, so both sends queue; a timed opener could settle between them.
     rmSync(steerFinishGate, { force: true });
     const previousLimit = (await api("GET", "/api/config")).body.threads.maxConcurrentPerBot as number;
@@ -445,21 +445,26 @@ posixOnly("mid-turn steering e2e", () => {
         .trim()
         .split("\n")
         .map((line) => JSON.parse(line));
-      // A new session's first message also carries the volatile half of the bot's instructions: read it as the prompt.
-      const followUp = splitLaunchNote(nativeRows
+      const followUps = nativeRows
         .filter((row) => row.dir === "out" && row.source === "claude.sdk.message")
-        .at(-1)?.msg).prompt;
-      expect(followUp.message.content.map((block: any) => block.type === "text" ? { ...block, text: withoutTurnClock(block.text) } : block)).toEqual([
-        {
-          type: "image",
-          source: { type: "base64", media_type: "image/png", data: "[image data: 12 base64 chars]" },
-        },
-        {
-          type: "image",
-          source: { type: "base64", media_type: "image/png", data: "[image data: 16 base64 chars]" },
-        },
-        // Each image keeps a file reference beside its pixels, so a file tool can use the upload.
-        { type: "text", text: `look at this\n\n<attached-file path="${firstImagePath}" name="first.png" />\n\nand this\n\n<attached-file path="${secondImagePath}" name="second.png" />` },
+        .slice(-2)
+        .map((row) => splitLaunchNote(row.msg).prompt.message.content
+          .map((block: any) => block.type === "text" ? { ...block, text: withoutTurnClock(block.text) } : block));
+      expect(followUps).toEqual([
+        [
+          {
+            type: "image",
+            source: { type: "base64", media_type: "image/png", data: "[image data: 12 base64 chars]" },
+          },
+          { type: "text", text: `look at this\n\n<attached-file path="${firstImagePath}" name="first.png" />` },
+        ],
+        [
+          {
+            type: "image",
+            source: { type: "base64", media_type: "image/png", data: "[image data: 16 base64 chars]" },
+          },
+          { type: "text", text: `and this\n\n<attached-file path="${secondImagePath}" name="second.png" />` },
+        ],
       ]);
     } finally {
       await api("PATCH", "/api/config", { threads: { maxConcurrentPerBot: previousLimit } });

@@ -256,11 +256,11 @@ export function drainSteeredMessages(
   }
 }
 
-/** Who sent it, provenance included: a bot's own work never merges with a person's texts, nor a spoken line with a typed one. */
 function coalesceIdentity(item: QueueEntry["items"][number]): string {
   if (item.peerAsk?.incident) return "incident";
   if (item.peerAsk) return `peer:${item.peerAsk.botId}:${item.unattended === true ? "unattended" : "attended"}:${JSON.stringify(item.origin ?? null)}`;
   if (item.unattended === true) return "unattended";
+  if (!item.rowId && item.via !== "call") return `own-turn:${item.messageId}`;
   const person = item.sender ? `person:${item.sender.id ?? item.sender.name}` : "person:local";
   return item.via === "call" ? `call:${item.callId ?? ""}|${person}` : person;
 }
