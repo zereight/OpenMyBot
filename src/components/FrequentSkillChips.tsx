@@ -34,7 +34,7 @@ export function FrequentSkillChips({ skills, onPick }: { skills: readonly SkillC
             title={skill.description ? `/${skill.name}\n${skill.description}` : `/${skill.name}`}
             onMouseDown={(event) => event.preventDefault()} onClick={() => onPick(skill.name)}
             className="ui-pill max-w-[14rem] shrink-0 gap-1.5 px-2.5">
-            <Icon size={13} aria-hidden="true" className="shrink-0 text-accent-text" />
+            <Icon size={13} aria-hidden="true" className={cn("shrink-0 text-accent-text", skill.pinned && "fill-current")} />
             <span className="min-w-0 truncate">{`/${skill.name}`}</span>
           </button>
         );

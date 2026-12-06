@@ -11,7 +11,8 @@ import type { MenuMotion } from "./MenuMotion";
 
 function PinSkillButton({ name, pinned, full, highlighted }: { name: string; pinned: boolean; full: boolean; highlighted: boolean }) {
   const store = useStoreRef();
-  const label = t(pinned ? "composer.skillPin.remove" : full ? "composer.skillPin.full" : "composer.skillPin.add", { name, max: MAX_PINNED_SKILLS });
+  const blocked = full && !pinned;
+  const label = t(pinned ? "composer.skillPin.remove" : blocked ? "composer.skillPin.full" : "composer.skillPin.add", { name, max: MAX_PINNED_SKILLS });
   return (
     <button
       type="button"
@@ -20,11 +21,11 @@ function PinSkillButton({ name, pinned, full, highlighted }: { name: string; pin
       aria-pressed={pinned}
       aria-label={label}
       title={label}
-      disabled={full && !pinned}
+      disabled={blocked}
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => void setSkillPinned(store, name, !pinned)}
-      className={cn("absolute end-2 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md after:absolute after:-inset-2 disabled:cursor-not-allowed",
-        pinned ? "text-accent" : "text-ink-tertiary enabled:hover:text-ink",
+      className={cn("absolute end-2 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md transition-transform duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] after:absolute after:-inset-2",
+        pinned ? "text-accent motion-safe:active:scale-90" : blocked ? "cursor-not-allowed text-ink-tertiary/40" : "text-ink-tertiary hover:text-ink motion-safe:active:scale-90",
         pinned || highlighted ? "opacity-100" : "opacity-0 group-hover/command:opacity-100 touch:opacity-100 focus-visible:opacity-100")}
     >
       <Pin size={14} aria-hidden="true" className={cn(pinned && "fill-current")} />
