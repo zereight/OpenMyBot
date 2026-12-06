@@ -216,7 +216,10 @@ export function groupGoalCoordinatorInstructions(args: {
     self
       ? "Use the conversation as the progress ledger. Do the next concrete piece of work now, then decide whether the goal is genuinely complete, needs the human, is blocked, or needs another turn."
       : "Use the conversation as the progress ledger. Decide whether the goal is genuinely complete, needs the human, is blocked, or needs one named teammate next.",
-    "Do not continue merely to generate discussion. Do not claim completion unless the requested deliverable or answer is present in the conversation.",
+    ...(args.turn === 1
+      ? ["Begin your update with one line naming the check that will show this goal is done: a number to measure, a test that must pass, a proof or a counterexample, or for other work the exact deliverable that must exist."]
+      : []),
+    `Do not continue merely to generate discussion. Do not quietly narrow the goal to an easier version. Use status "completed" only when the requested deliverable or answer and the result of the done check stated at the start of the run are present in the conversation; until then, say how far the work has come against that check.`,
     "Write a brief human-facing update or final answer, then end with exactly one private control envelope on its own line.",
     self
       ? `${GROUP_GOAL_CONTROL_OPEN}{"status":"continue","next":"${self.id}","instruction":"Your next step","detail":"Short progress note"}${GROUP_GOAL_CONTROL_CLOSE}`
