@@ -1,6 +1,7 @@
-// Golden freeze of the drain-coalescing rule: a sender's contiguous burst inside a short window is one drained item, senders
-// never merge, provenance kind is part of the sender, and rooms drain one coalesced item per turn. A failing row means the
-// batching changed; pair an intentional change with an update here.
+// Golden freeze of the drain-coalescing rule: a person's queued 1:1 line runs as its own turn, a sender's contiguous burst
+// of bot work or room lines inside a short window is one drained item, senders never merge, provenance kind is part of the
+// sender, and rooms drain one coalesced item per turn. A failing row means the batching changed; pair an intentional change
+// with an update here.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DRAIN_COALESCE_MAX_ITEMS, DRAIN_COALESCE_WINDOW_MS } from "./admission.ts";
@@ -67,7 +68,7 @@ describe("drain coalescing golden (M2)", () => {
     vi.useRealTimers();
   });
 
-  it("1:1 joins one sender's contiguous burst into a single follow-up turn", () => {
+  it("1:1 runs each line of one person's queued burst as its own turn, in order", () => {
     const bot = fakeBot("gd-burst", "gd-thread-burst", false);
     const store = fakeStore([bot]);
     const first = queueSteeredMessage(bot.id, bot.threadId, "part one");
@@ -79,7 +80,12 @@ describe("drain coalescing golden (M2)", () => {
 
     drainSteeredMessages(store, run);
     expect(run).toHaveBeenCalledTimes(1);
-    expect(run.mock.calls[0][2]).toBe("part one\n\npart two\n\npart three");
+    expect(run.mock.calls[0][2]).toBe("part one");
+    expect(_queuedCount(bot.threadId)).toBe(2);
+
+    drainSteeredMessages(store, run);
+    drainSteeredMessages(store, run);
+    expect(run.mock.calls.map((call) => call[2])).toEqual(["part one", "part two", "part three"]);
     expect(store.messages.map((m) => m.queueId)).toEqual([first.id, second.id, third.id]);
     expect(_queuedCount(bot.threadId)).toBe(0);
   });

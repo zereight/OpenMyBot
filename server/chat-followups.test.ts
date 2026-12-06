@@ -124,14 +124,18 @@ describe("durable accepted follow-ups", () => {
     const run = vi.fn();
     const messagesFor = () => store.messages;
     drainSteeredMessages({ ...store, messagesFor }, run);
-    // Both are the person's words, so they run as one turn, the stopped one first and as its own row, before the teammate's.
-    expect(run.mock.calls[0]?.[2]).toBe("is the PR up?\n\n[note]\n\nand the docs?");
-    expect(run.mock.calls[0]?.[4]).toEqual([steered.id, "message-1"]);
+    expect(run.mock.calls[0]?.[2]).toBe("is the PR up?\n\n[note]");
+    expect(run.mock.calls[0]?.[4]).toEqual([steered.id]);
+    expect(store.messages.map((message) => message.text)).toEqual(["is the PR up?"]);
+    await Promise.resolve();
+    drainSteeredMessages({ ...store, messagesFor }, run);
+    expect(run.mock.calls[1]?.[2]).toBe("and the docs?");
+    expect(run.mock.calls[1]?.[4]).toEqual(["message-1"]);
     expect(store.messages.map((message) => message.text)).toEqual(["is the PR up?", "and the docs?"]);
     expect(store.messages[1]).toMatchObject({ queueId: queued.id });
     await Promise.resolve();
     drainSteeredMessages({ ...store, messagesFor }, run);
-    expect(run.mock.calls[1]?.[2]).toBe("Nightly note");
+    expect(run.mock.calls[2]?.[2]).toBe("Nightly note");
   });
 
   it("keeps running a stopped steered row as itself across a restart", () => {
