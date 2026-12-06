@@ -3574,6 +3574,7 @@
   "settings.app.upToDateLine": "{version} · Aktuell",
   "settings.app.updateReadyLine": "{version} · Update bereit",
   "settings.appearance.chat": "Chat",
+  "settings.pinnedSkills.title": "Angeheftete Skills",
   "settings.appearance.hideThemes": "Designs ausblenden",
   "settings.appearance.layout": "Layout",
   "settings.appearance.look": "Aussehen",

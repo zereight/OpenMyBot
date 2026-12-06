@@ -3644,6 +3644,7 @@
   "settings.app.upToDateLine": "{version} · Актуальна версія",
   "settings.app.updateReadyLine": "{version} · Оновлення готове",
   "settings.appearance.chat": "Чат",
+  "settings.pinnedSkills.title": "Закріплені навички",
   "settings.appearance.hideThemes": "Сховати теми",
   "settings.appearance.layout": "Розташування",
   "settings.appearance.look": "Оформлення",

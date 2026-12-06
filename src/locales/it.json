@@ -6576,6 +6576,7 @@
   "settings.app.upToDateLine": "{version} · Aggiornato",
   "settings.app.updateReadyLine": "{version} · Aggiornamento pronto",
   "settings.appearance.chat": "Chat",
+  "settings.pinnedSkills.title": "Skill fissate",
   "settings.appearance.hideThemes": "Nascondi i temi",
   "settings.appearance.layout": "Layout",
   "settings.appearance.look": "Stile",

@@ -6007,6 +6007,7 @@
   "settings.app.upToDateLine": "{version} · Al día",
   "settings.app.updateReadyLine": "{version} · Actualización lista",
   "settings.appearance.chat": "Chat",
+  "settings.pinnedSkills.title": "Habilidades fijadas",
   "settings.appearance.hideThemes": "Ocultar temas",
   "settings.appearance.layout": "Diseño",
   "settings.appearance.look": "Aspecto",

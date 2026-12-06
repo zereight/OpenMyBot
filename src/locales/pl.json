@@ -6706,6 +6706,7 @@
   "settings.app.upToDateLine": "{version} · Aktualna",
   "settings.app.updateReadyLine": "{version} · Aktualizacja gotowa",
   "settings.appearance.chat": "Czat",
+  "settings.pinnedSkills.title": "Przypięte umiejętności",
   "settings.appearance.hideThemes": "Ukryj motywy",
   "settings.appearance.layout": "Układ",
   "settings.appearance.look": "Styl",

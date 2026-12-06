@@ -7611,6 +7611,7 @@
   "settings.app.upToDateLine": "{version} · 最新",
   "settings.app.updateReadyLine": "{version} · アップデートの準備完了",
   "settings.appearance.chat": "チャット",
+  "settings.pinnedSkills.title": "固定したスキル",
   "settings.appearance.hideThemes": "テーマを隠す",
   "settings.appearance.layout": "レイアウト",
   "settings.appearance.look": "見た目",

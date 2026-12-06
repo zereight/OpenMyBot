@@ -163,6 +163,7 @@ export interface ConfigStatus {
   profile?: { name: string; email: string; aboutMe?: string; avatarUrl?: string };
   /** Rules every bot follows, ahead of its department's context and its own instructions; sent to admins only. */
   everyBotRules?: string;
+  pinnedSkills?: string[];
   /** UI language override; "" (or absent) follows the system language. */
   language?: string;
   /** What a paired phone calls this computer; "" uses the default. */

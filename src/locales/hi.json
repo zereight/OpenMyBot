@@ -3208,6 +3208,7 @@
   "settings.app.upToDateLine": "{version} · नया है",
   "settings.app.updateReadyLine": "{version} · अपडेट तैयार",
   "settings.appearance.chat": "चैट",
+  "settings.pinnedSkills.title": "पिन की गई स्किल",
   "settings.appearance.hideThemes": "थीम छिपाएँ",
   "settings.appearance.layout": "लेआउट",
   "settings.appearance.look": "रूप",
