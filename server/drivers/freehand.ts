@@ -58,6 +58,8 @@ interface ActiveTurn {
   interrupted: boolean;
 }
 
+type OpenStream = { kind: "assistant_text"; itemId: string; text: string } | { kind: "reasoning_text"; itemId: string };
+
 interface ThreadState {
   threadId: string;
   sessionId?: string;
@@ -141,7 +143,7 @@ export const FreehandDriver: ProviderDriver<FreehandConfig> = {
     const watch = (state: ThreadState, active: ActiveTurn, turn: SendTurnInput) => {
       const { threadId } = state;
       const { turnId, child } = active;
-      let text: { itemId: string; value: string } | undefined;
+      let stream: OpenStream | undefined;
       let counter = 0;
       const openTools: Array<{ itemId: string; name: string }> = [];
       let sawResult = false;
@@ -149,10 +151,9 @@ export const FreehandDriver: ProviderDriver<FreehandConfig> = {
       child.stderr.setEncoding("utf8");
       child.stderr.on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-MAX_STDERR); });
 
-      const flushText = () => {
-        if (!text) return;
-        emit({ type: "item.completed", threadId, turnId, itemId: text.itemId, itemType: "assistant_text", text: text.value });
-        text = undefined;
+      const endStream = () => {
+        if (stream?.kind === "assistant_text") emit({ type: "item.completed", threadId, turnId, itemId: stream.itemId, itemType: "assistant_text", text: stream.text });
+        stream = undefined;
       };
 
       const onEvent = (event: Record<string, unknown>) => {
@@ -163,15 +164,22 @@ export const FreehandDriver: ProviderDriver<FreehandConfig> = {
             if (event.resumed !== true) emit({ type: "session.started", threadId, turnId, sessionId: event.id, model: turn.model ?? null });
             return;
           }
-          case "text": {
-            if (typeof event.delta !== "string") return;
-            text ??= { itemId: `text-${counter++}`, value: "" };
-            text.value += event.delta;
-            emit({ type: "content.delta", threadId, turnId, itemId: text.itemId, streamKind: "assistant_text", delta: event.delta });
+          case "text":
+          case "reasoning": {
+            if (typeof event.delta !== "string" || !event.delta) return;
+            const kind = event.type === "text" ? "assistant_text" : "reasoning_text";
+            if (stream?.kind !== kind) {
+              endStream();
+              const itemId = `${event.type}-${counter++}`;
+              stream = kind === "assistant_text" ? { kind, itemId, text: "" } : { kind, itemId };
+              if (kind === "reasoning_text") emit({ type: "item.started", threadId, turnId, itemId, itemType: "reasoning" });
+            }
+            if (stream.kind === "assistant_text") stream.text += event.delta;
+            emit({ type: "content.delta", threadId, turnId, itemId: stream.itemId, streamKind: kind, delta: event.delta });
             return;
           }
           case "tool_start": {
-            flushText();
+            endStream();
             const name = typeof event.name === "string" ? event.name : "bash";
             const args = event.args && typeof event.args === "object" ? event.args as Record<string, unknown> : undefined;
             const itemId = `tool-${counter++}`;
@@ -191,7 +199,7 @@ export const FreehandDriver: ProviderDriver<FreehandConfig> = {
           }
           case "result": {
             sawResult = true;
-            flushText();
+            endStream();
             const usage = event.usage && typeof event.usage === "object" ? event.usage as Record<string, unknown> : {};
             const cost = typeof usage.cost_usd === "number" ? usage.cost_usd : undefined;
             const tokens = typeof usage.input_tokens === "number"
@@ -215,7 +223,7 @@ export const FreehandDriver: ProviderDriver<FreehandConfig> = {
       child.once("close", () => {
         lines.close();
         if (active.finished) return;
-        flushText();
+        endStream();
         if (active.interrupted) finishTurn(state, active, { ok: false, stopReason: "interrupted" });
         else failTurn(state, active, sawResult ? "Freehand stopped after its result." : stderr.trim() || "Freehand stopped unexpectedly. Send the message again to continue.");
       });

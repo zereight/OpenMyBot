@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProviderInstance, RuntimeEvent, SendTurnInput } from "../contracts.ts";
 import { removeTempDir } from "../testing/cleanup.ts";
+import { isRuntimeEvent } from "../thread-events.ts";
 import { FreehandDriver, freehandCatalog, freehandToolOutput } from "./freehand.ts";
 import { FREEHAND_HOMES_DIR, freehandThreadHome } from "./freehand-home.ts";
 import { guardrailProtectedPaths } from "./tool-guardrails-runtime.ts";
@@ -25,7 +26,21 @@ if (FAKE_FREEHAND_MODE === "silent-failure") { console.error("No single session 
 send({ type: "session", schema: 1, id: resumed ? process.argv[process.argv.indexOf("--resume") + 1] : "20261208-000000-abc123", resumed, version: "0.1.3" });
 send({ type: "model_call", turn: 1 });
 if (FAKE_FREEHAND_MODE === "hang") setInterval(() => {}, 1000);
-else {
+else if (FAKE_FREEHAND_MODE === "thinking") {
+  send({ type: "reasoning", delta: "" });
+  send({ type: "reasoning", delta: "Plan" });
+  send({ type: "reasoning", delta: " it." });
+  send({ type: "text", delta: "Checking." });
+  send({ type: "tool_start", name: "bash", args: { command: "echo hi" } });
+  send({ type: "tool_end", name: "bash", result: "hi\\n[exit 0, 0.0s]" });
+  send({ type: "text", delta: "Found it." });
+  send({ type: "reasoning", delta: "Sure?" });
+  send({ type: "text", delta: "Yes." });
+  send({ type: "result", status: "done", summary: "Yes.", usage: {} });
+} else if (FAKE_FREEHAND_MODE === "thinking-exit") {
+  send({ type: "reasoning", delta: "Plan" });
+  process.exit(1);
+} else {
   send({ type: "tool_start", name: "bash", args: { command: "echo hi", description: "say hi" } });
   send({ type: "tool_end", name: "bash", result: "hi\\n[exit 0, 0.0s]" });
   send({ type: "tool_start", name: "bash", args: { command: "git push" } });
@@ -122,6 +137,34 @@ describe.skipIf(process.platform === "win32")("Freehand driver", () => {
     expect(JSON.parse(launch.config!)).toEqual({
       gateway: { api_base: "http://127.0.0.1:3425/v1", api_key_env: "GATEWAY_KEY" }, model: "claude/claude-opus-5-5", mcp_servers: {},
     });
+  });
+
+  it("streams Freehand's reasoning as its own item and closes it when a reply, a tool or the turn's end follows", async () => {
+    const { turn } = await setup();
+    vi.stubEnv("FAKE_FREEHAND_MODE", "thinking");
+    const { events, completed } = await turn({ threadId: "t-10" });
+    expect(completed).toMatchObject({ ok: true });
+    expect(events.every(isRuntimeEvent)).toBe(true);
+    expect(events.map((event) => event.type === "content.delta" ? `${event.streamKind}:${event.delta}`
+      : event.type === "item.completed" && event.itemType === "assistant_text" ? `reply:${event.text}`
+        : event.type === "item.started" || event.type === "item.completed" ? `${event.type}:${event.itemType}` : event.type)).toEqual([
+      "turn.started", "session.started",
+      "item.started:reasoning", "reasoning_text:Plan", "reasoning_text: it.",
+      "assistant_text:Checking.", "reply:Checking.", "item.started:tool", "item.completed:tool",
+      "assistant_text:Found it.", "reply:Found it.",
+      "item.started:reasoning", "reasoning_text:Sure?",
+      "assistant_text:Yes.", "reply:Yes.",
+      "turn.completed",
+    ]);
+    const blocks = events.flatMap((event) => event.type === "item.started" && event.itemType === "reasoning" ? [event.itemId] : []);
+    expect(new Set(blocks).size).toBe(2);
+    expect(events.flatMap((event) => event.type === "content.delta" && event.streamKind === "reasoning_text" ? [event.itemId] : []))
+      .toEqual([blocks[0], blocks[0], blocks[1]]);
+
+    vi.stubEnv("FAKE_FREEHAND_MODE", "thinking-exit");
+    const cut = await turn({ threadId: "t-11" });
+    expect(cut.events.map((event) => event.type)).toEqual(["turn.started", "session.started", "item.started", "content.delta", "runtime.error", "turn.completed"]);
+    expect(cut.completed).toMatchObject({ ok: false });
   });
 
   it("resumes the session from the saved id and sends the volatile context only when it changed", async () => {
