@@ -11,8 +11,6 @@ import { isSkillName } from "./skill-md.ts";
  * working through the prompt index, but `/name` stays the built-in. */
 export const BUILT_IN_SLASH_COMMANDS: readonly string[] = ["goal", "learn", "setup", "burst", "btw", "byb"];
 
-export const MAX_PINNED_SKILLS = 20;
-
 export interface SkillCommand {
   name: string;
   /** What followed the command, trimmed. Empty when the skill ran bare. */
