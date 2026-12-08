@@ -14,7 +14,7 @@ const FAKE_MINI = `
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 const { FAKE_MINI_LOG, FAKE_MINI_MODE, PYTHONPATH, MSWEA_CONFIGURED, MSWEA_COST_TRACKING } = process.env;
 const argv = process.argv.slice(2);
-if (argv[0] === "--help") { console.log("This is mini-swe-agent version 2.4.6."); process.exit(0); }
+if (argv[0] === "--help") { console.log(FAKE_MINI_MODE === "ansi-version" ? "This is \\x1b[1;32mmini-swe-agent\\x1b[0m version \\x1b[1;32m2.4\\x1b[0m\\x1b[1;32m.\\x1b[0m\\x1b[1;32m6\\x1b[0m." : "This is mini-swe-agent version 2.4.6."); process.exit(0); }
 const option = (name) => argv[argv.indexOf(name) + 1];
 const turn = JSON.parse(readFileSync(option("--task"), "utf8"));
 appendFileSync(FAKE_MINI_LOG, JSON.stringify({ argv, turn, pythonPath: PYTHONPATH, configured: MSWEA_CONFIGURED, costTracking: MSWEA_COST_TRACKING }) + "\\n");
@@ -237,6 +237,12 @@ describe.skipIf(process.platform === "win32")("mini-swe-agent driver", () => {
     expect(models.auth()).toBe("Bearer key-123");
     writeFileSync(join(configDir, ".env"), "MSWEA_CONFIGURED='true'\n");
     expect(await instance.snapshot()).toMatchObject({ state: "unavailable", authenticated: false });
+  });
+
+  it("parses the version even when rich prints ANSI color codes (e.g. FORCE_COLOR=3)", async () => {
+    vi.stubEnv("FAKE_MINI_MODE", "ansi-version");
+    const { instance } = await setup();
+    expect(await instance.snapshot()).toMatchObject({ state: "available", authenticated: true, version: "2.4.6" });
   });
 
   it("creates and reports unavailable when the CLI cannot be launched instead of rejecting", async () => {
