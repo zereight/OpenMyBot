@@ -4,7 +4,7 @@ import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import type { SkillChip } from "@/lib/use-frequent-skills";
 import { scrollTabsWithWheel } from "./computer-panel-tabs";
-import { MENU_SHEET } from "./menu-recipe";
+import { MENU_ROW, MENU_SHEET } from "./menu-recipe";
 import { useMenuMotion } from "./MenuMotion";
 
 function morePastEnd(row: HTMLElement): boolean {
@@ -21,18 +21,18 @@ function PinnedSkillsFolder({ skills, onPick, onOpen }: { skills: readonly Skill
   const wrapperRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const closeOutside = (event: MouseEvent) => {
+    const closeOutside = (event: PointerEvent) => {
       if (!wrapperRef.current?.contains(event.target as Node)) setOpen(false);
     };
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") setOpen(false);
     };
     const closeOnTyping = () => setOpen(false);
-    document.addEventListener("mousedown", closeOutside);
+    document.addEventListener("pointerdown", closeOutside);
     document.addEventListener("keydown", closeOnEscape);
     document.addEventListener("input", closeOnTyping);
     return () => {
-      document.removeEventListener("mousedown", closeOutside);
+      document.removeEventListener("pointerdown", closeOutside);
       document.removeEventListener("keydown", closeOnEscape);
       document.removeEventListener("input", closeOnTyping);
     };
@@ -52,7 +52,7 @@ function PinnedSkillsFolder({ skills, onPick, onOpen }: { skills: readonly Skill
           {skills.map((skill) => (
             <button key={skill.name} type="button" role="menuitem" data-pinned-skill={skill.name} title={skillTitle(skill)}
               onMouseDown={(event) => event.preventDefault()} onClick={() => { setOpen(false); onPick(skill.name); }}
-              className="flex h-8 w-full shrink-0 items-center gap-2 rounded-md px-2 text-start text-[14px] text-ink hover:bg-menu-hover focus-visible:bg-menu-hover focus-visible:outline-none">
+              className={MENU_ROW}>
               <Pin size={13} aria-hidden="true" className="shrink-0 fill-current text-accent-text" />
               <span className="min-w-0 truncate">{`/${skill.name}`}</span>
             </button>
