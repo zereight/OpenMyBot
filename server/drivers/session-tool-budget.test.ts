@@ -61,6 +61,7 @@ function shown(planned: AcpMcpServer[]): Record<string, ListedTool[]> {
   }));
 }
 const flat = (lists: Record<string, ListedTool[]>) => Object.entries(lists).flatMap(([server, tools]) => tools.map((tool) => ({ ...tool, name: `${server}/${tool.name}` })));
+const leftOut = (lists: Record<string, ListedTool[]>) => LISTS.composio!.map((tool) => tool.name).filter((name) => !lists.composio!.some((tool) => tool.name === name));
 
 /** Every protected tool a server lists before any share, it still lists. */
 function expectProtectedKept(lists: Record<string, ListedTool[]>): void {
@@ -87,7 +88,7 @@ describe("the session's tool budget over every server", () => {
     expect(dropped.some((name) => name.startsWith("composio/GMAIL_"))).toBe(false);
   });
 
-  it("first session, nothing recorded: the relay is set aside what the own servers leave at their shortest, and nothing is dropped", () => {
+  it("first session, nothing recorded: the relay is set aside what the own servers leave at their shortest, and leaves out one app tool only", () => {
     const recordsDir = mkdtempSync(join(tmpdir(), "stb-"));
     const { planned } = plan(session, recordsDir);
     const ownFloor = Object.values(OWN).reduce((sum, tools) => sum + toolListFloorBytes(tools), 0);
@@ -95,20 +96,25 @@ describe("the session's tool budget over every server", () => {
     expect(share).toBeGreaterThanOrEqual(ANTIGRAVITY_CLI_TOOL_BUDGET - ownFloor - 2);
     expect(share).toBeGreaterThanOrEqual(UNKNOWN_LIST_RESERVE);
     const lists = shown(planned);
+    const left = leftOut(lists);
+    expect(left).toHaveLength(1);
+    expect(PROTECTED_TOOLS).not.toContain(left[0]);
     expect(Object.fromEntries(Object.entries(lists).map(([server, tools]) => [server, tools.map((tool) => tool.name)])))
-      .toEqual({ ...Object.fromEntries(Object.entries(OWN).map(([server, tools]) => [server, tools.map((tool) => tool.name)])), composio: LISTS.composio!.map((tool) => tool.name) });
+      .toEqual({ ...Object.fromEntries(Object.entries(OWN).map(([server, tools]) => [server, tools.map((tool) => tool.name)])), composio: LISTS.composio!.map((tool) => tool.name).filter((name) => !left.includes(name)) });
     expect(cliDrops(flat(lists), CLI_DROP_FLOOR)).toEqual([]);
   });
 
-  it("next session: the relay's record sizes every share at one cut, and still nothing is dropped", () => {
+  it("next session: the relay's record sizes every share at one cut, and still only one app tool is left out", () => {
     const recordsDir = mkdtempSync(join(tmpdir(), "stb-"));
     shown(plan(session, recordsDir).planned);
     const { planned } = plan(session, recordsDir);
     const lists = shown(planned);
-    expect(flat(lists)).toHaveLength(Object.values(OWN).flat().length + LISTS.composio!.length);
+    const left = leftOut(lists);
+    expect(left).toHaveLength(1);
+    expect(flat(lists)).toHaveLength(Object.values(OWN).flat().length + LISTS.composio!.length - 1);
     expect(cliDrops(flat(lists), CLI_DROP_FLOOR)).toEqual([]);
     for (const [server, tools] of Object.entries(lists)) {
-      const before = server in OWN ? OWN[server]! : LISTS[server]!;
+      const before = (server in OWN ? OWN[server]! : LISTS[server]!).filter((tool) => !left.includes(tool.name));
       tools.forEach((tool, index) => {
         expect(tool.name).toBe(before[index]!.name);
         expect((tool.inputSchema as { required?: unknown }).required).toEqual((before[index]!.inputSchema as { required?: unknown }).required);
