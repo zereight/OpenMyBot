@@ -12,12 +12,12 @@ import { MINI_SESSIONS_DIR, MiniSweAgentDriver, miniCatalog, miniModelSetup, min
 
 const FAKE_MINI = `
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
-const { FAKE_MINI_LOG, FAKE_MINI_MODE, PYTHONPATH, MSWEA_CONFIGURED } = process.env;
+const { FAKE_MINI_LOG, FAKE_MINI_MODE, PYTHONPATH, MSWEA_CONFIGURED, MSWEA_COST_TRACKING } = process.env;
 const argv = process.argv.slice(2);
 if (argv[0] === "--help") { console.log("This is mini-swe-agent version 2.4.6."); process.exit(0); }
 const option = (name) => argv[argv.indexOf(name) + 1];
 const turn = JSON.parse(readFileSync(option("--task"), "utf8"));
-appendFileSync(FAKE_MINI_LOG, JSON.stringify({ argv, turn, pythonPath: PYTHONPATH, configured: MSWEA_CONFIGURED }) + "\\n");
+appendFileSync(FAKE_MINI_LOG, JSON.stringify({ argv, turn, pythonPath: PYTHONPATH, configured: MSWEA_CONFIGURED, costTracking: MSWEA_COST_TRACKING }) + "\\n");
 writeFileSync(option("--output"), JSON.stringify({ messages: [] }));
 const send = (event) => console.log(JSON.stringify(event));
 console.log("Loading global config from somewhere");
@@ -78,7 +78,7 @@ describe.skipIf(process.platform === "win32")("mini-swe-agent driver", () => {
     instances.push(instance);
     await instance.refreshModels!();
     const launches = () => readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line) as {
-      argv: string[]; turn: { system: string; task: string; resume: string | null; guard: string | null }; pythonPath: string; configured: string;
+      argv: string[]; turn: { system: string; task: string; resume: string | null; guard: string | null }; pythonPath: string; configured: string; costTracking: string;
     });
     const turn = async (input: Partial<SendTurnInput> & { threadId: string }) => {
       const events: RuntimeEvent[] = [];
@@ -133,6 +133,7 @@ describe.skipIf(process.platform === "win32")("mini-swe-agent driver", () => {
       "--model", "claude/claude-haiku-5-5", "--output", miniTrajectoryPath(session.sessionId),
       "--task", join(MINI_SESSIONS_DIR, `${session.sessionId}.turn.json`)]);
     expect(launch.configured).toBe("true");
+    expect(launch.costTracking).toBe("ignore_errors");
     expect(existsSync(join(launch.pythonPath.split(":")[0]!, "omb_mini_agent.py"))).toBe(true);
     expect(launch.turn.system.startsWith("You are Mia. {{ not a template }}\n\n## Working in this chat")).toBe(true);
     expect(launch.turn.task).toContain("Roster: Mia.");
@@ -165,12 +166,13 @@ describe.skipIf(process.platform === "win32")("mini-swe-agent driver", () => {
     expect(rebuilt.events.some((event) => event.type === "runtime.notice")).toBe(true);
     expect(launches()[0]!.turn).toMatchObject({ resume: null, task: "Earlier: the code word is PELICAN-42.\n\nhi" });
 
-    await expect(instance.adapter.sendTurn({ threadId: "t-4", text: "hi", approvalMode: "full", resumeCursor: gone }))
-      .rejects.toThrow(/no longer has this conversation/);
+    await instance.adapter.sendTurn({ threadId: "t-4", text: "just this", approvalMode: "full", resumeCursor: gone });
+    await vi.waitFor(() => expect(launches()).toHaveLength(2));
+    expect(launches()[1]!.turn).toMatchObject({ resume: null, task: "just this" });
 
     const reset = await turn({ threadId: "t-5", resumeCursor: gone, sessionReset: true });
     expect(reset.events.find((event) => event.type === "session.started")).not.toHaveProperty("rebuilt");
-    expect(launches()[1]!.turn.resume).toBeNull();
+    expect(launches()[2]!.turn.resume).toBeNull();
   });
 
   it("hands mini a guard command that refuses what the bot's guardrails block", async () => {

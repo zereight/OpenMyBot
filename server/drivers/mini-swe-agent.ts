@@ -292,10 +292,7 @@ export const MiniSweAgentDriver: ProviderDriver<MiniConfig> = {
         return { sessionId: cursor, resume: miniTrajectoryPath(cursor), text: turn.text, rebuilt: false };
       }
       const rebuilt = cursor !== undefined;
-      if (rebuilt && !turn.recoveryText?.trim()) {
-        throw new Error(`${DISPLAY_NAME} no longer has this conversation's saved session, and the turn carries no conversation to start a new one from.`);
-      }
-      return { sessionId: randomUUID(), resume: null, text: rebuilt ? turn.recoveryText! : turn.text, rebuilt };
+      return { sessionId: randomUUID(), resume: null, text: rebuilt && turn.recoveryText?.trim() ? turn.recoveryText : turn.text, rebuilt };
     };
 
     const adapter: ProviderInstance["adapter"] = {
@@ -332,10 +329,11 @@ export const MiniSweAgentDriver: ProviderDriver<MiniConfig> = {
           ...(model ? ["--model", model] : []), "--output", miniTrajectoryPath(session.sessionId), "--task", turnFile];
         const base = childEnv();
         const env = { ...base, MSWEA_CONFIGURED: "true", MSWEA_SILENT_STARTUP: "1", PYTHONDONTWRITEBYTECODE: "1",
+          MSWEA_COST_TRACKING: base.MSWEA_COST_TRACKING ?? "ignore_errors",
           PYTHONPATH: base.PYTHONPATH ? `${AGENT_DIR}${delimiter}${base.PYTHONPATH}` : AGENT_DIR };
         const child = spawnCli(config.cli, args, {
           cwd: turn.cwd ?? process.cwd(), env, stdio: ["pipe", "pipe", "pipe"],
-          box: { allowEnv: [...instanceEnvNames(input.environment, env), "MSWEA_CONFIGURED", "MSWEA_SILENT_STARTUP", "PYTHONDONTWRITEBYTECODE", "PYTHONPATH"], rw: [MINI_SESSIONS_DIR] },
+          box: { allowEnv: [...instanceEnvNames(input.environment, env), "MSWEA_CONFIGURED", "MSWEA_SILENT_STARTUP", "MSWEA_COST_TRACKING", "PYTHONDONTWRITEBYTECODE", "PYTHONPATH"], rw: [MINI_SESSIONS_DIR] },
         }, "bot");
         const active: ActiveTurn = { turnId: newId(), child, finished: false, interrupted: false };
         state.active = active;
