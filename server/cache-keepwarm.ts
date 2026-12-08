@@ -40,6 +40,7 @@ export interface KeepWarmDeps {
   hold: (target: KeepWarmTarget, until: number | null) => void;
   book: (target: KeepWarmTarget, result: Extract<KeepWarmPingResult, { ok: true }>) => void;
   changed: (target: KeepWarmTarget) => void;
+  log?: (line: string) => void;
 }
 
 interface Window {
@@ -78,7 +79,10 @@ export function createCacheKeepWarm(deps: KeepWarmDeps) {
     w.inflight?.abort();
     w.inflight = null;
     if (windows.get(w.target.threadId) === w) windows.delete(w.target.threadId);
-    if (why) stoppedWhy.set(w.target.threadId, why);
+    if (why) {
+      stoppedWhy.set(w.target.threadId, why);
+      deps.log?.(`keep-warm ${w.target.threadId}: stopped, ${why}`);
+    }
     deps.hold(w.target, null);
     deps.changed(w.target);
   };

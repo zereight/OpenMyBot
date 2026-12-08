@@ -5179,6 +5179,7 @@ const cacheKeepWarm = createCacheKeepWarm({
   },
   hold: ({ threadId, instanceId }, until) => { registry.get(instanceId)?.adapter.cacheKeepWarm?.hold(threadId, until); },
   book: bookForkUsage,
+  log: (line) => console.info(line),
   changed: ({ threadId }) => {
     const bot = store.botByThread(threadId);
     if (bot) botFrames.send(bot, threadId);
