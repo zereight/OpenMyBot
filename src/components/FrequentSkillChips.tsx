@@ -1,9 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ChevronDown, Pin, Sparkles } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { withSkillCall } from "@/lib/composer-commands";
 import { t } from "@/lib/i18n";
-import type { SkillChip } from "@/lib/use-frequent-skills";
+import { useFrequentSkills, type SkillChip } from "@/lib/use-frequent-skills";
 import { usePopoverDismiss } from "@/hooks/use-popover-dismiss";
+import { visibleMessages } from "@/state/snapshot-navigation";
+import type { Bot } from "@/state/store";
 import { scrollTabsWithWheel } from "./computer-panel-tabs";
 import { MENU_ROW, MENU_SHEET } from "./menu-recipe";
 import { useMenuMotion } from "./MenuMotion";
@@ -74,6 +77,18 @@ function PinnedSkillsFolder({ skills, onPick, onOpen }: { skills: readonly Skill
       )}
     </div>
   );
+}
+
+export function ComposerSkillChips({ bot, threadId, text, onEdit, onOpenFolder }: {
+  bot: Bot | undefined;
+  threadId: string;
+  text: string;
+  onEdit: (next: { text: string; caret: number }) => void;
+  onOpenFolder: () => void;
+}) {
+  const lastSlashLineId = bot ? visibleMessages(bot).findLast((line) => line.role === "user" && line.text?.includes("/"))?.id : undefined;
+  const skills = useFrequentSkills(bot?.id, threadId, lastSlashLineId);
+  return <FrequentSkillChips skills={skills} onPick={(name) => onEdit(withSkillCall(text, name))} onOpenFolder={onOpenFolder} />;
 }
 
 export function FrequentSkillChips({ skills, onPick, onOpenFolder }: {

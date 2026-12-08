@@ -2,11 +2,12 @@
 import { writeFileAtomic } from "./atomic.ts";
 import * as mdb from "./message-db.ts";
 import { movesThreadToTop } from "../shared/thread-order.ts";
+import { taskIn } from "./thread-lookup.ts";
 
 interface ThreadActivity {
   bots: Array<{ id: string; tasks?: Array<{ threadId: string; createdAt: number; updatedAt?: number; lastThreadOrderAt?: number; askedAt?: number; routineRunId?: string; archivedAt?: number; archivedBy?: "auto" }> }>;
   groups: Array<{ id: string; tasks?: Array<{ threadId: string; createdAt: number; updatedAt?: number; lastThreadOrderAt?: number }> }>;
-  registry?: { changedInPlace(ref: { kind: "bot" | "group"; id: string }): void };
+  registry?: { changedInPlace(ref: { kind: "bot" | "group"; id: string }, threadId?: string): void };
   taskByThread(botId: string, threadId: string): { archivedBy?: "auto" } | undefined;
   patchTask(botId: string, threadId: string, patch: { archivedAt?: number; archivedBy?: "auto"; restoredAt?: number }): unknown;
   saveBots(): void;
@@ -17,9 +18,9 @@ interface ThreadActivity {
 export function noteThreadActivity(host: ThreadActivity, threadId: string, at: number, forOrder = false, orderAt = at): void {
   if (!Number.isFinite(at)) return;
   for (const [kind, owner] of [...host.bots.map((bot) => ["bot", bot] as const), ...host.groups.map((group) => ["group", group] as const)]) {
-    const task = owner.tasks?.find((candidate) => candidate.threadId === threadId);
+    const task = taskIn(owner.tasks, threadId);
     if (!task) continue;
-    host.registry?.changedInPlace({ kind, id: owner.id });
+    host.registry?.changedInPlace({ kind, id: owner.id }, threadId);
     task.updatedAt = Math.max(task.updatedAt ?? 0, at);
     if (forOrder) task.lastThreadOrderAt = Math.max(task.lastThreadOrderAt ?? 0, orderAt);
   }

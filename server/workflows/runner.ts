@@ -20,7 +20,7 @@ import {
   type WorkflowRespondInput,
   type WorkflowRun,
   type WorkflowSummary,
-} from "./types.ts";
+} from "../../shared/workflow-types.ts";
 
 interface TextNodeTarget {
   instanceId: string | null;

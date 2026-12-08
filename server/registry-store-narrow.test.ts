@@ -30,13 +30,18 @@ function serialized(bots: readonly BotRecord[], run: () => void): string[] {
 }
 
 describe("bots.json saves that name their bot serialize only that bot", () => {
+  // These count serializations: the thread rows' naming check (OMB_THREAD_ROWS_CHECK, on in the suite) serializes the
+  // named threads once more, so it is off here; assertNarrowed still compares every narrowed text.
+  const rowsCheck = process.env.OMB_THREAD_ROWS_CHECK;
   beforeEach(() => {
     rmSync(DATA_DIR, { recursive: true, force: true });
     mkdirSync(DATA_DIR, { recursive: true });
+    process.env.OMB_THREAD_ROWS_CHECK = "";
   });
   afterEach(() => {
     flushLaterSaves();
     delete process.env[BOTS_FULL_SAVE_ENV];
+    if (rowsCheck === undefined) delete process.env.OMB_THREAD_ROWS_CHECK; else process.env.OMB_THREAD_ROWS_CHECK = rowsCheck;
   });
 
   it("serializes the named bot and writes the same bytes a whole serialization would", () => {
@@ -46,6 +51,20 @@ describe("bots.json saves that name their bot serialize only that bot", () => {
     expect(serialized(bots, save).sort(), "the first save knows nothing yet").toEqual(["a", "b", "c"]);
     bots[1]!.tasks![0]!.title = "Renamed in place";
     expect(serialized(bots, () => registry.upsertThread(owner("b"), "b-0", "now", save))).toEqual(["b"]);
+    expect(onDisk()).toBe(JSON.stringify(persistedBots(bots)));
+  });
+
+  it("serializes the registry once when a whole pass and a deferred thread save are both waiting", () => {
+    const registry = new JsonRegistry();
+    const bots = Array.from({ length: 100 }, (_, index) => bot(`bot-${index}`));
+    const save = () => registry.writeBots(bots, true);
+    save();
+    bots[0]!.name = "Renamed";
+    registry.upsertThread(owner(bots[0]!.id), undefined, "now", save);
+    bots[1]!.tasks![0]!.title = "Deferred change";
+    registry.upsertThread(owner(bots[1]!.id), bots[1]!.threadId, "later", save);
+
+    expect(serialized(bots, flushLaterSaves)).toHaveLength(bots.length);
     expect(onDisk()).toBe(JSON.stringify(persistedBots(bots)));
   });
 

@@ -13,11 +13,12 @@ import type { Notification } from "../../shared/notification.ts";
 import type { RequestAuth } from "../request-auth.ts";
 import { writeFileAtomic } from "../atomic.ts";
 import type { AppConfig } from "../config.ts";
-import { createConnectedReads, READ_APPS, type ReadApp } from "../connected-reads.ts";
+import { createConnectedReads, OUTLOOK_LIST_TOOL, READ_APPS, type ReadApp } from "../connected-reads.ts";
 import { evaluateConnectorTools } from "../connector-verdict.ts";
 import type { DecisionRow } from "../decision-log.ts";
 import type { ProviderAdapter } from "../contracts.ts";
 import { createReadAndDraft, type ReadAndDraftDeps } from "../read-and-draft.ts";
+import { heldRoutineOf, routineWhereOf } from "../routine-list.ts";
 import type { Routine, RoutineChecks, RoutineManager, RoutineRun } from "../routines.ts";
 import type { BotRecord, Store } from "../store.ts";
 import { deciderEnabled, type Decider } from "../decider/index.ts";
@@ -34,7 +35,7 @@ export { WATCH_INSTRUCTIONS, WATCH_NAME } from "./default-watch.ts";
 export const WATCH_FILE = "watch.json";
 /** The engines whose every tool use outside a run's allowlist reaches OpenMyBot's answerer and is refused there. */
 const FENCED_ENGINES = new Set(["claudeAgent"]);
-const READ_SLUG: Record<ReadApp, string> = { gmail: "GMAIL_FETCH_EMAILS", googlecalendar: "GOOGLECALENDAR_EVENTS_LIST" };
+const READ_SLUG: Record<ReadApp, string> = { gmail: "GMAIL_FETCH_EMAILS", outlook: OUTLOOK_LIST_TOOL, googlecalendar: "GOOGLECALENDAR_EVENTS_LIST" };
 const ACTIVE = new Set(["queued", "running", "waiting"]);
 const MAX_HANDED = 50;
 const watchSchema = z.object({
@@ -56,8 +57,10 @@ export interface ProactiveDeps {
   cfg: AppConfig;
   composio: {
     configured(cfg: AppConfig): boolean;
-    connectedServices(cfg: AppConfig): Promise<Record<string, { connected: boolean; accounts?: ReadonlyArray<{ id: string; status: string }> }>>;
+    connectedServices(cfg: AppConfig): Promise<Record<string, { connected: boolean; pending?: boolean; accounts?: ReadonlyArray<{ id: string; status: string }> }>>;
     relayMcp(cfg: AppConfig, payload: never, transportSessionId?: string, beforeSend?: () => void, signal?: AbortSignal): Promise<{ status: number; bytes: Uint8Array; transportSessionId?: string }>;
+    connectionChanges?(): number;
+    connectionStartedAt?(): number | null;
   };
   registry: { get(instanceId: string): { driverKind: string; adapter: ProviderAdapter } | null | undefined };
   dataDir: string;
@@ -98,7 +101,7 @@ export function createProactive(deps: ProactiveDeps) {
     connected: async () => {
       if (!composio.configured(cfg)) return null;
       const services = await composio.connectedServices(cfg);
-      return Object.fromEntries(READ_APPS.map((app) => [app, services[app]?.connected === true])) as Record<ReadApp, boolean>;
+      return Object.fromEntries(READ_APPS.map((app) => [app, services[app]?.connected === true || (services[app]?.pending === true && "pending")])) as Record<ReadApp, boolean | "pending">;
     },
     // Several accounts of one app: read the newest active one, as Composio refuses a read that names none. A bot limited
     // to some accounts reads one of those, named even when it is the app's only one; with none of them active the read
@@ -141,7 +144,7 @@ export function createProactive(deps: ProactiveDeps) {
   /** The owner's briefing routine is on: pausing or deleting it switches the brief off. */
   const watching = (): boolean => {
     const bot = owner();
-    return Boolean(bot && deps.routines()?.listRoutines().some((routine) => routine.botId === bot.id && routine.deliver === "brief" && routine.enabled));
+    return Boolean(bot && routineWhereOf(deps.routines(), (routine) => routine.botId === bot.id && routine.deliver === "brief" && routine.enabled));
   };
 
   const brief = createBrief({
@@ -170,13 +173,17 @@ export function createProactive(deps: ProactiveDeps) {
       if (found.gmail) suggestion.consider({ gmailConnected: found.gmail.connected, ...(found.gmail.address ? { inbox: found.gmail.address } : {}) });
     },
     ...(inbox ? { inbox } : {}),
+    ...(composio.connectionChanges ? { connectionChanges: composio.connectionChanges } : {}),
+    ...(composio.connectionStartedAt ? { connectionStartedAt: composio.connectionStartedAt } : {}),
     sorted: (routineId, count) => {
-      if (deps.routines()?.listRoutines().find((routine) => routine.id === routineId)?.botId === owner()?.id) deps.counted?.("sorted", count);
+      if (heldRoutineOf(deps.routines(), routineId)?.botId === owner()?.id) deps.counted?.("sorted", count);
     },
   });
   /** One brief, the main agent's: a briefing routine of any other bot finds nothing to do. */
+  const readsNothing = (routine: Routine): boolean => deps.team || (routine.deliver === "brief" && routine.botId !== owner()?.id);
   const routineChecks: RoutineChecks = {
-    check: (routine, context) => (deps.team || (routine.deliver === "brief" && routine.botId !== owner()?.id) ? Promise.resolve({}) : checks.check(routine, context)),
+    check: (routine, context) => (readsNothing(routine) ? Promise.resolve({}) : checks.check(routine, context)),
+    sleepReads: (routine) => (readsNothing(routine) ? "nothing" : checks.sleepReads(routine)),
     release: checks.release,
     settled: (run) => {
       checks.settled(run);

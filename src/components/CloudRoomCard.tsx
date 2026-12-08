@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { CloudPlanSnapshot } from "../../electron/cloud-account.mjs";
 import type { RoomCardView } from "@/lib/room-card";
 
 export type UpgradeUi = { busy: "preview" | "change" | null; note: { tone: "good" | "info" | "bad"; text: string } | null; onUpgrade: (tier?: string) => void };
@@ -11,7 +12,7 @@ export function CloudRoomCardView(_props: {
   return <>{_props.children}</>;
 }
 
-export function useCloudRoom(): { snapshot: null; bridge: undefined; teamHome: boolean } {
+export function useCloudRoom(): { snapshot: CloudPlanSnapshot | null; bridge: undefined; teamHome: boolean } {
   return { snapshot: null, bridge: undefined, teamHome: false };
 }
 

@@ -62,8 +62,6 @@ function windowsKnownDirs(): string[] {
     join(home, ".kimi-code", "bin"), // recover Kimi installs after a GUI launch too
     join(home, ".grok", "bin"), // x.ai installer
     join(localAppData, "agy", "bin"), // Antigravity installer
-    // Cursor installer: cursor-agent.* and its `agent` copies
-    join(localAppData, "cursor-agent"),
     join(home, ".local", "bin"), // claude native installer
     join(home, ".claude", "local"),
     join(home, "bin"), // Factory droid installer (%USERPROFILE%\bin)
@@ -85,6 +83,13 @@ const registeredDirs: string[] = [];
 export function registerPathDir(dir: string): void {
   if (registeredDirs.includes(dir)) return;
   registeredDirs.unshift(dir);
+  resetPathCache();
+}
+
+export function unregisterPathDir(dir: string): void {
+  const at = registeredDirs.indexOf(dir);
+  if (at === -1) return;
+  registeredDirs.splice(at, 1);
   resetPathCache();
 }
 
@@ -167,7 +172,7 @@ function probeLoginShellPath(): void {
   // Applied once the shell has exited cleanly and its whole answer has arrived, not when stdout closes: its rc may leave a
   // background job holding it. Reading stops there, so that job's later output is never part of the answer.
   const applyIfDone = (): void => {
-    if (exitCode !== 0) return;
+    if (finished || exitCode !== 0) return;
     const m = /__OMB_PATH__([^\n]*?)__OMB_END__/.exec(stdout);
     if (!m) return;
     if (m[1] && m[1] !== loginShellPath) {
@@ -385,7 +390,7 @@ function parseCmdShim(shim: string, env?: NodeJS.ProcessEnv): ResolvedSpawn | nu
       const command = join(dir, desktop[1]);
       const archive = join(dir, desktop[2]);
       const script = join(archive, desktop[3]);
-      if (isFile(command) && isFile(archive)) {
+      if (isFile(command) && (isFile(archive) || isFile(script))) {
         return { command, args: ["--expose-internals", script], env: { ELECTRON_RUN_AS_NODE: "1" } };
       }
     }

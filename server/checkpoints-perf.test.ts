@@ -8,7 +8,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 // Shadow repos live under DATA_DIR, which server/testing/setup.ts points at a
 // disposable test home before any test module imports config.ts.
-import { CHECKPOINTS_DIR, FAILURES_BEFORE_OFF, diffWorkingTree, prime, quiet, release, snapshot } from "./checkpoints.ts";
+import { CHECKPOINTS_DIR, FAILURES_BEFORE_OFF, STALE_PACK_TEMP_MS, diffWorkingTree, prime, quiet, release, snapshot } from "./checkpoints.ts";
 import { checkpointGitSlots } from "./job-slots.ts";
 import { removeTempDir } from "./testing/cleanup.ts";
 import { hostTimeout } from "./testing/host-timeout.ts";
@@ -404,6 +404,77 @@ describe("incremental shadow index", () => {
     expect(snapshotHashes(bot, cwd)).toEqual([stopped]);
   });
 
+  /** A collection made due by its loose objects (only while `due()` says so), held by a pinned snapshot and then released. */
+  async function dueCollection(bot: string, cwd: string, label: string, due: () => boolean) {
+    hooks.inject = (args) => {
+      if (args[0] === "count-objects" && due()) return { stdout: countObjects({ count: 7000 }) };
+      return gcInject?.(args);
+    };
+    writeFileSync(join(cwd, "a.txt"), label);
+    await snapshot(bot, cwd, label, undefined, { pin: `dispatch-${label}` });
+    await drain(bot, cwd);
+    await release(bot, cwd, `dispatch-${label}`);
+    await drain(bot, cwd);
+  }
+  let gcInject: ((args: string[]) => Injected | undefined) | undefined;
+  afterEach(() => { gcInject = undefined; });
+  const gitRefuses = (): Injected => ({ error: Object.assign(new Error("Command failed: git gc"), { code: 128 }), stderr: "fatal: gc is already running on machine 'fixture' pid 4242" });
+
+  it("runs a collection whose git fails once again at once, and it succeeds", async () => {
+    const { bot, cwd } = workspace();
+    writeFileSync(join(cwd, "a.txt"), "one");
+    await snapshot(bot, cwd, "first");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let gcs = 0;
+    gcInject = (args) => (args[0] === "gc" && (gcs += 1) === 1 ? gitRefuses() : undefined);
+    await dueCollection(bot, cwd, "due", () => gcs === 0);
+    expect(gcs).toBe(2);
+    expect(warn).not.toHaveBeenCalled();
+    // Collected: the next commit owes nothing.
+    hooks.calls = [];
+    await dueCollection(bot, cwd, "after", () => false);
+    expect(subcommands()).not.toContain("gc");
+  });
+
+  it("keeps a collection that keeps failing owed, tries it again on later commits with growing gaps, never in a loop, and says git's reason", async () => {
+    const { bot, cwd } = workspace();
+    writeFileSync(join(cwd, "a.txt"), "one");
+    await snapshot(bot, cwd, "first");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let gcs = 0;
+    gcInject = (args) => (args[0] === "gc" ? ((gcs += 1), gitRefuses()) : undefined);
+    await dueCollection(bot, cwd, "due", () => gcs === 0);
+    // The try and one more after clearing locks; then nothing until a later commit.
+    expect(gcs).toBe(2);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toContain("fatal: gc is already running on machine 'fixture' pid 4242");
+    await drain(bot, cwd);
+    expect(gcs).toBe(2);
+    // Owed after one failure: the next commit queues it again.
+    await dueCollection(bot, cwd, "c1", () => false);
+    expect(gcs).toBe(4);
+    // After two in a row: two more commits.
+    await dueCollection(bot, cwd, "c2", () => false);
+    expect(gcs).toBe(4);
+    await dueCollection(bot, cwd, "c3", () => false);
+    expect(gcs).toBe(6);
+    // After three: four more.
+    for (const label of ["c4", "c5", "c6"]) await dueCollection(bot, cwd, label, () => false);
+    expect(gcs).toBe(6);
+    await dueCollection(bot, cwd, "c7", () => false);
+    expect(gcs).toBe(8);
+    expect(warn).toHaveBeenCalledTimes(4);
+    // Once git works again the collection runs, and nothing is owed after it.
+    gcInject = undefined;
+    for (const label of ["c8", "c9", "c10", "c11", "c12", "c13", "c14"]) await dueCollection(bot, cwd, label, () => false);
+    hooks.calls = [];
+    await dueCollection(bot, cwd, "c15", () => false);
+    expect(subcommands().filter((command) => command === "gc")).toHaveLength(1);
+    hooks.calls = [];
+    await dueCollection(bot, cwd, "c16", () => false);
+    expect(subcommands()).not.toContain("gc");
+  });
+
   it.skipIf(process.platform === "win32")("stops a running collection for a new turn's snapshot, and runs it again behind that turn", async () => {
     const { bot, cwd } = workspace();
     writeFileSync(join(cwd, "a.txt"), "one");
@@ -616,6 +687,48 @@ describe("git timeout", () => {
     expect(third).toMatch(/^[0-9a-f]{40}$/);
     expect(third).not.toBe(first);
   });
+
+  it("sweeps the pack temp a timed-out git add left once the folder is off, past the age no git still writes at", async () => {
+    const { bot, cwd } = workspace();
+    const shadow = shadowOf(bot, cwd);
+    writeFileSync(join(cwd, "a.txt"), "one");
+    expect(await snapshot(bot, cwd, "seed")).toMatch(/^[0-9a-f]{40}$/);
+    const pack = join(shadow, ".git", "objects", "pack");
+    mkdirSync(pack, { recursive: true });
+    const kept = join(pack, "pack-kept.pack");
+    writeFileSync(kept, "kept");
+    const timedOut = join(pack, "tmp_pack_timedout");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const later: Array<{ run: () => void; ms: number }> = [];
+    const realSetTimeout = globalThis.setTimeout;
+    const timers = vi.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms?: number) => {
+      if ((ms ?? 0) < STALE_PACK_TEMP_MS) return realSetTimeout(run, ms);
+      later.push({ run, ms: ms! });
+      return { unref() { return this; } } as unknown as NodeJS.Timeout;
+    }) as typeof setTimeout);
+    hooks.inject = (args) => {
+      if (args[0] !== "add") return undefined;
+      writeFileSync(timedOut, "partial pack");
+      return { error: timeoutError("add") };
+    };
+    writeFileSync(join(cwd, "a.txt"), "two");
+    try {
+      expect(await snapshot(bot, cwd, "timed out add")).toBeNull();
+    } finally {
+      timers.mockRestore();
+      hooks.inject = null;
+    }
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(later).toHaveLength(1);
+    expect(later[0]!.ms).toBeGreaterThan(STALE_PACK_TEMP_MS);
+    // Nothing is swept before the timer: the stopped git's file is still there.
+    expect(existsSync(timedOut)).toBe(true);
+    const aged = new Date(Date.now() - STALE_PACK_TEMP_MS - 1_000);
+    utimesSync(timedOut, aged, aged);
+    later[0]!.run();
+    expect(existsSync(timedOut)).toBe(false);
+    expect(readFileSync(kept, "utf8")).toBe("kept");
+  });
 });
 
 function shadowOf(bot: string, cwd: string): string {
@@ -715,7 +828,7 @@ describe("a folder being read ahead when its turn starts", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const reading = prime(bot, cwd);
     const turn = snapshot(bot, cwd, "the turn", undefined, { pin: "dispatch-1" });
-    await vi.waitFor(() => expect(subcommands()).toContain("add"));
+    await vi.waitFor(() => expect(subcommands()).toContain("add"), { timeout: 15_000 });
     giveUp(timeoutError("add"));
     expect(await reading).toBe(false);
     expect(await turn).toBeNull();

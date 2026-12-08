@@ -1,6 +1,7 @@
-import { Component, type ReactNode } from "react";
+import { Component, type ErrorInfo, type ReactNode } from "react";
 
 import { initAnalytics, track } from "@/lib/analytics";
+import { crashArea } from "@/lib/crash-area";
 import { t } from "@/lib/i18n";
 import { reportRendererDiagnostic } from "@/lib/renderer-diagnostics";
 
@@ -13,14 +14,15 @@ export class PageBoundary extends Component<{ children: ReactNode }, { error: Er
     return { error: error instanceof Error ? error : new Error(String(error)) };
   }
 
-  componentDidCatch(error: Error) {
+  componentDidCatch(error: unknown, info: ErrorInfo) {
     reportRendererDiagnostic({
       kind: "renderer-error",
       origin: "error-boundary",
-      error: { name: error?.name || "Error" },
+      error: { name: error instanceof Error && error.name ? error.name : "Error" },
     });
     void initAnalytics();
-    track("app_load", { stage: "error" });
+    // The area the failing component came from, from a fixed list (crash-area.ts); never the error's text.
+    track("app_load", { stage: "error", component: crashArea(info.componentStack) });
   }
 
   render() {

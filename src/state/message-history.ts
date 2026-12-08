@@ -146,8 +146,8 @@ export function capHeldInBackground(state: AppState, action: Action): AppState {
 export const shortHeld = <T extends { messages: Message[]; hasMore?: boolean }>(owner: T | undefined): owner is T =>
   Boolean(owner?.hasMore) && owner!.messages.length < MESSAGE_PAGE_SIZE;
 
-/** A row from before a short tail, landing in a conversation nobody has on screen (a frame queued while the snapshot was
- * read): appended, it would read as the newest row. The page before the tail brings it in order when the tail opens.
+/** A row from before a short tail (a frame queued while the snapshot was read): appended, it would read as the newest
+ * row, even if the conversation opened while its older page was loading. That page brings it in order.
  * Only a row that is older than the tail and continues a row the tail does not hold counts: a row continuing the held
  * rows is new, whatever its time says. */
 export function olderThanHeld(state: AppState, action: Action): boolean {
@@ -156,7 +156,7 @@ export function olderThanHeld(state: AppState, action: Action): boolean {
   const first = owner?.messages[0], parentId = action.message.parentId;
   if (!shortHeld(owner) || first === undefined || action.message.at >= first.at || typeof parentId !== "string") return false;
   if ("activeLeafId" in owner && owner.activeLeafId === parentId) return false;
-  return !shownThread(state, action.threadId) && !owner.messages.some((message) => message.id === action.message.id || message.id === parentId);
+  return !owner.messages.some((message) => message.id === action.message.id || message.id === parentId);
 }
 
 export function loadOlderPage(action: LoadOlderMessages, current: AppState, inFlight: Set<string>,
@@ -181,18 +181,29 @@ export function loadOlderPage(action: LoadOlderMessages, current: AppState, inFl
   });
 }
 
-export async function loadFullThread(threadId: string): Promise<{ messages: Message[]; activeLeafId: string | null }> {
-  const messages: Message[] = [];
+export interface ThreadPagesLoaded {
+  messages: Message[];
+  activeLeafId: string | null;
+  hasMore: boolean;
+}
+
+export async function* threadPagesNewestFirst(threadId: string): AsyncGenerator<ThreadPagesLoaded> {
+  let messages: Message[] = [];
   let before: string | undefined;
-  let activeLeafId: string | null = null;
   for (;;) {
     const page = await api<{ messages: Message[]; hasMore?: boolean; activeLeafId: string | null }>(
       `/api/threads/${threadId}/messages?limit=${MESSAGE_PAGE_SIZE}${before ? `&before=${encodeURIComponent(before)}` : ""}`,
     );
-    messages.unshift(...page.messages);
-    activeLeafId = page.activeLeafId;
-    if (!page.hasMore || !page.messages.length) break;
+    messages = [...page.messages, ...messages];
+    const hasMore = Boolean(page.hasMore) && page.messages.length > 0;
+    yield { messages, activeLeafId: page.activeLeafId, hasMore };
+    if (!hasMore) return;
     before = page.messages[0]!.id;
   }
-  return { messages, activeLeafId };
+}
+
+export async function loadFullThread(threadId: string): Promise<{ messages: Message[]; activeLeafId: string | null }> {
+  let loaded: { messages: Message[]; activeLeafId: string | null } = { messages: [], activeLeafId: null };
+  for await (const page of threadPagesNewestFirst(threadId)) loaded = page;
+  return { messages: loaded.messages, activeLeafId: loaded.activeLeafId };
 }

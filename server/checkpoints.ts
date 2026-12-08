@@ -9,7 +9,7 @@
 // snapshot-before-every-turn cadence follows Cline.
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
@@ -122,6 +122,22 @@ Thumbs.db
 *.jar
 *.iso
 *.dmg
+*.img
+*.vhd
+*.vmdk
+*.qcow2
+*.vdi
+*.apk
+*.xapk
+*.aab
+*.ipa
+*.exe
+*.msi
+*.deb
+*.rpm
+*.AppImage
+*.AppDir
+*.flatpak
 *.sqlite
 *.sqlite3
 *.db
@@ -135,6 +151,10 @@ Thumbs.db
 const GITCONFIG = "[commit]\n\tgpgsign = false\n[core]\n\tautocrlf = false\n[gc]\n\tauto = 0\n";
 
 const GIT_TIMEOUT_MS = 120_000;
+/** Longer than one git call. An interrupted `git gc` or repack leaves `tmp_pack_*` files that `git gc --prune` never
+ * removes, and they are not loose objects, so a collection is never owed for them. The next snapshot deletes only the
+ * ones no git is still writing. */
+export const STALE_PACK_TEMP_MS = 10 * 60 * 1000;
 
 export const GC_EVERY_COMMITS = 25;
 const GC_LOOSE_OBJECTS = 6_700;
@@ -148,6 +168,9 @@ function disableFolder(shadow: string, botId: string, worktree: string, message:
   if (disabledFolders.has(shadow)) return;
   disabledFolders.add(shadow);
   console.warn(`workspace checkpoints disabled for bot ${botId} in ${worktree} this session: ${message}`);
+  // A disabled folder never snapshots again, so no later sweep would run there: schedule one for the pack temps the git
+  // that was stopped left behind, a minute past the age at which no git could still be writing them.
+  setTimeout(() => sweepStalePackTemps(shadow), STALE_PACK_TEMP_MS + 60_000).unref();
 }
 
 /** Snapshots of a folder that failed one after another. One failure costs that turn its checkpoint and nothing else; this
@@ -392,6 +415,8 @@ async function takeOver(shadow: string, cwd: string, env: NodeJS.ProcessEnv): Pr
   writeFileSync(join(shadow, "gitconfig_empty"), "", { mode: 0o600 });
   await outlastCollection(shadow);
   await clearStaleLocks(shadow);
+  // Pack temps a git killed with the last process left behind are no loose objects, so nothing else ever collects them.
+  sweepStalePackTemps(shadow);
   leaveLockedIndex(shadow, env);
   dropAbandonedIndex(shadow);
   await sweepLiveRefs(cwd, env, shadow);
@@ -701,6 +726,14 @@ const packBaselineKib = new Map<string, number>();
 
 type CollectionRun = { stop: AbortController; requeue: boolean };
 
+/** A collection that failed by itself (not stopped to make way): owed, with how many failed in a row. The next snapshot
+ * that adds a commit queues it again, after 1, 2, 4… up to GC_EVERY_COMMITS commits, so one that keeps failing costs
+ * a try now and then, never one per turn. A collection decided due resets the counts above; this keeps it owed. */
+const owedCollections = new Map<string, number>();
+
+/** The pack baseline a due collection set aside, put back when that collection fails. */
+const baselineBeforeCollection = new Map<string, number | undefined>();
+
 const pendingCollections = new Map<string, (run: CollectionRun) => Promise<void>>();
 const collecting = new Map<string, CollectionRun>();
 
@@ -729,7 +762,9 @@ async function collectionDue(shadow: string, result: CommitResult, cwd: string, 
   if (!result.advanced && !freed) return false;
   const commits = (commitsSinceGc.get(shadow) ?? 0) + (result.advanced ? 1 : 0);
   commitsSinceGc.set(shadow, commits);
-  let due = freed || commits >= GC_EVERY_COMMITS;
+  const failed = owedCollections.get(shadow);
+  const owed = failed !== undefined && commits >= Math.min(GC_EVERY_COMMITS, 2 ** (failed - 1));
+  let due = freed || owed || commits >= GC_EVERY_COMMITS;
   if (!due) {
     const counted = await runGit(["count-objects", "-v"], cwd, env).catch(() => "");
     if (counted !== "") {
@@ -742,9 +777,26 @@ async function collectionDue(shadow: string, result: CommitResult, cwd: string, 
   }
   if (due) {
     commitsSinceGc.set(shadow, 0);
+    if (!baselineBeforeCollection.has(shadow)) baselineBeforeCollection.set(shadow, packBaselineKib.get(shadow));
     packBaselineKib.delete(shadow);
   }
   return due;
+}
+
+/** Drops pack files an interrupted `git gc` or repack left behind. A file still being written is newer than
+ * {@link STALE_PACK_TEMP_MS} and stays. Never throws into the turn. */
+export function sweepStalePackTemps(shadow: string, now = Date.now()): void {
+  const packDir = join(shadow, ".git", "objects", "pack");
+  let names: string[];
+  try { names = readdirSync(packDir); } catch { return; }
+  for (const name of names) {
+    if (!name.startsWith("tmp_pack_")) continue;
+    const file = join(packDir, name);
+    try {
+      if (statSync(file).mtimeMs > now - STALE_PACK_TEMP_MS) continue;
+      rmSync(file, { force: true });
+    } catch { /* a git that still holds this file keeps it */ }
+  }
 }
 
 /** Prunes what was unreachable when it started and nothing newer: a collection this process no longer waits for (it died,
@@ -754,14 +806,34 @@ async function collectObsolete(shadow: string, cwd: string, env: NodeJS.ProcessE
   const signal = process.platform === "win32" ? undefined : run.stop.signal;
   const marker = join(shadow, ".git", COLLECTING);
   const before = Math.floor(Date.now() / 1000);
-  try {
-    writeFileSync(marker, String(before), { mode: 0o600 });
+  const collect = async () => {
+    sweepStalePackTemps(shadow);
     await runGit(["reflog", "expire", "--expire=now", "--all"], cwd, env, signal);
     run.stop.signal.throwIfAborted();
     await runGit(["gc", `--prune=${before}`, "--quiet"], cwd, env, signal);
-  } catch {
-    if (!run.stop.signal.aborted) console.warn("checkpoint cleanup deferred; the latest snapshot is preserved");
-    else if (run.requeue && !pendingCollections.has(shadow)) pendingCollections.set(shadow, (again) => collectObsolete(shadow, cwd, env, again));
+  };
+  try {
+    writeFileSync(marker, String(before), { mode: 0o600 });
+    // Once more, without whatever lock a git stopped by force left behind; a git that ran out of time is not tried again.
+    await collect().catch(async (e: unknown) => {
+      if (e instanceof GitTimeoutError || run.stop.signal.aborted) throw e;
+      await clearStaleLocks(shadow, 0);
+      run.stop.signal.throwIfAborted();
+      await collect();
+    });
+    owedCollections.delete(shadow);
+    baselineBeforeCollection.delete(shadow);
+  } catch (e) {
+    if (run.stop.signal.aborted) {
+      if (run.requeue && !pendingCollections.has(shadow)) pendingCollections.set(shadow, (again) => collectObsolete(shadow, cwd, env, again));
+      return;
+    }
+    // Still owed: a later snapshot queues it again, and the growth it was due for still counts.
+    owedCollections.set(shadow, (owedCollections.get(shadow) ?? 0) + 1);
+    const baseline = baselineBeforeCollection.get(shadow);
+    baselineBeforeCollection.delete(shadow);
+    if (baseline !== undefined && !packBaselineKib.has(shadow)) packBaselineKib.set(shadow, baseline);
+    console.warn(`checkpoint cleanup deferred; the latest snapshot is preserved: ${e instanceof Error ? e.message : String(e)}`);
   } finally {
     rmSync(marker, { force: true });
   }
@@ -786,6 +858,7 @@ export async function snapshot(botId: string, cwd: string, label: string, signal
     const hash = await serialize(shadow, async () => {
       // A read-ahead this snapshot waited behind may have found the folder too big: the turn takes that answer.
       if (disabledFolders.has(shadow)) return null;
+      sweepStalePackTemps(shadow);
       const capture = async () => commitAll(worktree, env, shadow, await prepare(worktree, env, shadow, signal), label, opts?.pin, signal);
       const result = await capture().catch(async (e: unknown) => {
         if (e instanceof GitTimeoutError || signal?.aborted) throw e;

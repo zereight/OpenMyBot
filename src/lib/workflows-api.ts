@@ -14,7 +14,8 @@ import type {
   WorkflowRun,
   WorkflowRunState,
   WorkflowSummary,
-} from "../../server/workflows/types";
+} from "../../shared/workflow-types";
+import { serverFetch } from "./relay-server";
 
 export type {
   ApprovalOutput,
@@ -42,7 +43,7 @@ export interface WorkflowDetailResponse {
 }
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
+  const res = await serverFetch(url, {
     credentials: "same-origin",
     cache: "no-store",
     ...init,

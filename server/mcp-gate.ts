@@ -2,23 +2,25 @@
 import { spawn } from "node:child_process";
 import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 import { evaluateToolGuardrails, formatGuardrailBlock } from "../shared/tool-guardrails.ts";
 import { allowsTool, parseToolScope, type ToolScope } from "../shared/tool-scope.ts";
 
 import { bridgedCallTarget } from "./drivers/agents-bridge.ts";
 import { resolveCliSpawn } from "./env-path.ts";
 import { APP_ONLY_REFUSAL, AppObserver, GATE_APPS_ENV, modelVisible, parseAppMount, withUiExtension } from "./mcp-app-observer.ts";
-import { CALL_TOOL, directoryCallTarget, isDirectoryTool } from "./mcp-directory.ts";
+import { CALL_TOOL, DESCRIBE_TOOL, SEARCH_TOOL, ToolDirectory, directoryCallTarget, isDirectoryTool, searchesCatalog, type CatalogTool, type DirectoryResult } from "./mcp-directory.ts";
 import { readGuardrailPolicyFile } from "./tool-guardrail-policy-file.ts";
 import { recordGuardrailObservations } from "./tool-guardrail-log.ts";
 import { QUERY_TOOL, QUERY_TOOL_NAME, ResultStore, answerQuery, describeShape, exampleQuery } from "./mcp-shape.ts";
 import { fitToolList } from "./mcp-tool-schema.ts";
-import { DEFAULT_RESULT_BUDGET, type HeldResult, trimResultText, trimStructured } from "./mcp-trim.ts";
+import { type HeldResult, normalizeResultBudget, trimResultText, trimStructured } from "./mcp-trim.ts";
 import { descendantsOf, signalTree, stopTree, type TreeProcess } from "./proc-descendants.ts";
 import { killCliTree } from "./procs.ts";
+import { readStdioLines } from "./stdio-lines.ts";
 import { toolSchemaProfileFromEnv } from "./tool-schema-profile.ts";
 import { capToolListResult, toolLimitFromEnv } from "./tool-count-limit.ts";
+import { TOOL_LIST_RECORD_ENV, TOOL_LIST_SHARE_ENV, recordToolList, toolsListResultForSessionShare } from "./tool-list-share.ts";
+import { textOnlyToolsFromEnv, withoutResultImages } from "./mcp-text-only.ts";
 
 type Json = Record<string, unknown>;
 
@@ -31,7 +33,7 @@ function gateEnvironment(): NodeJS.ProcessEnv {
     const value = JSON.parse(process.env[key] ?? "");
     if (!value || typeof value !== "object" || Array.isArray(value)
       || !["OMB_GATE_NAME", "OMB_GATE_UPSTREAM"].every(name => typeof value[name] === "string")
-      || (typeof value.OMB_GATE_TOOL_SCOPE !== "string" && typeof value.OMB_GATE_GUARDRAILS_FILE !== "string" && typeof value[GATE_APPS_ENV] !== "string")
+      || (typeof value.OMB_GATE_TOOL_SCOPE !== "string" && typeof value.OMB_GATE_GUARDRAILS_FILE !== "string" && typeof value[GATE_APPS_ENV] !== "string" && typeof value.OMB_GATE_SEARCH !== "string")
       || !Object.entries(value).every(([name, setting]) => GATE_ENV_KEYS.includes(name) && typeof setting === "string")) throw new Error();
     return value;
   } catch {
@@ -39,17 +41,23 @@ function gateEnvironment(): NodeJS.ProcessEnv {
   }
 }
 /** The gate's own settings never reach the upstream server's environment. */
-const GATE_ENV_KEYS = ["OMB_GATE_NAME", "OMB_GATE_SPILL_DIR", "OMB_GATE_BUDGET", "OMB_GATE_UPSTREAM", "OMB_GATE_SPILL_HINT", "OMB_GATE_TOOL_SCOPE", "OMB_GATE_GUARDRAILS_FILE", "OMB_GATE_DIRECTORY", GATE_APPS_ENV];
+const GATE_ENV_KEYS = ["OMB_GATE_NAME", "OMB_GATE_SPILL_DIR", "OMB_GATE_BUDGET", "OMB_GATE_UPSTREAM", "OMB_GATE_SPILL_HINT", "OMB_GATE_TOOL_SCOPE", "OMB_GATE_GUARDRAILS_FILE", "OMB_GATE_DIRECTORY",
+  "OMB_GATE_SEARCH", "OMB_GATE_RECORD", GATE_APPS_ENV];
 const gateEnv = gateEnvironment();
 const NAME = gateEnv.OMB_GATE_NAME || "mcp";
 const SPILL_DIR = gateEnv.OMB_GATE_SPILL_DIR || "";
-const rawBudget = Number(gateEnv.OMB_GATE_BUDGET);
-const BUDGET = Number.isFinite(rawBudget) && rawBudget >= 0 ? rawBudget : DEFAULT_RESULT_BUDGET;
+const BUDGET = normalizeResultBudget(Number(gateEnv.OMB_GATE_BUDGET));
 const SPILL_MAX_AGE_MS = 24 * 60 * 60_000;
 const SPILL_HINT = gateEnv.OMB_GATE_SPILL_HINT === "1";
-const DIRECTORY = gateEnv.OMB_GATE_DIRECTORY === "1";
+/** The gate serves a tool search over its upstream's tools: "auto" once they are too many to list, "always" when the turn's
+ * tool menu left this server out. */
+const SEARCH = gateEnv.OMB_GATE_SEARCH === "always" || gateEnv.OMB_GATE_SEARCH === "auto" ? gateEnv.OMB_GATE_SEARCH : undefined;
+const RECORD = gateEnv.OMB_GATE_RECORD || undefined;
+const DIRECTORY = gateEnv.OMB_GATE_DIRECTORY === "1" || SEARCH !== undefined;
 const SCHEMA_PROFILE = toolSchemaProfileFromEnv(process.env);
 const TOOL_LIMIT = toolLimitFromEnv(process.env);
+/** Read from the process env, so the plain (non --config-env) mounts an ACP engine spawns carry it. */
+const TEXT_ONLY_TOOLS = textOnlyToolsFromEnv(process.env);
 
 function fail(message: string): never {
   process.stderr.write(`mcp-gate(${NAME}): ${message}\n`);
@@ -199,15 +207,21 @@ function trimCallResult(result: Json, tool: string): boolean {
   const total = textBlocks.reduce((sum, block) => sum + block.text.length, 0);
   if (!textBlocks.length || total <= BUDGET) return false;
 
-  const share = Math.floor(BUDGET / textBlocks.length);
   const path = spill(tool, textBlocks.map((block) => block.text).join("\n"));
   const held = textBlocks.length === 1 ? hold(tool, textBlocks[0]!.text) : undefined;
   const structuredIsText = textBlocks.length === 1 && Boolean(result.structuredContent) && typeof result.structuredContent === "object"
     && sameJson(textBlocks[0]!.text, result.structuredContent);
   let trimmed = false;
   let keptValue: unknown;
+  let blocksLeft = textBlocks.filter((block) => block.text.length > 0).length;
+  let omissionPending = blocksLeft > BUDGET;
+  let remaining = BUDGET - Number(omissionPending);
   for (const block of textBlocks) {
+    if (!block.text.length) continue;
+    const share = Math.ceil(remaining / blocksLeft--);
+    if (share === 0) { block.text = omissionPending ? "…" : ""; omissionPending = false; trimmed = true; continue; }
     const outcome = trimResultText({ text: block.text, budget: share, spillPath: path, spillHint: SPILL_HINT, toolName: tool, held });
+    remaining -= outcome.text.length;
     if (!outcome.trimmed) continue;
     block.text = outcome.text;
     keptValue = outcome.value;
@@ -246,6 +260,9 @@ if (SPILL_DIR) sweepSpill(SPILL_DIR);
 
 const childEnv: NodeJS.ProcessEnv = { ...process.env, ...spec.env };
 for (const key of Object.keys(childEnv)) if (key.startsWith("OMB_GATE_")) delete childEnv[key];
+// The gate fits and records the list; a relay behind it doing so too would record the fitted list as the full one.
+delete childEnv[TOOL_LIST_SHARE_ENV];
+delete childEnv[TOOL_LIST_RECORD_ENV];
 
 // CreateProcess cannot exec an npm .cmd shim or a node-shebang script, and a shell would re-interpret JSON argv.
 const resolved = resolveCliSpawn(spec.command, spec.args ?? []);
@@ -302,7 +319,27 @@ child.stderr.pipe(process.stderr);
 type Pending =
   | { kind: "call"; tool: string; trim: boolean; params?: Json }
   | { kind: "list" | "other" }
+  | { kind: "page"; id: unknown; tools: unknown[]; pages: number }
   | { kind: "initialize"; original?: string };
+const MAX_PAGES = 100;
+let catalog: ToolDirectory | undefined;
+/** Once searched, always searched: the engine was handed call_tool, and a tool it found must stay reachable. */
+let searching = false;
+let ownRequests = 0;
+
+function respond(id: unknown, result: DirectoryResult): void {
+  process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, result })}\n`);
+}
+
+/** A call to the gate's own search, answered here; a call_tool it can run becomes that tool's own call, as a line to send. */
+function searched(message: Json, params: Json): string | undefined {
+  if (!catalog) { rejectRequest(message.id, -32603, "The tool list has not been read yet"); return undefined; }
+  if (params.name === SEARCH_TOOL) { const tools = catalog; void tools.search(params.arguments).then((result) => respond(message.id, result)); return undefined; }
+  if (params.name === DESCRIBE_TOOL) { respond(message.id, catalog.describe(params.arguments)); return undefined; }
+  const call = catalog.call(params.arguments);
+  if ("answer" in call) { respond(message.id, call.answer); return undefined; }
+  return JSON.stringify({ ...message, params: { ...params, name: call.name, arguments: call.arguments } });
+}
 
 function callTarget(name: string, args: unknown): string | undefined {
   return DIRECTORY ? directoryCallTarget(name, args) : name;
@@ -310,7 +347,7 @@ function callTarget(name: string, args: unknown): string | undefined {
 /** JSON-RPC string and numeric IDs are separate, even when their text is equal. */
 const pending = new Map<string, Pending>();
 
-createInterface({ input: process.stdin }).on("line", (line) => {
+readStdioLines(process.stdin, (line) => {
   let message: Json | undefined;
   if (line.trim()) {
     try {
@@ -370,6 +407,17 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (restricted && message?.method === "tools/list" && !id) {
     return rejectRequest(message.id, -32600, "Tool listing needs a request ID");
   }
+  if (SEARCH && id && message?.method === "tools/call" && params && typeof params.name === "string" && isDirectoryTool(params.name)
+    && !(catalog?.has(params.name) && !searching)) {
+    if (restricted && pending.has(id)) fail("duplicate request ID on a restricted connection");
+    if (params.name !== CALL_TOOL) return void searched(message!, params);
+    const forwarded = searched(message!, params);
+    if (forwarded === undefined) return;
+    const tool = (JSON.parse(forwarded) as { params: { name: string } }).params.name;
+    pending.set(id, { kind: "call", tool, trim: true, ...(observer ? { params: JSON.parse(forwarded).params } : {}) });
+    child.stdin.write(`${forwarded}\n`);
+    return;
+  }
   if (id && typeof message?.method === "string") {
     if (restricted && pending.has(id)) fail("duplicate request ID on a restricted connection");
     if (message.method === "tools/call") {
@@ -394,7 +442,7 @@ process.stdin.on("end", () => {
   setTimeout(() => leave(0), END_OF_INPUT_GRACE_MS);
 });
 
-createInterface({ input: child.stdout }).on("line", (line) => {
+readStdioLines(child.stdout, (line) => {
   if (!line.trim()) return;
   let message: Json | undefined;
   try {
@@ -409,7 +457,7 @@ createInterface({ input: child.stdout }).on("line", (line) => {
     return;
   }
   const id = typeof message.method === "string" ? undefined : requestKey(message.id);
-  const request = id === undefined ? undefined : pending.get(id);
+  let request = id === undefined ? undefined : pending.get(id);
   if (scope && id !== undefined && !request) fail("unrequested upstream response on a restricted connection");
   if (request?.kind === "initialize" && request.original && message.error !== undefined && id !== undefined) {
     pending.set(id, { kind: "initialize" });
@@ -418,6 +466,19 @@ createInterface({ input: child.stdout }).on("line", (line) => {
     return;
   }
   if (id !== undefined) pending.delete(id);
+  if (SEARCH && (request?.kind === "list" || request?.kind === "page") && message.error === undefined && isRecord(message.result) && Array.isArray(message.result.tools)) {
+    const { tools, nextCursor, ...rest } = message.result;
+    const collected = request.kind === "page" ? [...request.tools, ...tools] : tools;
+    const pages = request.kind === "page" ? request.pages + 1 : 1;
+    if (typeof nextCursor === "string" && nextCursor && pages < MAX_PAGES) {
+      const own = `omb-search-${ownRequests++}`;
+      pending.set(requestKey(own)!, { kind: "page", id: request.kind === "page" ? request.id : message.id, tools: collected, pages });
+      child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: own, method: "tools/list", params: { cursor: nextCursor } })}\n`);
+      return;
+    }
+    message = { ...message, id: request.kind === "page" ? request.id : message.id, result: { ...rest, tools: collected } };
+    request = { kind: "list" };
+  }
   const result = message.result;
   if (request?.kind === "initialize") observer?.initialized(result);
   // A tool only an MCP app's view may call is never listed to the model, and a call to it is refused.
@@ -440,6 +501,13 @@ createInterface({ input: child.stdout }).on("line", (line) => {
     result.tools = result.tools.filter((tool: Json) => (DIRECTORY && isDirectoryTool(tool.name))
       || allowsTool(scope, { kind: "mcp", server: NAME, name: tool.name as string }));
   }
+  if (SEARCH && request?.kind === "list" && message.error === undefined && isRecord(result) && Array.isArray(result.tools)) {
+    const tools = result.tools.filter((tool: unknown): tool is CatalogTool => isRecord(tool) && typeof tool.name === "string" && tool.name.trim().length > 0);
+    if (RECORD) recordToolList(RECORD, tools);
+    catalog = new ToolDirectory(tools);
+    searching ||= SEARCH === "always" || searchesCatalog(tools);
+    result.tools = searching ? catalog.listed({ server: NAME }) : [...catalog.tools];
+  }
   if (SCHEMA_PROFILE && request?.kind === "list" && message.error === undefined && isRecord(result) && Array.isArray(result.tools)) {
     result.tools = fitToolList(result.tools, SCHEMA_PROFILE, (note) => process.stderr.write(`mcp-gate(${NAME}): ${note}\n`));
   }
@@ -451,7 +519,13 @@ createInterface({ input: child.stdout }).on("line", (line) => {
   if (TOOL_LIMIT !== undefined && request?.kind === "list" && message.error === undefined && isRecord(result)) {
     message.result = capToolListResult(result, TOOL_LIMIT, (note) => process.stderr.write(`mcp-gate(${NAME}): ${note}\n`));
   }
+  if (request?.kind === "list" && message.error === undefined) {
+    message.result = toolsListResultForSessionShare(message.result, process.env, (note) => process.stderr.write(`mcp-gate(${NAME}): ${note}\n`));
+  }
   if (request?.kind === "call" && observer && message.error === undefined) observer.returned(request.params, result);
+  if (TEXT_ONLY_TOOLS && request?.kind === "call" && message.error === undefined && isRecord(result) && withoutResultImages(result)) {
+    process.stderr.write(`mcp-gate(${NAME}): replaced an image in ${request.tool}'s result with a note: this model reads text only\n`);
+  }
   if (request?.kind === "call" && request.trim && isRecord(result)) {
     try {
       if (trimCallResult(result, request.tool)) {
