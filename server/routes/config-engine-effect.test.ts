@@ -16,13 +16,14 @@ describe("which config patches can change an engine's status", () => {
       { language: "de" },
       { computerName: "Desk" },
       { everyBotRules: "Be brief." },
+      { pinnedSkills: ["ui-diff", "code-review"] },
       { language: "de", onboarding: { reelSeen: true }, features: { showToolCalls: false, browser: undefined }, tts: undefined },
       {},
     ]) expect(patchMayChangeEngineStatus(patch), JSON.stringify(patch)).toBe(false);
   });
 
   it("is every other field a patch can carry, whatever it holds", () => {
-    const quiet = new Set(["language", "computerName", "everyBotRules", "onboarding", "profile", "features"]);
+    const quiet = new Set(["language", "computerName", "everyBotRules", "pinnedSkills", "onboarding", "profile", "features"]);
     const others = Object.keys(CONFIG_PATCH_FIELDS).filter((field) => !quiet.has(field));
     expect(others).toEqual(expect.arrayContaining(["anthropic", "openai", "openaiCompat", "xai", "opencodeGo", "composio", "box", "vps", "tts", "decider", "imageGen", "live", "signIn",
       "defaultModelSelection", "automaticRecovery", "localVm", "browserEngine", "browserProfiles", "threads", "context", "mcp"]));
@@ -146,8 +147,9 @@ describe("saving config and the engines' status", () => {
     expect(await save({ features: { showToolCalls: true } })).toEqual([200]);
     expect(await save({ features: { checkpoints: false } })).toEqual([200]);
     expect(await save({ profile: { name: "Ada" }, language: "de" })).toEqual([200]);
-    expect(cfg).toMatchObject({ onboarding: { hintsSeen: ["welcome"] }, features: { showToolCalls: true, checkpoints: false }, profile: { name: "Ada" }, language: "de" });
-    expect(broadcasts()).toBe(4);
+    expect(await save({ pinnedSkills: ["ui-diff"] })).toEqual([200]);
+    expect(cfg).toMatchObject({ onboarding: { hintsSeen: ["welcome"] }, features: { showToolCalls: true, checkpoints: false }, profile: { name: "Ada" }, language: "de", pinnedSkills: ["ui-diff"] });
+    expect(broadcasts()).toBe(5);
     expect(forgotten()).toBe(0);
     expect(disabledCheckpoints()).toBe(1);
   });
