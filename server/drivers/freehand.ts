@@ -97,20 +97,24 @@ export const FreehandDriver: ProviderDriver<FreehandConfig> = {
 
     const userHome = () => userFreehandHome(childEnv());
 
+    const runCli = (args: string[], env: NodeJS.ProcessEnv, timeout: number) => new Promise<string | null>((resolve) => {
+      try {
+        execCli(config.cli, args, { env, timeout }, (error, stdout) => resolve(error ? null : stdout));
+      } catch {
+        resolve(null);
+      }
+    });
+
     const refreshModels = async () => {
       const home = userHome();
-      const env = { ...childEnv(), FREEHAND_HOME: home };
-      const listed = await new Promise<string | null>((resolve) => {
-        execCli(config.cli, ["models"], { env, timeout: MODEL_LIST_TIMEOUT_MS }, (error, stdout) => resolve(error ? null : stdout));
-      });
+      const listed = await runCli(["models"], { ...childEnv(), FREEHAND_HOME: home }, MODEL_LIST_TIMEOUT_MS);
       if (listed) catalog = freehandCatalog(listed, userFreehandModel(home));
     };
 
-    const probeVersion = () => new Promise<string | null>((resolve) => {
-      execCli(config.cli, ["--version"], { env: childEnv(), timeout: VERSION_TIMEOUT_MS }, (error, stdout) => {
-        resolve(error ? null : /(\d+\.\d+\.\d+[\w.-]*)/.exec(stdout)?.[1] ?? null);
-      });
-    });
+    const probeVersion = async () => {
+      const output = await runCli(["--version"], childEnv(), VERSION_TIMEOUT_MS);
+      return output === null ? null : /(\d+\.\d+\.\d+[\w.-]*)/.exec(output)?.[1] ?? null;
+    };
 
     const threadOf = (threadId: string) => {
       let state = threads.get(threadId);

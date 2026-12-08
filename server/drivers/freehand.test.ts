@@ -219,4 +219,15 @@ describe.skipIf(process.platform === "win32")("Freehand driver", () => {
     writeFileSync(join(person, ".freehand", "auth.json"), JSON.stringify({ active: null, accounts: {}, api_keys: {} }));
     expect(await instance.snapshot()).toMatchObject({ state: "unavailable", authenticated: false });
   });
+
+  it("creates and reports unavailable when the CLI cannot be launched instead of rejecting", async () => {
+    root = mkdtempSync(join(tmpdir(), "omb-freehand-"));
+    for (const config of [{}, { cli: join(root, "missing-freehand") }]) {
+      const instance = await FreehandDriver.create({ instanceId: "freehand", displayName: "Freehand", enabled: true,
+        environment: { HOME: root }, config: config as ReturnType<typeof FreehandDriver.defaultConfig> });
+      instances.push(instance);
+      await expect(instance.refreshModels!()).resolves.toBeUndefined();
+      expect(await instance.snapshot()).toMatchObject({ state: "unavailable", authenticated: false });
+    }
+  });
 });
