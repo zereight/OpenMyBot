@@ -200,6 +200,36 @@ with a `git push` guardrail try to push to a local bare repository, which must
 stay empty. `OMB_FREEHAND_MODEL` picks the model (`claude/claude-haiku-5-5` by
 default) and `OMB_FREEHAND_CLI` the binary.
 
+## mini-swe-agent
+
+```sh
+pnpm exec vitest run server/drivers/mini-swe-agent.test.ts server/runtime/capabilities.test.ts server/drivers/tool-scope-coverage.test.ts
+```
+
+A scripted fake `mini` checks the arguments and the turn file the driver hands
+it (system prompt, message, trajectory to continue, guard command), the event
+mapping, the fallback to the conversation's text when the saved trajectory is
+gone, the refusals below Full access and for computer control, and the model
+list read from mini's own config and its endpoint's `/models`. When `mini` is
+installed (or `OMB_MINI_CLI` names it), the same file also runs the real
+`mini` with its scripted `DeterministicToolcallModel`, offline: OpenMyBot's
+agent class streams the steps, refuses a guarded command before it runs, keeps
+`{{ }}` in the instructions as text, and carries the trajectory into the next
+turn.
+
+The live check runs the real `mini` with the model its config names
+(`mini-extra config setup`, or `MSWEA_MINI_CONFIG_PATH` in its `.env`). It
+spends that model's usage, so it runs only when asked:
+
+```sh
+OMB_LIVE_MINI_SWE_AGENT=1 pnpm exec vitest run server/drivers/mini-swe-agent.live.test.ts
+```
+
+It lists the endpoint's models, answers one turn, continues it on a fresh
+instance, and has a bot with a `git push` guardrail try to push to a local bare
+repository, which must stay empty. `OMB_MINI_MODEL` picks the model
+(`claude/claude-haiku-5-5` by default) and `OMB_MINI_CLI` the binary.
+
 ## Direct API endpoints for native agents
 
 ```sh

@@ -50,6 +50,7 @@ export const DEFAULT_FLEET: InstanceConfigMap = {
   deepseek: { driver: "deepseekAgent" },
   museCode: { driver: "museCode" },
   freehand: { driver: "freehand" },
+  miniSweAgent: { driver: "miniSweAgent" },
   ...API_KEY_FLEET,
   qwen: { driver: "qwenAgent" },
   hermes: { driver: "hermesAgent" },
@@ -87,6 +88,7 @@ export const PRODUCT_FLEET_ADDITIONS = {
   deepseek: { driver: "deepseekAgent" },
   museCode: { driver: "museCode" },
   freehand: { driver: "freehand" },
+  miniSweAgent: { driver: "miniSweAgent" },
   ...API_KEY_FLEET,
   ...CUSTOM_ONLY,
 } as const;
