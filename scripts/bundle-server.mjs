@@ -220,6 +220,9 @@ copyFileSync(join(server, "model-catalog", "models-dev.snapshot.json"), catalogS
 // The starter apps' pages (server/local-apps/starters.ts), read from local-apps/starters/ beside the bundle.
 cpSync(join(server, "local-apps", "starters"), join(outdir, "local-apps", "starters"), { recursive: true });
 
+mkdirSync(join(outdir, "drivers", "mini-swe-agent"), { recursive: true });
+copyFileSync(join(server, "drivers", "mini-swe-agent", "omb_mini_agent.py"), join(outdir, "drivers", "mini-swe-agent", "omb_mini_agent.py"));
+
 // Pi loads this through its own jiti and supplies TypeBox. Inline our local
 // policy module so the extension also works without the source checkout;
 // keep the Pi-owned dependency external and retain the .ts loading contract.
