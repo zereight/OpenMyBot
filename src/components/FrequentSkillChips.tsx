@@ -1,11 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ChevronDown, Pin, Sparkles } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import type { SkillChip } from "@/lib/use-frequent-skills";
+import { usePopoverDismiss } from "@/hooks/use-popover-dismiss";
 import { scrollTabsWithWheel } from "./computer-panel-tabs";
 import { MENU_ROW, MENU_SHEET } from "./menu-recipe";
 import { useMenuMotion } from "./MenuMotion";
+import { nextMenuIndex } from "./SidebarPopoverMenu";
 
 function morePastEnd(row: HTMLElement): boolean {
   return Math.abs(row.scrollLeft) + row.clientWidth < row.scrollWidth - 1;
@@ -19,35 +21,46 @@ function PinnedSkillsFolder({ skills, onPick, onOpen }: { skills: readonly Skill
   const [open, setOpen] = useState(false);
   const motion = useMenuMotion(open);
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  usePopoverDismiss(open, wrapperRef, () => setOpen(false));
   useEffect(() => {
     if (!open) return;
-    const closeOutside = (event: PointerEvent) => {
-      if (!wrapperRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
     const closeOnTyping = () => setOpen(false);
-    document.addEventListener("pointerdown", closeOutside);
-    document.addEventListener("keydown", closeOnEscape);
     document.addEventListener("input", closeOnTyping);
-    return () => {
-      document.removeEventListener("pointerdown", closeOutside);
-      document.removeEventListener("keydown", closeOnEscape);
-      document.removeEventListener("input", closeOnTyping);
-    };
+    return () => document.removeEventListener("input", closeOnTyping);
   }, [open]);
+  const rows = () => [...(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape" || event.key === "Tab") {
+      event.preventDefault();
+      setOpen(false);
+      triggerRef.current?.focus();
+      return;
+    }
+    const list = rows();
+    const next = nextMenuIndex(event.key, list.indexOf(document.activeElement as HTMLButtonElement), list.length);
+    if (next === null) return;
+    event.preventDefault();
+    list[next]?.focus();
+  };
   return (
     <div ref={wrapperRef} className="relative shrink-0">
-      <button type="button" data-pinned-skills-folder aria-haspopup="menu" aria-expanded={open}
-        onMouseDown={(event) => event.preventDefault()} onClick={() => { if (!open) onOpen(); setOpen(!open); }}
+      <button ref={triggerRef} type="button" data-pinned-skills-folder aria-haspopup="menu" aria-expanded={open}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={(event) => {
+          if (open) return setOpen(false);
+          onOpen();
+          setOpen(true);
+          if (event.detail === 0) requestAnimationFrame(() => rows()[0]?.focus());
+        }}
         className="ui-pill gap-1.5 px-2.5">
         <Pin size={13} aria-hidden="true" className="shrink-0 fill-current text-accent-text" />
         <span>{t("composer.pinnedFolder.label", { count: skills.length })}</span>
         <ChevronDown size={13} aria-hidden="true" className={cn("shrink-0 transition-transform duration-150", open && "rotate-180")} />
       </button>
       {motion.shown && (
-        <div role="menu" data-pinned-skills-menu aria-label={t("composer.pinnedFolder.aria")} {...motion.exitProps}
+        <div ref={menuRef} role="menu" data-pinned-skills-menu aria-label={t("composer.pinnedFolder.aria")} onKeyDown={onKeyDown} {...motion.exitProps}
           className={cn("absolute bottom-full start-0 z-20 mb-2 max-h-72 w-72 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain", MENU_SHEET, motion.className)}>
           {skills.map((skill) => (
             <button key={skill.name} type="button" role="menuitem" data-pinned-skill={skill.name} title={skillTitle(skill)}
@@ -86,18 +99,20 @@ export function FrequentSkillChips({ skills, onPick, onOpenFolder }: {
   return (
     <div className="mb-2 flex min-w-0 gap-1.5">
       {pinned.length > 0 && <PinnedSkillsFolder skills={pinned} onPick={onPick} onOpen={onOpenFolder} />}
-      <div ref={ref} data-frequent-skills role="toolbar" aria-label={t("composer.frequentSkills.aria")}
-        onScroll={(event) => setMore(morePastEnd(event.currentTarget))} onWheel={scrollTabsWithWheel}
-        className={cn("flex min-w-0 flex-1 gap-1.5 overflow-x-auto overscroll-x-contain [scrollbar-width:none]", more && "fade-end")}>
-        {frequent.map((skill) => (
-          <button key={skill.name} type="button" data-frequent-skill={skill.name} title={skillTitle(skill)}
-            onMouseDown={(event) => event.preventDefault()} onClick={() => onPick(skill.name)}
-            className="ui-pill max-w-[14rem] shrink-0 gap-1.5 px-2.5">
-            <Sparkles size={13} aria-hidden="true" className="shrink-0 text-accent-text" />
-            <span className="min-w-0 truncate">{`/${skill.name}`}</span>
-          </button>
-        ))}
-      </div>
+      {frequent.length > 0 && (
+        <div ref={ref} data-frequent-skills role="toolbar" aria-label={t("composer.frequentSkills.aria")}
+          onScroll={(event) => setMore(morePastEnd(event.currentTarget))} onWheel={scrollTabsWithWheel}
+          className={cn("flex min-w-0 flex-1 gap-1.5 overflow-x-auto overscroll-x-contain [scrollbar-width:none]", more && "fade-end")}>
+          {frequent.map((skill) => (
+            <button key={skill.name} type="button" data-frequent-skill={skill.name} title={skillTitle(skill)}
+              onMouseDown={(event) => event.preventDefault()} onClick={() => onPick(skill.name)}
+              className="ui-pill max-w-[14rem] shrink-0 gap-1.5 px-2.5">
+              <Sparkles size={13} aria-hidden="true" className="shrink-0 text-accent-text" />
+              <span className="min-w-0 truncate">{`/${skill.name}`}</span>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
