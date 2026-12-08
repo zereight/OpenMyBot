@@ -7,7 +7,7 @@
 // only when no turn started meanwhile, so a person who writes during a summary is not held up by it (the host may still
 // choose to wait for one when the turn would summarize anyway: server/warm-summary.ts).
 import type { CacheWarmPingResult, IdleCompactResult } from "../contracts.ts";
-import { type KeepWarmContract, runForkedPrompt, runKeepWarmPing } from "./claude-keepwarm.ts";
+import { forkFailureLine, type KeepWarmContract, runForkedPrompt, runKeepWarmPing } from "./claude-keepwarm.ts";
 import { USAGE_LIMIT } from "./retry.ts";
 
 /** Writing the summary is most of it: thousands of output tokens, 35 to 60 s on Opus for a 160k conversation. */
@@ -37,7 +37,7 @@ export function parseWarmSummaryResult(stdout: string, stderr: string, code: num
     // Not JSON: the CLI failed before answering (an unknown flag, a session it cannot resume).
   }
   if (!frame || frame.type !== "result") {
-    const said = (stderr.trim() || stdout.trim()).split("\n").pop()?.slice(0, 300) ?? "";
+    const said = forkFailureLine(stdout, stderr);
     return { ok: false, reason: said ? `the summary failed: ${said}` : `the summary exited ${code ?? "without a code"}` };
   }
   const text = typeof frame.result === "string" ? frame.result : "";
