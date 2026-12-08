@@ -9,7 +9,7 @@ import { z } from "zod";
 import type { ImageGenerationConfig } from "../shared/image-generation.ts"; import type { PrivacyConfig } from "../shared/privacy.ts";
 import { videoGenConfigSchema, videoGenPatchSchema, type VideoGenerationConfig } from "./video-generation-config.ts";
 import { imageGenConfigSchema, imageGenPatchSchema, imageGenWithEnv, keepKeysOutOfImageModels, type ImageGenCredentialPatch } from "./image-generation-config.ts";
-import { botAvatarUrlSchema } from "../shared/bot-avatar.ts"; import { MAX_PINNED_SKILLS, offersSkillCommand } from "../shared/skill-command.ts";
+import { botAvatarUrlSchema } from "../shared/bot-avatar.ts"; import { offersSkillCommand } from "../shared/skill-command.ts";
 import { writeFileAtomic } from "./atomic.ts";
 import { isValidSshAlias, normalizeVpsConfig, storedVpsServersSchema, vpsConfigSchema, vpsIdleConfigSchema, vpsServersSchema, type VpsConfig, type VpsServer } from "./vps-config.ts";
 import { configBackupRefusal, configSaveRefusal, readConfigFile, writeConfigBackup } from "./config-backup.ts";
@@ -350,7 +350,7 @@ const appConfigSchema = z.object({
   videoGen: videoGenConfigSchema.optional(),
   /** Non-secret profile details; aboutMe is shared with every bot, and so are everyBotRules, ahead of each bot's own instructions. */
   everyBotRules: z.string().max(24_000).optional(), profile: z.object({ name: optionalText, email: optionalText, aboutMe: z.string().max(24_000).optional(), avatarUrl: z.union([z.literal(""), botAvatarUrlSchema]).optional() }).optional(),
-  pinnedSkills: z.array(z.string().refine(offersSkillCommand, "only a skill name that is not a built-in command can be pinned")).max(MAX_PINNED_SKILLS).transform((names) => [...new Set(names)]).optional(),
+  pinnedSkills: z.array(z.string().refine(offersSkillCommand, "only a skill name that is not a built-in command can be pinned")).transform((names) => [...new Set(names)]).optional(),
   /** UI language override (BCP-47, lowercase), absent follows the system; what a paired phone calls this computer, "" for the default. */
   language: optionalText, computerName: z.string().trim().max(63).optional(),
   rooms: roomConfigSchema.optional(),
@@ -389,7 +389,7 @@ const appConfigSchema = z.object({
 const storedAppConfigSchema = appConfigSchema.extend(helperStoredShape).extend({
   vpsServers: storedVpsServersSchema,
   browserProfiles: storedBrowserProfilesSchema.optional(),
-  pinnedSkills: z.array(z.string()).catch([]).transform((names) => [...new Set(names.filter(offersSkillCommand))].slice(0, MAX_PINNED_SKILLS)).optional(),
+  pinnedSkills: z.array(z.string()).catch([]).transform((names) => [...new Set(names.filter(offersSkillCommand))]).optional(),
   /** Loose like mcpServers: a bad provider key is dropped later, never the whole file. */
   opencodeGo: z.object({
     apiKey: secretText,

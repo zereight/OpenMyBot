@@ -101,13 +101,16 @@ describe("configuration boundaries", () => {
     expect(reloaded({ everyBotRules })).toEqual([]);
     expect(() => parseConfigPatch({ everyBotRules: "x".repeat(24_001) })).toThrow();
   });
-  it("pins only real skill names, at most 20, each once, and drops what a stored file got wrong", () => {
+  it("pins only real skill names, each once, as many as asked, and drops what a stored file got wrong", () => {
     expect(parseConfigPatch({ pinnedSkills: ["ui-diff", "ui-diff", "code-review"] })).toEqual({ pinnedSkills: ["ui-diff", "code-review"] });
     expect(parseConfigPatch({ pinnedSkills: [] })).toEqual({ pinnedSkills: [] });
     expect(reloaded({ pinnedSkills: ["ui-diff"] })).toEqual([]);
-    for (const refused of [["goal"], ["Bad_Name"], ["-ui"], Array.from({ length: 21 }, (_, index) => `skill-${index}`)]) {
+    for (const refused of [["goal"], ["Bad_Name"], ["-ui"]]) {
       expect(() => parseConfigPatch({ pinnedSkills: refused }), refused.join(",")).toThrow("pinnedSkills");
     }
+    const many = Array.from({ length: 50 }, (_, index) => `skill-${index}`);
+    expect(parseConfigPatch({ pinnedSkills: many })).toEqual({ pinnedSkills: many });
+    expect(parseStoredConfig({ pinnedSkills: many })).toEqual({ pinnedSkills: many });
     expect(parseStoredConfig({ pinnedSkills: ["goal", "ui-diff", "Bad_Name", "ui-diff"] })).toEqual({ pinnedSkills: ["ui-diff"] });
     expect(parseStoredConfig({ pinnedSkills: "ui-diff" })).toEqual({ pinnedSkills: [] });
   });

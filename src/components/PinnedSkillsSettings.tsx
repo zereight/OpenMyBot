@@ -1,14 +1,13 @@
 import { t } from "@/lib/i18n";
 import { setSkillPinned, usePinnedSkills } from "@/lib/pinned-skills";
 import { useStoreRef } from "@/state/store-ref";
-import { MAX_PINNED_SKILLS } from "../../shared/skill-command";
 import { SettingRow, SettingsEmptyRow, SettingsGroup, SettingsRows } from "./SettingsPrimitives";
 
 export function PinnedSkillsSettings() {
   const pinned = usePinnedSkills(), store = useStoreRef();
   return (
     <SettingsGroup label={t("settings.pinnedSkills.title")} block="pinned-skills" description={t("settings.pinnedSkills.short")}
-      footnote={t("settings.pinnedSkills.help", { max: MAX_PINNED_SKILLS })}>
+      footnote={t("settings.pinnedSkills.help")}>
       <SettingsRows>
         {pinned.length === 0 && <SettingsEmptyRow>{t("settings.pinnedSkills.empty")}</SettingsEmptyRow>}
         {pinned.map((name) => (
