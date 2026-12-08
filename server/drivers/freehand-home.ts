@@ -79,6 +79,7 @@ export function writeFreehandHome(spec: FreehandHomeSpec): void {
   mkdirSync(spec.home, { recursive: true, mode: 0o700 });
   const user = readSettings(join(spec.userHome, "config.json"));
   const config: Record<string, unknown> = Object.fromEntries(CONNECTION_SETTINGS.flatMap((key) => user[key] === undefined ? [] : [[key, user[key]]]));
+  config.progress_updates = user.progress_updates !== false;
   config.mcp_servers = spec.mcpServers;
   if (spec.preBashHook) config.hooks = { pre_bash: [{ command: spec.preBashHook, timeout_s: HOOK_TIMEOUT_SECONDS }] };
   writeFileAtomic(join(spec.home, "config.json"), JSON.stringify(config), { mode: 0o600 });

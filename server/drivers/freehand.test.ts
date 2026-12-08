@@ -135,7 +135,8 @@ describe.skipIf(process.platform === "win32")("Freehand driver", () => {
     expect(launch.agents).toBe("You are Mia.");
     expect(launch.auth).toContain("key-123");
     expect(JSON.parse(launch.config!)).toEqual({
-      gateway: { api_base: "http://127.0.0.1:3425/v1", api_key_env: "GATEWAY_KEY" }, model: "claude/claude-opus-5-5", mcp_servers: {},
+      gateway: { api_base: "http://127.0.0.1:3425/v1", api_key_env: "GATEWAY_KEY" }, model: "claude/claude-opus-5-5", progress_updates: true,
+      mcp_servers: {},
     });
   });
 
@@ -165,6 +166,15 @@ describe.skipIf(process.platform === "win32")("Freehand driver", () => {
     const cut = await turn({ threadId: "t-11" });
     expect(cut.events.map((event) => event.type)).toEqual(["turn.started", "session.started", "item.started", "content.delta", "runtime.error", "turn.completed"]);
     expect(cut.completed).toMatchObject({ ok: false });
+  });
+
+  it("turns on Freehand's progress updates for a new session unless the person turned them off", async () => {
+    const { launches, turn, person } = await setup();
+    await turn({ threadId: "t-12" });
+    const settings = join(person, ".freehand", "config.json");
+    writeFileSync(settings, JSON.stringify({ ...JSON.parse(readFileSync(settings, "utf8")) as object, progress_updates: false }));
+    await turn({ threadId: "t-13" });
+    expect(launches().map((launch) => (JSON.parse(launch.config!) as { progress_updates?: unknown }).progress_updates)).toEqual([true, false]);
   });
 
   it("resumes the session from the saved id and sends the volatile context only when it changed", async () => {

@@ -183,9 +183,10 @@ pnpm exec vitest run server/drivers/freehand.test.ts server/hooks/omb-freehand-g
 
 A scripted fake `freehand` checks the conversation's own `FREEHAND_HOME`
 (the person's model connection and sign-in copied in, never their hooks or MCP
-servers), the `--json` event mapping, `--resume`, the refusals below Full
-access and for computer control, and the `pre_bash` hook that answers with the
-bot's guardrails.
+servers, and Freehand's progress updates on unless they turned them off), the
+`--json` event mapping with reasoning as its own item between reply messages,
+`--resume`, the refusals below Full access and for computer control, and the
+`pre_bash` hook that answers with the bot's guardrails.
 
 The live check runs the real CLI with the model service in `~/.freehand`
 (`freehand login`, or a gateway in its `config.json`). It spends that service's
@@ -197,8 +198,10 @@ OMB_LIVE_FREEHAND=1 pnpm exec vitest run server/drivers/freehand.live.test.ts
 
 It answers one turn, resumes that session on a fresh instance, and has a bot
 with a `git push` guardrail try to push to a local bare repository, which must
-stay empty. `OMB_FREEHAND_MODEL` picks the model (`claude/claude-haiku-5-5` by
-default) and `OMB_FREEHAND_CLI` the binary.
+stay empty. A third turn must stream the model's reasoning while it thinks, in
+a session whose `config.json` has `progress_updates` on. `OMB_FREEHAND_MODEL`
+picks the model (`claude/claude-haiku-5-5` by default) and `OMB_FREEHAND_CLI`
+the binary.
 
 ## Direct API endpoints for native agents
 
