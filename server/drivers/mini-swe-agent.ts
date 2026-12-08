@@ -9,6 +9,7 @@ import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
+import { stripVTControlCharacters } from "node:util";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { writeFileAtomic } from "../atomic.ts";
@@ -181,7 +182,7 @@ export const MiniSweAgentDriver: ProviderDriver<MiniConfig> = {
     const probeVersion = () => new Promise<string | null>((resolve) => {
       try {
         execCli(config.cli, ["--help"], { env: childEnv(), timeout: VERSION_TIMEOUT_MS }, (error, stdout) =>
-          resolve(error ? null : /version (\d+(?:\.\d+)*[\w-]*)/.exec(stdout)?.[1] ?? null));
+          resolve(error ? null : /version (\d+(?:\.\d+)*[\w-]*)/.exec(stripVTControlCharacters(stdout))?.[1] ?? null));
       } catch {
         resolve(null);
       }
@@ -281,7 +282,7 @@ export const MiniSweAgentDriver: ProviderDriver<MiniConfig> = {
         if (active.finished) return;
         if (active.interrupted) finishTurn(state, active, { ok: false, stopReason: "interrupted", cost });
         // prompt_toolkit says this on stderr whenever mini starts without a terminal.
-        else failTurn(state, active, stderr.replace(/^Warning: Input is not a terminal \(fd=0\)\.\n?/m, "").trim()
+        else failTurn(state, active, stripVTControlCharacters(stderr).replace(/^Warning: Input is not a terminal \(fd=0\)\.\n?/m, "").trim()
           || `${DISPLAY_NAME} stopped unexpectedly. Send the message again to continue.`, cost);
       });
     };
