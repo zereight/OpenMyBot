@@ -26,6 +26,7 @@ export const SPAWNED_PROXIES = {
   hook: resolveProxy("hooks/omb-hook"),
   browserGuard: resolveProxy("hooks/omb-browser-guard"),
   toolGuard: resolveProxy("hooks/omb-tool-guard"),
+  freehandGuard: resolveProxy("hooks/omb-freehand-guard"),
   piMcpExtension: resolveProxy("drivers/pi-mcp-extension"),
 } as const;
 

@@ -8,6 +8,7 @@ import { writeFileAtomicIfChanged } from "../atomic.ts";
 import { DATA_DIR } from "../config.ts";
 import type { GuardrailPolicy } from "../tool-guardrail-policy-file.ts";
 import { GUARDRAIL_LOG_FOLDER, type GuardrailLogTarget } from "../tool-guardrail-log.ts";
+import { FREEHAND_HOMES_DIR } from "./freehand-home.ts";
 
 const TOOL_GUARD_TIMEOUT_SECONDS = 5;
 const POLICY_DIR = join(DATA_DIR, "runtime", "guardrails");
@@ -18,7 +19,7 @@ export function guardrailLogTarget(botId: string | undefined): GuardrailLogTarge
 }
 
 export function guardrailProtectedPaths(): string[] {
-  const absolute = [resolve(POLICY_DIR), resolve(DATA_DIR, "bots.json")];
+  const absolute = [resolve(POLICY_DIR), resolve(DATA_DIR, "bots.json"), resolve(FREEHAND_HOMES_DIR)];
   const underHome = absolute.flatMap((path) => {
     const rest = relative(resolve(homedir()), path);
     return rest && !rest.startsWith("..") && !isAbsolute(rest) ? [`~/${rest}`] : [];
@@ -42,7 +43,7 @@ export function turnGuardrailFiles(turn: { threadId: string; botId?: string; too
   };
 }
 
-function toolGuardShellCommand(helperPath: string, rulesPath: string, platform: NodeJS.Platform, execPath: string): string {
+export function toolGuardShellCommand(helperPath: string, rulesPath: string, platform: NodeJS.Platform, execPath: string): string {
   const argv = [execPath, helperPath, "--rules", rulesPath];
   return platform === "win32"
     ? argv.map((part) => `"${part.replace(/"/g, '\\"')}"`).join(" ")
