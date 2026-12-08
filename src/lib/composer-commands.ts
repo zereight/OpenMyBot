@@ -1,4 +1,5 @@
 import { blankCode, BUILT_IN_SLASH_COMMANDS, offersSkillCommand, skillMentions } from "../../shared/skill-command";
+import { filterAndRankSkills, scoreSkillMatch, type SkillSearchEntry } from "./skill-search";
 
 /** A command that acts on the conversation itself instead of sending a message. */
 export type ComposerThreadCommand = "archive" | "delete" | "compact" | "context" | "new";
@@ -21,10 +22,20 @@ export function skillSlashCommands(skills: readonly SlashSkill[]): ComposerSlash
     .map((skill) => ({ kind: "skill", id: skill.name, label: `/${skill.name}`, description: skill.description }));
 }
 
+function commandSearchEntry(command: ComposerSlashCommand): SkillSearchEntry {
+  return {
+    name: command.id,
+    aliases: command.kind === "command" ? command.aliases : undefined,
+    secondary: [command.description],
+  };
+}
+
 export function slashCommandMatches(command: ComposerSlashCommand, query: string): boolean {
-  const needle = query.toLowerCase();
-  return !needle || command.id.startsWith(needle) || command.description.toLowerCase().includes(needle) ||
-    (command.kind === "command" && Boolean(command.aliases?.some((alias) => alias.startsWith(needle))));
+  return scoreSkillMatch(commandSearchEntry(command), query) !== null;
+}
+
+export function filterSlashCommands(commands: readonly ComposerSlashCommand[], query: string): ComposerSlashCommand[] {
+  return filterAndRankSkills(commands, query, commandSearchEntry);
 }
 
 export interface ComposerSlashTrigger {

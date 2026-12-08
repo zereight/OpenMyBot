@@ -44,6 +44,14 @@ describe("filterLibrarySkills", () => {
   it("returns everything for an empty query and no tag", () => {
     expect(filterLibrarySkills(skills, "   ", null)).toHaveLength(3);
   });
+
+  it("supports fuzzy acronym, leading slash, and multi-token queries with name matches ranked first", () => {
+    expect(filterLibrarySkills(skills, "oa", null).map((s) => s.name)).toEqual(["order-audit", "spreadsheet-math"]);
+    expect(filterLibrarySkills(skills, "ordau", null).map((s) => s.name)).toEqual(["order-audit"]);
+    expect(filterLibrarySkills(skills, "sm", null).map((s) => s.name)).toEqual(["spreadsheet-math"]);
+    expect(filterLibrarySkills(skills, "/order", null).map((s) => s.name)).toEqual(["order-audit"]);
+    expect(filterLibrarySkills(skills, "audit order", null).map((s) => s.name)).toEqual(["order-audit"]);
+  });
 });
 
 describe("LibrarySkillMeta", () => {

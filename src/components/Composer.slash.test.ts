@@ -439,4 +439,11 @@ describe("the / menu in the composer", () => {
     fill("see https://x.test/");
     expect(options()).toEqual([]);
   });
+
+  it("matches and picks a skill from a fuzzy query in the / menu", () => {
+    const input = fill("run /fr now", "run /fr".length);
+    expect(labels()).toEqual(["/fork-release"]);
+    press(input, "Enter");
+    expect(input.value).toBe("run /fork-release now");
+  });
 });
