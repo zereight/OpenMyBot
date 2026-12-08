@@ -6,13 +6,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DATA_DIR, type AppConfig } from "../config.ts";
 import { json, readBody } from "../harness/http.ts";
+import { appendMessage } from "../message-db.ts";
 import type { RequestAuth } from "../request-auth.ts";
 import { installLibrarySkill, readLibrarySkillFile, setLibrarySkillEveryBot } from "../skill-library.ts";
 import type { Store } from "../store.ts";
-import { installSkill, listSkills, resolveBotSkills } from "../skills.ts";
+import { installSkill, listSkills, resolveBotSkills, type SkillListing } from "../skills.ts";
 import { fakeGitHub } from "../testing/fake-github.ts";
 import { workspaceDir } from "../workspace.ts";
-import { createBotSkillsRoutes } from "./bot-skills.ts";
+import { createBotSkillsRoutes, type BotSkillsRouteDeps } from "./bot-skills.ts";
 import { dispatchRoutes } from "./table.ts";
 
 const SKILL = "---\nname: pdf-forms\ndescription: Fills PDF forms.\n---\n\n# PDF forms\nRead references/fields.md, then run scripts/fill.py.\n";
@@ -23,7 +24,7 @@ afterEach(async () => {
   await Promise.all(servers.splice(0).map((server) => new Promise((done) => server.close(done))));
 });
 
-async function serve(botId: string) {
+async function serve(botId: string, overrides: Partial<BotSkillsRouteDeps> = {}) {
   const store = { bot: (id: string) => (id === botId ? { id } : undefined), bots: [] } as unknown as Store;
   const routes = [createBotSkillsRoutes({
     store,
@@ -31,6 +32,9 @@ async function serve(botId: string) {
     listBotSkills: () => [],
     readBotSkillFile: () => null,
     stagedSkillListing: (staged) => staged,
+    sees: () => true,
+    ownLine: () => () => true,
+    ...overrides,
   })];
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -117,6 +121,8 @@ describe("removing a skill from one bot", () => {
       ] as never,
       readBotSkillFile: () => null,
       stagedSkillListing: (staged) => staged,
+      sees: () => true,
+      ownLine: () => () => true,
     })];
     const server = createServer(async (req, res) => {
       const url = new URL(req.url ?? "/", "http://localhost");
@@ -181,6 +187,8 @@ describe("removing a skill from one bot", () => {
       listBotSkills: () => [],
       readBotSkillFile: () => null,
       stagedSkillListing: (staged) => staged,
+      sees: () => true,
+      ownLine: () => () => true,
     })];
     const server = createServer(async (req, res) => {
       const url = new URL(req.url ?? "/", "http://localhost");
@@ -231,5 +239,34 @@ describe("a bot's opt-outs from every-bot skills", () => {
     } finally {
       chmodSync(dirname(optOutFile("opt-out-unreadable")), 0o700);
     }
+  });
+});
+
+describe("the skill chips above a bot's chat box", () => {
+  const listed = (name: string, enabled: boolean): SkillListing => ({ name, description: `${name} help`, enabled, editable: true, source: "local", sha256: "", importedAt: "", warnings: [], skippedFiles: [] });
+
+  async function chips(botId: string, pinnedSkills: string[], typed: string[]) {
+    const bot = { id: botId, threadId: `${botId}-thread` };
+    typed.forEach((text, index) => appendMessage(bot.threadId, { id: `${botId}-typed-${index}`, at: index + 1, role: "user", kind: "text", text, sendId: `${botId}-send-${index}` }));
+    const base = await serve(botId, {
+      store: { bot: (id: string) => (id === botId ? bot : undefined), bots: [] } as unknown as Store,
+      cfg: { pinnedSkills } as AppConfig,
+      listBotSkills: () => [listed("ui-diff", true), listed("code-review", true), listed("sql-helper", true), listed("switched-off", false)],
+    });
+    const body = await (await fetch(`${base}/api/bots/${botId}/frequent-skills`)).json() as { skills: Array<{ name: string; pinned: boolean }> };
+    return body.skills.map(({ name, pinned }) => ({ name, pinned }));
+  }
+
+  it("puts every-bot pins first where the skill is switched on, then the skills this person types most, without repeating a pin", async () => {
+    expect(await chips("chips-typed", ["ui-diff", "switched-off", "deleted-skill", "code-review"], ["/sql-helper one", "/sql-helper two", "/code-review three"])).toEqual([
+      { name: "ui-diff", pinned: true },
+      { name: "code-review", pinned: true },
+      { name: "sql-helper", pinned: false },
+    ]);
+  });
+
+  it("shows the pins on a bot nobody has typed a skill to yet", async () => {
+    expect(await chips("chips-untyped", ["code-review"], [])).toEqual([{ name: "code-review", pinned: true }]);
+    expect(await chips("chips-nothing", [], [])).toEqual([]);
   });
 });

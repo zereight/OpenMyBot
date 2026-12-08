@@ -80,7 +80,7 @@ export function NotificationBell({ bar }: { bar?: string }) {
       aria-pressed={state.notificationsOpen}
       className={cn("relative", bar ?? "flex size-8 items-center justify-center rounded-md text-ink-secondary hover:bg-raised hover:text-ink", bar && state.notificationsOpen && "text-accent hover:text-accent")}
     >
-      <Bell size={bar ? 15 : 17} strokeWidth={bar ? 1.75 : undefined} aria-hidden="true" />
+      <Bell size={bar ? 15 : 17} aria-hidden="true" />
       {unread > 0 && (
         <span className={cn("absolute flex items-center justify-center rounded-full bg-accent font-semibold text-accent-ink", bar ? "-right-1 -top-0.5 h-[13px] min-w-[13px] px-0.5 text-[9px]" : "-right-0.5 -top-0.5 h-[15px] min-w-[15px] px-1 text-[10px]")}>
           {unread > 99 ? "99+" : unread}
@@ -122,10 +122,13 @@ export function NotificationsPanel() {
   const showThreads = useShowThreads();
   const [now, setNow] = useState(() => Date.now());
   const [botFilter, setBotFilter] = useState(ALL_BOTS);
-  const bots = notificationBots(state.notifications);
+  const unread = state.notifications.filter((entry) => !entry.read);
+  const bots = notificationBots(unread);
   const activeFilter = botFilter === ALL_BOTS || bots.some((bot) => bot.id === botFilter) ? botFilter : ALL_BOTS;
-  const visible = filterNotifications(state.notifications, activeFilter);
-  const unreadCount = state.notifications.reduce((count, n) => count + (n.read ? 0 : 1), 0);
+  const visible = filterNotifications(unread, activeFilter);
+  useEffect(() => {
+    if (activeFilter !== botFilter) setBotFilter(ALL_BOTS);
+  }, [activeFilter, botFilter]);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(timer);
@@ -159,11 +162,13 @@ export function NotificationsPanel() {
       <div className="flex items-center gap-1.5 border-b border-hairline/40 px-3.5 py-2.5">
         <span className="flex-1 text-[13px] font-medium text-ink">
           {t("notifications.title")}
-          {unreadCount > 0 && <span className="ml-1.5 text-[12px] font-normal text-accent">· {t("notifications.unread", { count: unreadCount })}</span>}
+          {unread.length > 0 && <span className="ml-1.5 text-[12px] font-normal text-accent">· {t("notifications.unread", { count: unread.length })}</span>}
         </span>
-        <button type="button" onClick={markAllRead} className="shrink-0 whitespace-nowrap text-[12px] text-accent hover:underline">
-          {t("notifications.markAllRead")}
-        </button>
+        {unread.length > 0 && (
+          <button type="button" onClick={markAllRead} className="shrink-0 whitespace-nowrap text-[12px] text-accent hover:underline">
+            {t("notifications.markAllRead")}
+          </button>
+        )}
         <button
           type="button"
           onClick={togglePinned}
@@ -187,28 +192,27 @@ export function NotificationsPanel() {
           <X size={14} />
         </button>
       </div>
-      <div className="border-b border-hairline/40 px-3.5 py-2">
-        <Select size="sm" className="w-full"
-          aria-label={t("notifications.filter")}
-          value={activeFilter}
-          onChange={(event) => setBotFilter(event.target.value)}
-        >
-          <option value={ALL_BOTS}>{t("notifications.allBots")}</option>
-          {bots.map((bot) => (
-            <option key={bot.id} value={bot.id}>{bot.name}</option>
-          ))}
-        </Select>
-      </div>
+      {unread.length > 0 && (
+        <div className="border-b border-hairline/40 px-3.5 py-2">
+          <Select size="sm" className="w-full"
+            aria-label={t("notifications.filter")}
+            value={activeFilter}
+            onChange={(event) => setBotFilter(event.target.value)}
+          >
+            <option value={ALL_BOTS}>{t("notifications.allBots")}</option>
+            {bots.map((bot) => (
+              <option key={bot.id} value={bot.id}>{bot.name}</option>
+            ))}
+          </Select>
+        </div>
+      )}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {visible.length === 0 && (
-          <div className="px-3.5 py-6 text-[13px] text-ink-secondary">{state.notifications.length === 0 ? t("notifications.empty") : t("notifications.emptyForBot")}</div>
+          <div className="px-3.5 py-6 text-[13px] text-ink-secondary">{t("notifications.empty")}</div>
         )}
         {visible.map((entry) => (
           <NotificationRow key={entry.id} entry={entry} title={entry.title} now={now} bot={notificationBotForAvatar(entry, state.bots)} threadName={notificationThreadName(entry, state)} onOpen={() => openRow(entry)} />
         ))}
-      </div>
-      <div className="border-t border-hairline/40 px-3.5 py-2 text-center text-[12px] text-ink-tertiary">
-        {t("notifications.retention")}
       </div>
     </aside>
   );
@@ -221,10 +225,7 @@ function NotificationRow({ entry, title, now, bot, threadName, onOpen }: { entry
       type="button"
       onClick={onOpen}
       title={title}
-      className={cn(
-        "flex w-full gap-2.5 border-b border-hairline/20 px-3.5 py-2.5 text-left hover:bg-raised/60",
-        !entry.read && "bg-accent/5",
-      )}
+      className="flex w-full gap-2.5 border-b border-hairline/20 bg-accent/5 px-3.5 py-2.5 text-left hover:bg-raised/60"
     >
       {bot ? (
         <span className="mt-px shrink-0" aria-hidden="true"><BotAvatar bot={bot} state="happy" size={24} animated={false} /></span>
@@ -233,7 +234,7 @@ function NotificationRow({ entry, title, now, bot, threadName, onOpen }: { entry
       )}
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-1.5 text-[13px] font-medium text-ink">
-          {!entry.read && <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />}
+          <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
           {threadName ? (
             <>
               <span className="shrink-0 max-w-[45%] truncate">{entry.botName}</span>

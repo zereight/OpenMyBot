@@ -111,8 +111,8 @@ describe("buildTurnDigest", () => {
       files: { changed: ["src/retry.ts"], added: ["docs/notes.md"], deleted: [] },
     });
     expect(d.memory).toEqual([
-      { path: "MEMORY.md", kind: "updated" },
-      { path: "memory/clients.md", kind: "created" },
+      { path: "MEMORY.md", kind: "updated", journalId: "j1", added: 1, via: "turn", canRevert: true },
+      { path: "memory/clients.md", kind: "created", journalId: "j1", added: 1, via: "turn", canRevert: true },
     ]);
     expect(d.files).toEqual({ changed: ["src/retry.ts"], added: ["docs/notes.md"], deleted: [] });
   });
@@ -122,6 +122,15 @@ describe("buildTurnDigest", () => {
     expect(d.reply).toBe("Raised the staging retry limit to 5.");
     const long = buildTurnDigest({ ...base, reply: "x".repeat(500), activities: [], memory: [] });
     expect(long.reply).toHaveLength(200);
+  });
+
+  it("never cuts the reply inside an emoji when there is no sentence end before the cap", () => {
+    const reply = `${"汇".repeat(199)}🔴之后还有很多内容`;
+    const d = buildTurnDigest({ ...base, reply, activities: [], memory: [] });
+    expect(d.reply).toBe("汇".repeat(199));
+    const loneSurrogate = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+    expect(d.reply).not.toMatch(loneSurrogate);
+    expect(renderDigest(d)).not.toMatch(loneSurrogate);
   });
 
   it("masks a credential the reply repeats, as the stored reply is masked", () => {
@@ -214,6 +223,22 @@ describe("coverageForDriver", () => {
     expect(coverageForDriver("claudeAgent", true)).toBe("full");
     expect(coverageForDriver("grok", true)).toBe("full");
     expect(coverageForDriver(undefined)).toBe("none");
+  });
+});
+
+describe("digestCompletedLate", () => {
+  it("marks a preview digest full once every tool row of its turn has its full result, and leaves it otherwise", async () => {
+    const { digestCompletedLate } = await import("./digest.ts");
+    const preview = activity("Bash", true, "ls");
+    const full = { ...preview, tool: { ...preview.tool!, fullResult: true } };
+    const digest = buildTurnDigest({ ...base, activities: [preview], memory: [] });
+    const row: Message = { id: "d1", role: "bot", kind: "digest", at: 2, turnId: "turn-1", text: renderDigest(digest), digest };
+    expect(renderDigest(digest)).toContain("from tool previews");
+    expect(digestCompletedLate([preview, row], "turn-1")).toBeNull();
+    const completed = digestCompletedLate([full, row], "turn-1");
+    expect(completed).toMatchObject({ id: "d1", digest: { hookCoverage: "full" } });
+    expect(completed!.text).not.toContain("from tool previews");
+    expect(digestCompletedLate([full, { ...row, digest: completed!.digest }], "turn-1")).toBeNull();
   });
 });
 

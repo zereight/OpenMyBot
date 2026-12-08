@@ -4,12 +4,18 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import type { AppConfig } from "../config.ts";
+import type { ToolGuardrailRule } from "../../shared/tool-guardrails.ts";
+import type { WireBot } from "../../shared/wire.ts";
+import { DATA_DIR, type AppConfig } from "../config.ts";
+import type { ModelSelection } from "../contracts.ts";
 import { flushDecisionLog, readDecisions } from "../decision-log.ts";
 import { UNDO_STALE } from "../direct-apply.ts";
-import type { BotRecord } from "../store.ts";
+import type { RequestAuth } from "../request-auth.ts";
+import { createBotPatchRoutes, type BotPatchRouteDeps } from "../routes/bot-patch.ts";
+import { PASS, type RouteHandler } from "../routes/table.ts";
+import { Store, type BotRecord } from "../store.ts";
 import { createAppSettings, WRITE_BUDGET } from "./host.ts";
-import { createSettingsRegistry } from "./registry.ts";
+import { createSettingsRegistry, routeBackedRegistry } from "./registry.ts";
 
 const OPENAI_KEY = "sk-live-9f8e7d6c5b4a3210";
 const GATEWAY_KEY = "sk-gateway-0a1b2c3d";
@@ -18,7 +24,7 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
-function fixture(options: { owner?: boolean; guest?: boolean; group?: boolean; window?: boolean } = {}) {
+function fixture(options: { owner?: boolean; guest?: boolean; group?: boolean; window?: boolean; pictureRefusal?: string; patchRefusal?: string; automated?: boolean } = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), "app-settings-"));
   dirs.push(dataDir);
   const bots: BotRecord[] = [
@@ -49,6 +55,7 @@ function fixture(options: { owner?: boolean; guest?: boolean; group?: boolean; w
     },
   };
   const credentialCards: Record<string, unknown>[] = [];
+  const pictureFiles: { taken: string[]; discarded: string[] } = { taken: [], discarded: [] };
   const entries = createSettingsRegistry({
     cfg: () => cfg,
     saveConfig: async (patch) => {
@@ -60,7 +67,7 @@ function fixture(options: { owner?: boolean; guest?: boolean; group?: boolean; w
     bots: () => bots,
     sections: () => ["Sales"],
     reorderBots: async (botIds) => { bots.sort((a, b) => botIds.indexOf(a.id) - botIds.indexOf(b.id)); return null; },
-    patchBot: async (botId, body) => { botPatches.push({ botId, body }); Object.assign(bots.find((bot) => bot.id === botId)!, body); return null; },
+    patchBot: async (botId, body) => { if (options.patchRefusal) return options.patchRefusal; botPatches.push({ botId, body }); Object.assign(bots.find((bot) => bot.id === botId)!, body); return null; },
     call: async (route, method, path, body) => { routeCalls.push({ route, method, path, body }); return null; },
     read: async (_route, path) => (path === "/api/skills-library" ? { skills: [{ name: "notes", enabled: false, everyBot: false }] } : null),
     paused: () => [],
@@ -85,16 +92,24 @@ function fixture(options: { owner?: boolean; guest?: boolean; group?: boolean; w
     store: store as never, dataDir, entries,
     turnOwner: () => (options.owner === false ? null : "owner"),
     guestDriven: () => options.guest === true,
+    automated: () => options.automated === true,
     requestCredential: async (_bot, _threadId, body) => { credentialCards.push(body); return { status: 201, body: { messageId: "secret-1", label: "OpenAI API key" } }; },
     connectorThread: () => ({ group: options.group ? { id: "g", name: "Room" } as never : undefined }),
     language: () => undefined,
+    pictures: {
+      take: async (_turn, path) => {
+        pictureFiles.taken.push(path);
+        return options.pictureRefusal ? { refusal: options.pictureRefusal } : { avatarUrl: `/api/attachments/stored-${pictureFiles.taken.length}.png` };
+      },
+      discard: (avatarUrl) => { pictureFiles.discarded.push(avatarUrl); },
+    },
   });
   const turn = { botId: "kiwi", threadId: "t-kiwi", generation: "gen-1" };
   const set = (id: string, value?: unknown, generation = turn.generation) => host.handle({ action: "set", id, ...(value === undefined ? {} : { value }) }, { ...turn, generation });
   const cards = () => messages.filter((message) => message.card?.appSettingRequest);
   /** Undo on the newest applied card. */
   const undo = () => host.undo({ threadId: turn.threadId, requestId: String(cards().at(-1)!.card.requestId) });
-  return { host, cfg, saved, messages, cards, credentialCards, windowValues, bots, turn, set, undo, dataDir, engineCalls, botPatches, routeCalls, engines };
+  return { host, cfg, saved, messages, cards, credentialCards, windowValues, bots, turn, set, undo, dataDir, engineCalls, botPatches, routeCalls, engines, pictureFiles };
 }
 
 describe("reads", () => {
@@ -102,9 +117,32 @@ describe("reads", () => {
     const { host, turn } = fixture();
     const found = await host.handle({ action: "find", query: "dark mode" }, turn);
     const hits = JSON.parse(String(found.body.text)) as Array<Record<string, unknown>>;
-    expect(hits[0]).toMatchObject({ id: "appearance.skin", tier: "safe", value: "daylight", where: "Settings → Appearance" });
+    expect(hits[0]).toMatchObject({ id: "appearance.skin", tier: "safe", value: "daylight", where: "Settings → Appearance → Theme" });
     const got = await host.handle({ action: "get", id: "rooms.turnTimeoutMinutes" }, turn);
     expect(JSON.parse(String(got.body.text))).toMatchObject({ id: "rooms.turnTimeoutMinutes", value: "30", allowed: "1 to 1440 minutes", change: "set applies at once, with Undo on the card" });
+  });
+
+  it("names the per-bot connected apps switch as the bot panel does, so find reaches it by those words", async () => {
+    const { host, turn } = fixture();
+    const found = JSON.parse(String((await host.handle({ action: "find", query: "connected apps" }, turn)).body.text)) as Array<{ id: string }>;
+    expect(found.map((hit) => hit.id)).toContain("bots.settings");
+    const got = JSON.parse(String((await host.handle({ action: "get", id: "bots.settings" }, turn)).body.text)) as { help: string };
+    expect(got.help).toContain("connected apps");
+    expect(got.help).not.toContain("Composio apps");
+  });
+
+  it("names real places only: find falls back to where a thing is, places lists them all", async () => {
+    const { host, turn } = fixture();
+    const owner = await host.handle({ action: "get", id: "phone.pairing" }, turn);
+    expect(JSON.parse(String(owner.body.text))).toMatchObject({ where: "Settings → Phone & devices → Pair a phone", change: "only the person, in Settings → Phone & devices → Pair a phone" });
+    const none = await host.handle({ action: "find", query: "invoice" }, turn);
+    expect(none.body.text).toMatch(/^No setting you can change matches "invoice"\. Where the person finds it in the app: Settings → Plan & billing/);
+    expect((await host.handle({ action: "places", query: "spending" }, turn)).body.text).toMatch(/^Settings → Spending$/m);
+    expect((await host.handle({ action: "places", query: "storage" }, turn)).body.text).toMatch(/^Settings → Data.*\(shown in Advanced mode only/m);
+    const every = String((await host.handle({ action: "places" }, turn)).body.text).split("\n");
+    expect(every[0]).toMatch(/^Settings opens from/);
+    expect(every).toContain("Settings → AI → Other services");
+    expect(every.join("\n")).not.toMatch(/API keys|Computers\b/);
   });
 
   it("works in a turn that is not the owner's, where writes are refused", async () => {
@@ -247,6 +285,18 @@ describe("AI engines", () => {
     expect(fx.engines.map((engine) => engine.instanceId)).toEqual(["claude", "openai-compat-gw"]);
   });
 
+  it("refuses a local server already added at the same address, so Settings never lists it twice", async () => {
+    const fx = fixture();
+    await fx.set("engines", JSON.stringify({ kind: "lmstudio", url: "http://127.0.0.1:1234/v1" }));
+    const again = await fx.set("engines", JSON.stringify({ kind: "lmstudio", url: "http://127.0.0.1:1234/v1/" }));
+    expect(again).toMatchObject({ status: 409, body: { error: "\"LM Studio\" at http://127.0.0.1:1234/v1 is already an engine (openai-compat-2). Use that one; do not add it again." } });
+    expect(fx.engineCalls).toHaveLength(1);
+    expect(fx.cards()).toHaveLength(1);
+    // Another address is another server.
+    await fx.set("engines", JSON.stringify({ kind: "lmstudio", url: "http://127.0.0.1:1235/v1" }));
+    expect(fx.engineCalls).toHaveLength(2);
+  });
+
   it("an engine that needs a key takes only a saved key's id, which the server reads as it adds it; the key is shown nowhere", async () => {
     const fx = fixture();
     const missing = await fx.set("engines", JSON.stringify({ kind: "openai-compat", name: "Proxy", url: "https://proxy.example/v1", keyFrom: "mistralApiKey" }));
@@ -267,7 +317,7 @@ describe("AI engines", () => {
   it("never removes an engine: the bot is told in one line that the person does that in Settings", async () => {
     const fx = fixture();
     const refused = await fx.set("engines", JSON.stringify({ kind: "remove", instanceId: "openai-compat-gw" }));
-    expect(refused).toMatchObject({ status: 409, body: { error: "Removing an AI engine is changed only by the person, in Settings → AI. Tell them where in one line; do not try another way." } });
+    expect(refused).toMatchObject({ status: 409, body: { error: "Removing an AI engine is changed only by the person, in Settings → AI → Providers. Tell them where in one line; do not try another way." } });
     expect(fx.engineCalls).toEqual([]);
     expect(fx.cards()).toEqual([]);
   });
@@ -293,11 +343,11 @@ describe("secret tier", () => {
 });
 
 describe("owner-only tier", () => {
-  it("explains and refuses with where to change it: sign-in, logins, pairing, backups, the domain, a photo", async () => {
+  it("explains and refuses with where to change it: sign-in, logins, pairing, backups, the domain", async () => {
     const { host, set, turn, cards, saved, routeCalls } = fixture();
     const got = await host.handle({ action: "get", id: "vault.logins" }, turn);
     expect(JSON.parse(String(got.body.text))).toMatchObject({ tier: "owner-only", change: "only the person, in Settings → Vault" });
-    for (const id of ["cloud.account", "vault.logins", "phone.pairing", "data.backups", "people.signIn", "remote.domain", "remote.httpsAddress", "profile.photo"]) {
+    for (const id of ["cloud.account", "vault.logins", "phone.pairing", "data.backups", "people.signIn", "remote.domain", "remote.httpsAddress"]) {
       const refused = await set(id, "on");
       expect(refused.status, id).toBe(403);
       expect(refused.body.error, id).toMatch(/ is changed only by the person, in Settings → .+\. Tell them where in one line; do not try another way\.$/);
@@ -312,10 +362,69 @@ describe("owner-only tier", () => {
     expect(on.body.text).toMatch(/^Done: Let your paired phones reach this computer from anywhere, through MausBot's relay\./);
     expect(fx.windowValues.get("remote.relay")).toBe(true);
     const off = await fx.set("remote.relay", false);
-    expect(off).toMatchObject({ status: 409, body: { error: "Turning off Reach from anywhere is changed only by the person, in Settings → Phone & devices. Tell them where in one line; do not try another way." } });
+    expect(off).toMatchObject({ status: 409, body: { error: "Turning off Reach from anywhere is changed only by the person, in Settings → Phone & devices → How your phone reaches this computer → Anywhere, through MausBot (only in the desktop app, on this computer's own page). Tell them where in one line; do not try another way." } });
     expect(fx.windowValues.get("remote.relay")).toBe(true);
     expect(await fx.undo()).toEqual({ claimed: true, state: "undone" });
     expect(fx.windowValues.get("remote.relay")).toBe(false);
+  });
+});
+
+describe("pictures from a file the bot names", () => {
+  const MASCOT = { avatarUrl: null, avatarCrop: "mascot", avatarZoom: 1, avatarFocusX: 0.5, avatarFocusY: 0.5 };
+
+  it("gives a bot the stored picture in a circle, with Undo back to its mascot face", async () => {
+    const fx = fixture();
+    const done = await fx.set("bots.picture", JSON.stringify({ botId: "clive", path: "/work/clive.png" }));
+    expect(done.body.text).toBe("Done: Give Clive the picture clive.png. Bot picture now: Kiwi: mascot face; Clive: /api/attachments/stored-1.png. The user can undo it from the card in the conversation.");
+    expect(fx.pictureFiles.taken).toEqual(["/work/clive.png"]);
+    expect(fx.botPatches).toEqual([{ botId: "clive", body: { avatarUrl: "/api/attachments/stored-1.png", avatarCrop: "circle", avatarZoom: 1, avatarFocusX: 0.5, avatarFocusY: 0.5 } }]);
+    expect(fx.cards()[0]!.card).toMatchObject({ subtitle: "Give Clive the picture clive.png", appSettingRequest: { settingId: "bots.picture", after: "Give Clive the picture clive.png" } });
+    expect(await fx.undo()).toEqual({ claimed: true, state: "undone" });
+    expect(fx.botPatches[1]).toEqual({ botId: "clive", body: { ...MASCOT, avatarUrl: null } });
+  });
+
+  it("keeps a bot's own crop, takes a picture off with an empty path, and Undo puts the earlier picture back", async () => {
+    const fx = fixture();
+    Object.assign(fx.bots[0]!, { avatarUrl: "/api/attachments/earlier.webp", avatarCrop: "rounded", avatarZoom: 2 });
+    await fx.set("bots.picture", { botId: "kiwi", path: "new.gif" });
+    expect(fx.botPatches[0]!.body).toMatchObject({ avatarUrl: "/api/attachments/stored-1.png", avatarCrop: "rounded", avatarZoom: 1 });
+    const off = await fx.set("bots.picture", { botId: "kiwi", path: "" });
+    expect(off.body.text).toMatch(/^Done: Take Kiwi's picture off; it shows its mascot face again\./);
+    expect(fx.botPatches[1]!.body).toEqual(MASCOT);
+    expect(fx.pictureFiles.taken).toEqual(["new.gif"]);
+    expect(await fx.undo()).toEqual({ claimed: true, state: "undone" });
+    expect(fx.botPatches[2]!.body).toEqual({ avatarUrl: "/api/attachments/stored-1.png", avatarCrop: "rounded", avatarZoom: 1, avatarFocusX: 0.5, avatarFocusY: 0.5 });
+    expect(await fx.set("bots.picture", { botId: "clive", path: "" })).toMatchObject({ status: 409, body: { error: "Clive has no picture; it already shows its mascot face." } });
+  });
+
+  it("sets and takes off the person's photo through the config route, with Undo", async () => {
+    const fx = fixture();
+    const done = await fx.set("profile.photo", { path: "/work/me.jpg" });
+    expect(done.body.text).toMatch(/^Done: Make me\.jpg your photo\. Your photo now: \/api\/attachments\/stored-1\.png\./);
+    expect(fx.saved).toEqual([{ profile: { avatarUrl: "/api/attachments/stored-1.png" } }]);
+    expect(await fx.undo()).toEqual({ claimed: true, state: "undone" });
+    expect(fx.saved[1]).toEqual({ profile: { avatarUrl: "" } });
+    expect(await fx.set("profile.photo", { path: "" })).toMatchObject({ status: 409, body: { error: "The person has no photo to take off." } });
+  });
+
+  it("stores nothing when the turn may not change settings, the bot is unknown or the file is refused", async () => {
+    const notOwner = fixture({ owner: false });
+    expect((await notOwner.set("bots.picture", { botId: "kiwi", path: "a.png" })).status).toBe(403);
+    expect((await notOwner.set("profile.photo", { path: "a.png" })).status).toBe(403);
+    expect(notOwner.pictureFiles.taken).toEqual([]);
+
+    const fx = fixture({ pictureRefusal: "a.png is not a PNG, JPEG, GIF or WebP picture." });
+    expect(await fx.set("bots.picture", { botId: "nobody", path: "a.png" })).toMatchObject({ status: 409, body: { error: "No bot has the id nobody. Use list_bots for the ids." } });
+    expect(await fx.set("bots.picture", { botId: "kiwi", path: "a.png" })).toEqual({ status: 400, body: { error: "a.png is not a PNG, JPEG, GIF or WebP picture." } });
+    expect(await fx.set("bots.picture", { botId: "kiwi", avatarUrl: "/api/attachments/x.png" })).toMatchObject({ status: 400 });
+    expect([fx.botPatches, fx.saved, fx.cards()]).toEqual([[], [], []]);
+  });
+
+  it("takes back the stored copy when the route refuses the change", async () => {
+    const fx = fixture({ patchRefusal: "avatarUrl must reference an existing stored image" });
+    expect(await fx.set("bots.picture", { botId: "kiwi", path: "a.png" })).toEqual({ status: 409, body: { error: "avatarUrl must reference an existing stored image" } });
+    expect(fx.pictureFiles.discarded).toEqual(["/api/attachments/stored-1.png"]);
+    expect(fx.cards()).toEqual([]);
   });
 });
 
@@ -379,6 +488,14 @@ describe("every other setting applies at once with Undo, Full access or not", ()
     expect(JSON.stringify(fx.messages)).not.toContain(OPENAI_KEY);
   });
 
+  it("picks a custom decision endpoint with Undo, but never sets its address", async () => {
+    const { set, saved } = fixture();
+    expect((await set("ai.routing", JSON.stringify({ provider: "custom", customModel: "m-1", customApi: "decisions" }))).status).toBe(200);
+    expect(saved).toEqual([{ decider: { provider: "custom", customModel: "m-1", customApi: "decisions" } }]);
+    expect((await set("ai.routing", JSON.stringify({ customBaseUrl: "https://elsewhere.example.com" }))).status).toBe(400);
+    expect(saved).toHaveLength(1);
+  });
+
   it("a window preference is refused while no window is open, and nothing is posted", async () => {
     const fx = fixture({ window: false });
     expect((await fx.set("general.openAtLogin", true)).body.error).toContain("Open MausBot on this computer first");
@@ -406,6 +523,36 @@ describe("every other setting applies at once with Undo, Full access or not", ()
     expect(fx.botPatches).toEqual([{ botId: "kiwi", body: { memoryEnabled: false, computer: "local" } }, { botId: "kiwi", body: { memoryEnabled: true, computer: null } }]);
   });
 
+  it("never keeps a bot on this computer from a routine or other automation, the owner's own included", async () => {
+    const fx = fixture({ automated: true });
+    const refused = await fx.set("bots.settings", JSON.stringify({ botId: "kiwi", computer: "local" }));
+    expect(refused.status).toBe(403);
+    expect(String(refused.body.error)).toContain("A routine or automation can't keep a bot on this computer. Nothing changed");
+    expect(String(refused.body.error)).toContain("This computer under “Where Kiwi works” in Bot's screen");
+    expect(fx.botPatches).toEqual([]);
+    expect(fx.cards()).toEqual([]);
+    // Other settings, and another place, still change from an automation as before.
+    expect((await fx.set("bots.settings", JSON.stringify({ botId: "kiwi", computer: "vm" }))).status).toBe(200);
+    expect(fx.botPatches).toEqual([{ botId: "kiwi", body: { computer: "vm" } }]);
+  });
+
+  it("turns one bot's tool groups off and on by name, keeps the rest as they were, and Undo puts the list back", async () => {
+    const fx = fixture();
+    (fx.bots.find((bot) => bot.id === "kiwi") as { toolsOff?: string[] }).toolsOff = ["images"];
+    await fx.set("bots.tools", JSON.stringify({ botId: "kiwi", turnOff: ["pages", "meetings"] }));
+    expect(fx.cards()[0]!.card.subtitle).toBe("Kiwi: turn off Pages and apps, Meetings");
+    await fx.set("bots.tools", JSON.stringify({ botId: "kiwi", turnOn: ["images"] }));
+    expect(await fx.undo()).toEqual({ claimed: true, state: "undone" });
+    expect(fx.botPatches).toEqual([
+      { botId: "kiwi", body: { toolsOff: ["meetings", "pages", "images"] } },
+      { botId: "kiwi", body: { toolsOff: ["meetings", "pages"] } },
+      { botId: "kiwi", body: { toolsOff: ["meetings", "pages", "images"] } },
+    ]);
+    expect((await fx.set("bots.tools", JSON.stringify({ botId: "kiwi", turnOff: ["browser"] }))).status).toBe(400);
+    expect((await fx.set("bots.tools", JSON.stringify({ botId: "kiwi", turnOff: ["data"], turnOn: ["data"] }))).status).toBe(400);
+    expect((await fx.set("bots.tools", JSON.stringify({ botId: "kiwi" }))).status).toBe(400);
+  });
+
   it("the browser proxy takes only a socks5 address, reads as set or not set, and Undo clears it", async () => {
     const fx = fixture();
     expect((await fx.set("desktops.browserProxy", "http://proxy.example:8080")).status).toBe(400);
@@ -424,5 +571,176 @@ describe("every other setting applies at once with Undo, Full access or not", ()
       { route: "skills", method: "PUT", path: "/api/bots/clive/skills-library", body: { skills: [] } },
       { route: "skills", method: "PUT", path: "/api/bots/clive/skills-library", body: { skills: ["notes"] } },
     ]);
+  });
+
+  it("adds tool guardrails with Undo, supports cumulative narrowing, and refuses widening as owner-only", async () => {
+    const fx = fixture();
+    const reviewGateRule: ToolGuardrailRule = {
+      id: "bankx-push-through-review-gate",
+      tools: ["native:shell"],
+      match: {
+        kind: "regex",
+        patterns: [
+          "\\bgit\\s+push\\b",
+          "\\bgit\\s+-C\\s+\\S+\\s+push\\b",
+          "\\bgit\\s+-C\\s+\\S+\\s+-C\\s+\\S+\\s+push\\b",
+          "\\bgit\\s+--\\S+\\s+push\\b",
+          "\\bgit\\s+-C\\s+\\S+\\s+--\\S+\\s+push\\b",
+        ],
+      },
+      message: "Run the review gate script instead of direct git push.",
+    };
+    const secondRule: ToolGuardrailRule = {
+      id: "block-force-reset",
+      tools: ["native:shell"],
+      match: { patterns: ["git reset --hard"] },
+      message: "Do not run git reset --hard.",
+    };
+
+    const found = JSON.parse(String((await fx.host.handle({ action: "find", query: "guardrail" }, fx.turn)).body.text)) as Array<{ id: string }>;
+    expect(found.map((hit) => hit.id)).toContain("bots.guardrails");
+
+    const applied = await fx.set("bots.guardrails", JSON.stringify({ botId: "kiwi", toolGuardrails: [reviewGateRule] }));
+    expect(applied.status).toBe(200);
+    expect(String(applied.body.text)).toContain("The user can undo it from the card in the conversation.");
+    expect(fx.cards()[0]!.card.subtitle).toBe("Kiwi: add tool guardrail bankx-push-through-review-gate");
+    expect(fx.bots[0]!.toolGuardrails).toEqual([reviewGateRule]);
+
+    const got = JSON.parse(String((await fx.host.handle({ action: "get", id: "bots.guardrails" }, fx.turn)).body.text)) as { value: string };
+    expect(got.value).toContain("bankx-push-through-review-gate");
+    expect(got.value).toContain("\\\\bgit\\\\s+push\\\\b");
+
+    expect(await fx.undo()).toEqual({ claimed: true, state: "undone" });
+    expect(fx.bots[0]!.toolGuardrails).toEqual([]);
+
+    const reapplied = await fx.set("bots.guardrails", JSON.stringify({ botId: "kiwi", toolGuardrails: [reviewGateRule] }));
+    expect(reapplied.status).toBe(200);
+    expect(fx.bots[0]!.toolGuardrails).toEqual([reviewGateRule]);
+
+    const narrowed = await fx.set("bots.guardrails", JSON.stringify({ botId: "kiwi", toolGuardrails: [reviewGateRule, secondRule] }));
+    expect(narrowed.status).toBe(200);
+    expect(fx.bots[0]!.toolGuardrails).toEqual([reviewGateRule, secondRule]);
+
+    const patchesBeforeRefusals = fx.botPatches.length;
+    const cardsBeforeRefusals = fx.cards().length;
+    const wideningPayloads = [
+      { botId: "kiwi", toolGuardrails: [] },
+      { botId: "kiwi", toolGuardrails: null },
+      { botId: "kiwi", toolGuardrails: [reviewGateRule] },
+      { botId: "kiwi", toolGuardrails: [{ ...reviewGateRule, enabled: false }, secondRule] },
+      { botId: "kiwi", toolGuardrails: [{ ...reviewGateRule, tools: ["native:read"] }, secondRule] },
+      { botId: "kiwi", toolGuardrails: [{ ...reviewGateRule, match: { kind: "regex", patterns: ["\\bgit\\s+push\\b"] } }, secondRule] },
+      { botId: "kiwi", toolGuardrails: [{ ...reviewGateRule, mode: "log" }, secondRule] },
+    ];
+    for (const payload of wideningPayloads) {
+      const refused = await fx.set("bots.guardrails", JSON.stringify(payload));
+      expect(refused).toMatchObject({
+        status: 409,
+        body: {
+          error: "Removing or loosening Kiwi's tool guardrails is changed only by the person, in a bot's own Settings (click the bot's name at the top of its chat). Tell them where in one line; do not try another way.",
+        },
+      });
+    }
+    expect(fx.botPatches).toHaveLength(patchesBeforeRefusals);
+    expect(fx.cards()).toHaveLength(cardsBeforeRefusals);
+
+    expect((await fx.set("bots.guardrails", JSON.stringify({ botId: "kiwi" }))).status).toBe(400);
+    expect((await fx.set("bots.guardrails", JSON.stringify({ botId: "kiwi", toolGuardrails: "not-a-list" }))).status).toBe(400);
+    const badRule = await fx.set("bots.guardrails", JSON.stringify({ botId: "kiwi", toolGuardrails: [{ id: "bad", tools: ["nope"], message: "blocked" }] }));
+    expect(badRule.status).toBe(400);
+    expect(String(badRule.body.error)).toContain("invalid tool selector");
+    const badExample = await fx.set("bots.guardrails", JSON.stringify({ botId: "kiwi", toolGuardrails: [{ ...reviewGateRule, examples: { allow: ["git push --dry-run"] } }] }));
+    expect(badExample.status).toBe(400);
+    expect(String(badExample.body.error)).toContain('"bankx-push-through-review-gate" blocks allow example "git push --dry-run"');
+    expect((await fx.set("bots.guardrails", JSON.stringify({ botId: "kiwi", toolGuardrails: [], apiKey: OPENAI_KEY }))).status).toBe(400);
+    expect((await fx.set("bots.guardrails", JSON.stringify({ botId: "missing", toolGuardrails: [reviewGateRule] }))).status).toBe(409);
+
+    fx.bots[0]!.toolGuardrails = [reviewGateRule, { ...secondRule, enabled: false }];
+    expect(await fx.undo()).toEqual({ claimed: true, state: "invalid", error: UNDO_STALE, status: 409, stale: true });
+  });
+
+  it("takes a log-mode guardrail to enforce as a tightening, and refuses enforce back to log as owner-only", async () => {
+    const fx = fixture();
+    const gate: ToolGuardrailRule = { id: "watch-push", tools: ["native:shell"], match: { patterns: ["git push"] }, message: "Use the review gate." };
+    expect((await fx.set("bots.guardrails", JSON.stringify({ botId: "kiwi", toolGuardrails: [{ ...gate, mode: "log" }] }))).status).toBe(200);
+    expect((await fx.set("bots.guardrails", JSON.stringify({ botId: "kiwi", toolGuardrails: [gate] }))).status).toBe(200);
+    expect(fx.bots[0]!.toolGuardrails).toEqual([gate]);
+
+    const refused = await fx.set("bots.guardrails", JSON.stringify({ botId: "kiwi", toolGuardrails: [{ ...gate, mode: "log" }] }));
+    expect(refused).toMatchObject({ status: 409, body: { error: expect.stringContaining("is changed only by the person") } });
+    expect(fx.bots[0]!.toolGuardrails).toEqual([gate]);
+  });
+
+  it("enforces bot-patch widening checks through routeBackedRegistry while letting UI Undo restore guardrails", async () => {
+    rmSync(DATA_DIR, { recursive: true, force: true });
+    const dataDir = mkdtempSync(join(tmpdir(), "app-settings-route-"));
+    dirs.push(dataDir);
+    const sonnet: ModelSelection = { instanceId: "claude", model: "claude-sonnet-5" };
+    const store = new Store(() => sonnet);
+    const bot = store.createBot({ name: "Scout" });
+    const otherBot = store.createBot({ name: "Worker" });
+    const botPatch = createBotPatchRoutes({
+      store,
+      cfg: {} as AppConfig,
+      requestedTaskBot: () => null,
+      activeVpsThreads: new Set<string>(),
+      wireBot: (record: BotRecord) => record as unknown as WireBot,
+      broadcast: () => {},
+      audienceChanged: () => {},
+      assertTeamComputerChangeIdle: () => {},
+      routines: () => null,
+      levelOf: () => "chat",
+      mainThreadTasks: () => [],
+      activeGroupTurnForBot: () => null,
+    } as unknown as BotPatchRouteDeps);
+    const unused: RouteHandler = async () => PASS;
+    const entries = routeBackedRegistry({
+      cfg: () => ({} as AppConfig),
+      store,
+      routes: { config: unused, botOrder: unused, botPatch, sections: unused, instances: unused, starterAwake: unused, skills: unused },
+      providers: { instances: () => [], lastSnapshot: () => undefined },
+      credentials: () => ({}),
+      window: { read: () => undefined, write: () => null },
+      paused: () => [],
+    });
+    const host = createAppSettings({
+      store,
+      dataDir,
+      entries,
+      turnOwner: () => "owner",
+      guestDriven: () => false,
+      requestCredential: async () => ({ status: 200, body: {} }),
+      connectorThread: () => null,
+      language: () => undefined,
+    });
+    const turn = { botId: bot.id, threadId: bot.threadId, generation: "gen-route-1" };
+    const rule: ToolGuardrailRule = {
+      id: "bankx-push-through-review-gate",
+      tools: ["native:shell"],
+      match: { kind: "regex", patterns: ["\\bgit\\s+push\\b"] },
+      message: "Use the review gate script.",
+    };
+
+    store.patchBot(otherBot.id, { busy: true });
+    const applied = await host.handle({ action: "set", id: "bots.guardrails", value: JSON.stringify({ botId: bot.id, toolGuardrails: [rule] }) }, turn);
+    expect(applied.status).toBe(200);
+    expect(store.bot(bot.id)?.toolGuardrails).toEqual([rule]);
+
+    const refused = await host.handle({ action: "set", id: "bots.guardrails", value: JSON.stringify({ botId: bot.id, toolGuardrails: [] }) }, turn);
+    expect(refused.status).toBe(409);
+    expect(String(refused.body.error)).toContain("is changed only by the person, in a bot's own Settings");
+    expect(store.bot(bot.id)?.toolGuardrails).toEqual([rule]);
+
+    const cardRequestId = store.messagesFor(bot.threadId).find((message) => message.card?.appSettingRequest)?.card?.requestId;
+    expect(cardRequestId).toBeTruthy();
+
+    const originlessLoopback: RequestAuth = { kind: "loopback", scopes: ["admin", "client"] };
+    const blockedUndo = await host.undo({ threadId: bot.threadId, requestId: cardRequestId!, caller: { auth: originlessLoopback } });
+    expect(blockedUndo).toMatchObject({ claimed: true, state: "invalid", status: 409 });
+    expect(store.bot(bot.id)?.toolGuardrails).toEqual([rule]);
+
+    const uiUndo = await host.undo({ threadId: bot.threadId, requestId: cardRequestId!, caller: { auth: originlessLoopback, origin: "http://localhost:5173" } });
+    expect(uiUndo).toEqual({ claimed: true, state: "undone" });
+    expect(store.bot(bot.id)?.toolGuardrails).toBeUndefined();
   });
 });

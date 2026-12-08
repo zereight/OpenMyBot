@@ -39,6 +39,7 @@ const REMOVED = [
   "src/components/cloud-buy/OneCloudScreen.tsx",
   "src/components/cloud-buy/PayScreen.tsx",
   "src/components/cloud-buy/SetupScreen.tsx",
+  "src/lib/cloud-add-web.ts",
 ];
 
 describe("plan billing stays removed from this fork", () => {

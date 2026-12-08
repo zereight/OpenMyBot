@@ -325,6 +325,7 @@ describe("steer-queue module", () => {
     restoreSteeredMessages();
     bot.busy = false;
     drainSteeredMessages(store, run);
+    drainSteeredMessages(store, run);
     expect(store.messages.map((message) => [message.text, message.via, message.callId])).toEqual([
       ["typed with a stray id", undefined, undefined],
       ["typed by another build", undefined, undefined],
@@ -393,7 +394,7 @@ describe("steer-queue module", () => {
     const store = fakeStore([bot]);
     const run = vi.fn();
     const queued = queueSteeredMessage(bot.id, bot.threadId, "steer me");
-    queueSteeredMessage("bot-hold", "thread-hold", "second");
+    const second = queueSteeredMessage("bot-hold", "thread-hold", "second");
     try {
       expect(holdSteeredQueue("other-bot", bot.threadId, queued.id)).toBeNull();
       expect(holdSteeredQueue(bot.id, bot.threadId, "not-a-queue-id")).toBeNull();
@@ -410,8 +411,11 @@ describe("steer-queue module", () => {
       expect(_queuedCount(bot.threadId)).toBe(2);
       drainSteeredMessages(store, run);
       expect(run).toHaveBeenCalledTimes(1);
+      expect(run.mock.calls[0][2]).toBe("steer me");
+      expect(_queuedCount(bot.threadId)).toBe(1);
     } finally {
       cancelSteeredMessage(bot.id, queued.id);
+      cancelSteeredMessage(bot.id, second.id);
     }
   });
 
@@ -545,7 +549,20 @@ describe("steer-queue module", () => {
     expect(queuedSteeredMessage(bot.id, bot.threadId, "send_1234567890123456")).toBeNull();
   });
 
-  it("holds the queue while the bot is busy and drains it once when idle", () => {
+  it("keeps a pictures hold on the queued receipt so a retried send can say why", () => {
+    const bot = fakeBot("bot-images-receipt", "thread-images-receipt", true);
+    const queued = queueSteeredMessage(bot.id, bot.threadId, "see this", {
+      sendId: "send_images_held_123456",
+      blockedBy: "images",
+    });
+    expect(queuedSteeredMessage(bot.id, bot.threadId, "send_images_held_123456")).toEqual({
+      id: queued.id,
+      text: "see this",
+      blockedBy: "images",
+    });
+  });
+
+  it("holds the queue while the bot is busy and drains each line once, in its own turn, when idle", () => {
     const bot = fakeBot("bot-b", "thread-b", true);
     const store = fakeStore([bot]);
     const first = queueSteeredMessage(bot.id, bot.threadId, "first note");
@@ -563,16 +580,23 @@ describe("steer-queue module", () => {
     const [botId, threadId, prompt, userMessage] = run.mock.calls[0];
     expect(botId).toBe("bot-b");
     expect(threadId).toBe("thread-b");
-    expect(prompt).toBe("first note\n\nsecond note");
+    expect(prompt).toBe("first note");
+    expect(userMessage.text).toBe("first note");
+    expect(run.mock.calls[0][4]).toEqual([store.messages[0].id]);
+    expect(_queuedCount("thread-b")).toBe(1);
+
+    drainSteeredMessages(store, run);
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(run.mock.calls[1][2]).toBe("second note");
+    expect(run.mock.calls[1][3].text).toBe("second note");
+    expect(run.mock.calls[1][4]).toEqual([store.messages[1].id]);
     expect(store.messages.map((m) => m.text)).toEqual(["first note", "second note"]);
     expect(store.messages.map((m) => m.queueId)).toEqual([first.id, second.id]);
-    expect(userMessage.text).toBe("second note");
-    expect(run.mock.calls[0][4]).toEqual(store.messages.map((m) => m.id));
     expect(store.messages.every((m) => !m.queued)).toBe(true);
     expect(_queuedCount("thread-b")).toBe(0);
 
     drainSteeredMessages(store, run);
-    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledTimes(2);
   });
 
   it("tells whether one send still waits in its thread's queue", () => {
@@ -928,7 +952,7 @@ describe("steer-queue e2e (fake ACP fleet)", () => {
   }, 30_000);
 
   it(
-    "queues sends while busy and drains them into exactly one attended turn",
+    "queues sends while busy and drains each into its own attended turn, in order",
     async () => {
       const bot = await newBot("steer", "Steerable");
 
@@ -953,15 +977,19 @@ describe("steer-queue e2e (fake ACP fleet)", () => {
       writeFileSync(drainGate, "open");
       await until(async () => {
         snapshot = await botById(bot.id);
-        return !snapshot.busy && echoes(snapshot).length >= 2;
-      }, "the queued turn");
+        return !snapshot.busy && echoes(snapshot).length >= 3;
+      }, "the queued turns");
 
       const replies = echoes(snapshot);
-      expect(replies).toHaveLength(2);
+      expect(replies).toHaveLength(3);
       expect(replies[0].text).toContain("first task please");
-      expect(replies[1].text).toContain("steer two\n\nsteer three");
-      expect(replies[1].text).not.toContain("authenticated outside event");
-      expect(replies[1].text).not.toContain("[The user rewound");
+      expect(replies[1].text).toContain("steer two");
+      expect(replies[1].text).not.toContain("steer three");
+      expect(replies[2].text).toContain("steer three");
+      for (const reply of replies.slice(1)) {
+        expect(reply.text).not.toContain("authenticated outside event");
+        expect(reply.text).not.toContain("[The user rewound");
+      }
       const userTexts = snapshot.messages.filter((m: any) => m.role === "user").map((m: any) => m.text);
       expect(userTexts).toEqual(["first task please", "steer two", "steer three"]);
       expect(snapshot.messages.some((m: any) => m.queued)).toBe(false);
@@ -970,9 +998,9 @@ describe("steer-queue e2e (fake ACP fleet)", () => {
       expect(followUp.body.queued).toBeUndefined();
       await until(async () => {
         snapshot = await botById(bot.id);
-        return !snapshot.busy && echoes(snapshot).length >= 3;
+        return !snapshot.busy && echoes(snapshot).length >= 4;
       }, "the follow-up turn");
-      expect(echoes(snapshot)).toHaveLength(3);
+      expect(echoes(snapshot)).toHaveLength(4);
     },
     60_000,
   );

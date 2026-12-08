@@ -1,6 +1,8 @@
 import type { McpServerSpec, StdioMcpSpec } from "../contracts.ts";
 import { BOX_NO_PROXY_ENV, BOX_PROXY_ENV, botBox } from "../bot-box/box.ts";
 import { tomlInlineTable } from "./codex-process.ts";
+import { ownMcpHttpEnabled, withLoopbackNoProxy } from "./own-mcp-http.ts";
+import { ownMcpOverHttp } from "./turn-mcp.ts";
 
 /** Codex's default for one MCP server's tools (openai/codex#17843): "auto"
  * runs without asking only tools the server marks read-only, "approve" runs
@@ -20,6 +22,7 @@ export function mountMcpServer(
   forward: readonly string[] = [],
 ): void {
   const prefix = `mcp_servers.${name}`;
+  if (mountOwnOverHttp(appServerArgs, env, prefix, server, approval, written)) return;
   Object.assign(env, server.env);
   for (const name of Object.keys(server.env)) written.add(name);
   appServerArgs.push(
@@ -52,4 +55,41 @@ export function customServerEnvBox(
 /** The custom env names the box admits into Codex: none with the box off, where its shell keeps what it inherited anyway. */
 export function boxAdmittedEnv(custom: { box?: { allowEnv: string[] } }): Set<string> {
   return new Set(botBox.enabled() ? custom.box?.allowEnv : []);
+}
+
+/** One of OpenMyBot's own stdio proxies as Codex's streamable HTTP server, where that setting is on (own-mcp-http.ts):
+ * no proxy process. The token stays in Codex's environment under the name the proxy read it from, and argv names it only
+ * (`bearer_token_env_var`); the other headers (the agents server's settings, a tool limit) go as `http_headers`. Checked
+ * on codex-cli 0.50.0, 0.80.0, 0.117.0, 0.146.0 and 0.169.0. */
+function mountOwnOverHttp(appServerArgs: string[], env: Record<string, string | undefined>, prefix: string, server: StdioMcpSpec,
+  approval: McpApprovalMode, written: Set<string>): boolean {
+  const http = ownMcpHttpEnabled() ? ownMcpOverHttp({ name: prefix, command: server.command, args: server.args, env: server.env }) : null;
+  const tokenName = http && Object.keys(server.env).find((key) => http.headers.authorization === `Bearer ${server.env[key]}`);
+  if (!http || !tokenName) return false;
+  env[tokenName] = server.env[tokenName];
+  withLoopbackNoProxy(env);
+  written.add(tokenName);
+  const { authorization: _token, ...headers } = http.headers;
+  appServerArgs.push("-c", `${prefix}.url=${JSON.stringify(http.url)}`, "-c", `${prefix}.bearer_token_env_var=${JSON.stringify(tokenName)}`);
+  if (Object.keys(headers).length) appServerArgs.push("-c", `${prefix}.http_headers=${tomlInlineTable(headers)}`);
+  if (approval !== "prompt") appServerArgs.push("-c", `${prefix}.default_tools_approval_mode="${approval}"`);
+  return true;
+}
+
+export function assertSelectedCodexMcp(effectiveConfig: unknown, selectedMcp: ReadonlyMap<string, StdioMcpSpec>, selectedApprovals: ReadonlyMap<string, McpApprovalMode>): void {
+  const catalog = (effectiveConfig as { mcp_servers?: unknown } | null)?.mcp_servers;
+  if (!catalog || typeof catalog !== "object" || Array.isArray(catalog)) throw new Error("Codex could not confirm its selected MCP configuration. No prompt was sent.");
+  for (const [name, entry] of Object.entries(catalog)) {
+    if (entry && typeof entry === "object" && (entry as { enabled?: unknown }).enabled === false) continue;
+    const expected = selectedMcp.get(name);
+    const actual = entry as { command?: unknown; args?: unknown; env_vars?: unknown; env?: unknown; default_tools_approval_mode?: unknown; tools?: unknown } | null;
+    if (!expected || actual?.command !== expected.command
+      || JSON.stringify(actual?.args ?? []) !== JSON.stringify(expected.args ?? [])
+      || !Array.isArray(actual?.env_vars) || JSON.stringify([...actual.env_vars].sort()) !== JSON.stringify(Object.keys(expected.env).sort())
+      || actual.default_tools_approval_mode !== (selectedApprovals.get(name) ?? "prompt")
+      || (actual.env != null && (typeof actual.env !== "object" || Array.isArray(actual.env) || Object.keys(actual.env).length > 0))
+      || (actual.tools != null && (typeof actual.tools !== "object" || Array.isArray(actual.tools) || Object.keys(actual.tools).length > 0))) {
+      throw new Error("Codex has an MCP server outside the selected configuration. Disable native MCP entries for this account before using tool selection or guardrails. No prompt was sent.");
+    }
+  }
 }

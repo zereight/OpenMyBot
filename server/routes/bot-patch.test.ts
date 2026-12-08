@@ -4,6 +4,8 @@ import { rmSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { ConnectorScopes } from "../../shared/connector-scopes.ts";
+import type { ToolGuardrailRule } from "../../shared/tool-guardrails.ts";
 import type { WireBot } from "../../shared/wire.ts";
 import { VPS_BOT_ALIAS_CHANGE_ERROR, VPS_BOT_ALIAS_LIFECYCLE_ERROR, VPS_BOT_ALIAS_RESOURCES_ERROR } from "../cloud-backend.ts";
 import { DATA_DIR, type AppConfig } from "../config.ts";
@@ -40,7 +42,7 @@ beforeEach(() => {
   lifecycleBusy.mockReturnValue(false);
 });
 
-function fixture() {
+function fixture(extra: Partial<BotPatchRouteDeps> = {}) {
   const store = new Store(() => sonnet);
   const bot = store.createBot({ name: "Scout" });
   const cfg = { vps: { sshAlias: "production-vps" } } as AppConfig;
@@ -60,6 +62,8 @@ function fixture() {
     // A member's session may chat with this bot: the level that still can't move it or change what it may do.
     levelOf: () => "chat",
     mainThreadTasks: (botId: string) => store.tasks(botId).filter((task) => !privateThreads.has(task.threadId)),
+    activeGroupTurnForBot: () => null,
+    ...extra,
   } as unknown as BotPatchRouteDeps;
   const handler = createBotPatchRoutes(deps);
   const patch = async (botId: string, body: Record<string, unknown>, as: { auth?: RequestAuth; headers?: Record<string, string> } = {}) => {
@@ -245,6 +249,78 @@ describe("PATCH /api/bots/:id vpsAlias relocation guard", () => {
   });
 });
 
+describe("PATCH /api/bots/:id defaultBot: null", () => {
+  it("demotes a hidden MausBot to a regular bot that shows in the sidebar again", async () => {
+    const { store, bot, patch } = fixture();
+    store.patchBot(bot.id, { defaultBot: {}, sidebarHidden: true });
+    expect((await patch(bot.id, { defaultBot: null })).status).toBe(200);
+    expect(store.bot(bot.id)?.defaultBot).toBeUndefined();
+    expect(store.bot(bot.id)?.sidebarHidden).toBeUndefined();
+  });
+});
+
+describe("PATCH /api/bots/:id toolsOff", () => {
+  it("stores known groups once each in one order, clears them with null or an empty list, and refuses anything else", async () => {
+    const { store, bot, patch } = fixture();
+    expect((await patch(bot.id, { toolsOff: ["pages", "meetings", "pages"] })).status).toBe(200);
+    expect(store.bot(bot.id)?.toolsOff).toEqual(["meetings", "pages"]);
+    const refused = await patch(bot.id, { toolsOff: ["browser"] });
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toBe("toolsOff must be a list of meetings, data, pages, images, email");
+    expect((await patch(bot.id, { toolsOff: "meetings" })).status).toBe(400);
+    expect(store.bot(bot.id)?.toolsOff).toEqual(["meetings", "pages"]);
+    expect((await patch(bot.id, { toolsOff: [] })).status).toBe(200);
+    expect(store.bot(bot.id)?.toolsOff).toBeUndefined();
+    await patch(bot.id, { toolsOff: ["data"] });
+    expect((await patch(bot.id, { toolsOff: null })).status).toBe(200);
+    expect(store.bot(bot.id)?.toolsOff).toBeUndefined();
+  });
+});
+
+describe("PATCH /api/bots/:id liveVoice", () => {
+  it.each(["nuri", "juni", "flitz", "brise", "sillage", "nira", "harema", "shida", "noeul"])("saves %s as the bot's Live call voice", async (liveVoice) => {
+    const { store, bot, patch } = fixture();
+    const response = await patch(bot.id, { liveVoice });
+    expect(response.status).toBe(200);
+    expect(response.body.bot.liveVoice).toBe(liveVoice);
+    expect(store.bot(bot.id)?.liveVoice).toBe(liveVoice);
+  });
+
+  it("gives one bot its own Live call voice, leaves the others on the app's, clears it, and refuses a voice that is not a Live one", async () => {
+    const { store, bot, patch } = fixture();
+    const other = store.createBot({ name: "Echo" });
+    expect((await patch(bot.id, { liveVoice: "cedar" })).status).toBe(200);
+    expect(store.bot(bot.id)?.liveVoice).toBe("cedar");
+    expect(store.bot(other.id)?.liveVoice).toBeUndefined();
+    expect((await patch(bot.id, { liveVoice: "Kore" })).status).toBe(200);
+    expect(store.bot(bot.id)?.liveVoice).toBe("Kore");
+    for (const liveVoice of ["robot", "kore", 7, "cedar ".repeat(3)]) {
+      const refused = await patch(bot.id, { liveVoice });
+      expect(refused.status, String(liveVoice)).toBe(400);
+      expect(refused.body.error).toBe("liveVoice must be a GPT-Live or Gemini Live voice, or empty");
+    }
+    expect(store.bot(bot.id)?.liveVoice).toBe("Kore");
+    expect((await patch(bot.id, { liveVoice: "" })).status).toBe(200);
+    expect(store.bot(bot.id)?.liveVoice).toBeUndefined();
+    await patch(bot.id, { liveVoice: "ash" });
+    expect((await patch(bot.id, { liveVoice: null })).status).toBe(200);
+    expect(store.bot(bot.id)?.liveVoice).toBeUndefined();
+  });
+});
+
+describe("PATCH /api/bots/:id alwaysAllow", () => {
+  it("stores the list once each, and refuses a list over the limit instead of cutting it", async () => {
+    const { store, bot, patch } = fixture();
+    const keys = Array.from({ length: 200 }, (_, i) => `tool_${i}`);
+    expect((await patch(bot.id, { alwaysAllow: [...keys, keys[0]] })).status).toBe(200);
+    expect(store.bot(bot.id)?.alwaysAllow).toEqual(keys);
+    const refused = await patch(bot.id, { alwaysAllow: [...keys, "tool_200"] });
+    expect(refused.status).toBe(400);
+    expect(refused.body.errorKey).toBe("serverError.bot.alwaysAllowFull");
+    expect(store.bot(bot.id)?.alwaysAllow).toEqual(keys);
+  });
+});
+
 describe("PATCH /api/bots/:id phoneApps", () => {
   it("stores phoneApps and clears it with null", async () => {
     const { store, bot, patch } = fixture();
@@ -335,6 +411,94 @@ describe("PATCH /api/bots/:id phoneApps", () => {
   });
 });
 
+describe("PATCH /api/bots/:id while the bot works", () => {
+  const owner = { headers: { origin: "http://localhost:5173" } };
+
+  it("saves MCP servers and tool selection for the next turn", async () => {
+    const { store, bot, patch } = fixture();
+    store.patchBot(bot.id, { mcpServers: ["notes"], busy: true });
+
+    const added = await patch(bot.id, { mcpServers: ["notes", "docs"] }, owner);
+    const narrowed = await patch(bot.id, { mcpServers: ["docs"] });
+    const scoped = await patch(bot.id, { toolScope: { deny: ["mcp:docs:delete"] } });
+
+    expect([added.status, narrowed.status, scoped.status]).toEqual([200, 200, 200]);
+    expect(store.bot(bot.id)?.mcpServers).toEqual(["docs"]);
+    expect(store.bot(bot.id)?.toolScope).toEqual({ deny: ["mcp:docs:delete"] });
+  });
+
+  it("still refuses a local script that widens MCP servers while any bot works", async () => {
+    const { store, bot, patch } = fixture();
+    store.patchBot(bot.id, { mcpServers: ["notes"], busy: true });
+
+    const widened = await patch(bot.id, { mcpServers: ["notes", "docs"] });
+
+    expect(widened.status).toBe(409);
+    expect(store.bot(bot.id)?.mcpServers).toEqual(["notes"]);
+  });
+});
+
+describe("PATCH /api/bots/:id connectorScopes", () => {
+  it("refuses a local-API widening while another bot works in a room, and still allows narrowing", async () => {
+    let roomBotId = "";
+    const { store, bot, patch } = fixture({
+      activeGroupTurnForBot: (botId: string) => (botId === roomBotId ? { group: {} as never, threadId: "room-thread" } : null),
+    });
+    roomBotId = store.createBot({ name: "Room worker" }).id;
+    const firstAndSecond: ConnectorScopes = { apps: { gmail: "read" }, accounts: { gmail: ["first", "second"] } };
+    const firstOnly: ConnectorScopes = { apps: { gmail: "read" }, accounts: { gmail: ["first"] } };
+    store.patchBot(bot.id, { connectorScopes: firstAndSecond });
+
+    const widened = await patch(bot.id, { connectorScopes: { apps: { gmail: "read" }, accounts: { gmail: ["first", "second", "third"] } } });
+
+    expect(widened.status).toBe(409);
+    expect(store.bot(bot.id)?.connectorScopes).toEqual(firstAndSecond);
+
+    const narrowed = await patch(bot.id, { connectorScopes: firstOnly });
+
+    expect(narrowed.status).toBe(200);
+    expect(store.bot(bot.id)?.connectorScopes).toEqual(firstOnly);
+  });
+
+  it("refuses a local-API widening when another bot starts working while the computer change is stopping this one", async () => {
+    let otherBotId = "";
+    const { store, bot, patch } = fixture({
+      interruptAllDirectThreads: async () => { store.patchBot(otherBotId, { busy: true }); },
+      routines: () => ({ activeBotRunForBot: () => null }),
+    } as unknown as Partial<BotPatchRouteDeps>);
+    otherBotId = store.createBot({ name: "Other worker" }).id;
+    const firstOnly: ConnectorScopes = { apps: { gmail: "read" }, accounts: { gmail: ["first"] } };
+    store.patchBot(bot.id, { computer: "local", connectorScopes: firstOnly });
+
+    const widened = await patch(bot.id, { computer: "off", connectorScopes: { apps: { gmail: "read" }, accounts: { gmail: ["first", "second"] } } });
+
+    expect(widened.status).toBe(409);
+    expect(store.bot(bot.id)?.connectorScopes).toEqual(firstOnly);
+  });
+
+  it("refuses a local-API narrowing that became a widening after another change while the computer change was stopping this one", async () => {
+    let otherBotId = "";
+    let botId = "";
+    const secondOnly: ConnectorScopes = { apps: { gmail: "read" }, accounts: { gmail: ["second"] } };
+    const { store, bot, patch } = fixture({
+      interruptAllDirectThreads: async () => {
+        store.patchBot(botId, { connectorScopes: secondOnly });
+        store.patchBot(otherBotId, { busy: true });
+      },
+      routines: () => ({ activeBotRunForBot: () => null }),
+    } as unknown as Partial<BotPatchRouteDeps>);
+    botId = bot.id;
+    otherBotId = store.createBot({ name: "Other worker" }).id;
+    const firstAndSecond: ConnectorScopes = { apps: { gmail: "read" }, accounts: { gmail: ["first", "second"] } };
+    store.patchBot(bot.id, { computer: "local", connectorScopes: firstAndSecond });
+
+    const stale = await patch(bot.id, { computer: "off", connectorScopes: { apps: { gmail: "read" }, accounts: { gmail: ["first"] } } });
+
+    expect(stale.status).toBe(409);
+    expect(store.bot(bot.id)?.connectorScopes).toEqual(secondOnly);
+  });
+});
+
 describe("PATCH /api/bots/:id mainThreadChoice", () => {
   it("stores the conversation the person chose, clears it with null, and refuses a routine run or another bot's thread", async () => {
     const { store, bot, patch } = fixture();
@@ -373,5 +537,89 @@ describe("PATCH /api/bots/:id mainThreadChoice", () => {
     expect(client.status).toBe(403);
     expect(paired.status).toBe(403);
     expect(store.bot(bot.id)?.mainThreadChoice).toBeUndefined();
+  });
+});
+
+describe("PATCH /api/bots/:id toolGuardrails", () => {
+  const pushGate: ToolGuardrailRule = {
+    id: "bankx-push-through-review-gate",
+    tools: ["native:shell"],
+    match: { kind: "regex", patterns: ["\\bgit\\s+push\\b"] },
+    message: "Run the review gate script instead of direct git push.",
+  };
+  const resetGuard: ToolGuardrailRule = {
+    id: "block-hard-reset",
+    tools: ["native:shell"],
+    match: { patterns: ["git reset --hard"] },
+    message: "Do not hard reset.",
+  };
+
+  it("allows narrowing while a bot is busy, blocks originless loopback widening while busy, and allows widening with browser Origin or when idle", async () => {
+    const { store, bot, patch } = fixture();
+    const other = store.createBot({ name: "Worker" });
+    store.patchBot(other.id, { busy: true });
+
+    expect((await patch(bot.id, { toolGuardrails: [{ id: "bad", tools: ["nope"], message: "m" }] })).status).toBe(400);
+    expect((await patch(bot.id, { toolGuardrails: [pushGate] })).status).toBe(200);
+    expect(store.bot(bot.id)?.toolGuardrails).toEqual([pushGate]);
+
+    expect((await patch(bot.id, { toolGuardrails: [pushGate, resetGuard] })).status).toBe(200);
+    expect(store.bot(bot.id)?.toolGuardrails).toEqual([pushGate, resetGuard]);
+
+    for (const body of [
+      { toolGuardrails: [] },
+      { toolGuardrails: null },
+      { toolGuardrails: [pushGate] },
+      { toolGuardrails: [{ ...pushGate, enabled: false }, resetGuard] },
+      { toolGuardrails: [{ ...pushGate, tools: ["native:read"] }, resetGuard] },
+    ]) {
+      const refused = await patch(bot.id, body);
+      expect(refused.status).toBe(409);
+      expect(store.bot(bot.id)?.toolGuardrails).toEqual([pushGate, resetGuard]);
+    }
+
+    const fromUi = await patch(bot.id, { toolGuardrails: [pushGate] }, { headers: { origin: "http://localhost:5173" } });
+    expect(fromUi.status).toBe(200);
+    expect(store.bot(bot.id)?.toolGuardrails).toEqual([pushGate]);
+
+    store.patchBot(other.id, { busy: false });
+    const clearedWhenIdle = await patch(bot.id, { toolGuardrails: [] });
+    expect(clearedWhenIdle.status).toBe(200);
+    expect(store.bot(bot.id)?.toolGuardrails).toBeUndefined();
+  });
+
+  it("refuses examples that disagree with their rule, and takes an examples-only change from a busy bot as a narrowing", async () => {
+    const { store, bot, patch } = fixture();
+    expect((await patch(bot.id, { toolGuardrails: [pushGate] })).status).toBe(200);
+    store.patchBot(store.createBot({ name: "Worker" }).id, { busy: true });
+
+    const refused = await patch(bot.id, { toolGuardrails: [{ ...pushGate, examples: { allow: ["git stash list", "git push --dry-run"] } }] });
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toBe('Guardrail examples disagree with their rules: "bankx-push-through-review-gate" blocks allow example "git push --dry-run". Fix the match or the example.');
+    expect(store.bot(bot.id)?.toolGuardrails).toEqual([pushGate]);
+
+    const withExamples = { ...pushGate, examples: { deny: ["git push origin feat/x"], allow: ["git stash list"] } };
+    expect((await patch(bot.id, { toolGuardrails: [withExamples] })).status).toBe(200);
+    expect(store.bot(bot.id)?.toolGuardrails).toEqual([withExamples]);
+    expect((await patch(bot.id, { toolGuardrails: [pushGate] })).status).toBe(200);
+    expect(store.bot(bot.id)?.toolGuardrails).toEqual([pushGate]);
+  });
+
+  it("takes log to enforce from a busy bot as a narrowing, and enforce to log as a loosening that needs a browser Origin while another bot works", async () => {
+    const { store, bot, patch } = fixture();
+    const watching: ToolGuardrailRule = { ...pushGate, mode: "log" };
+    expect((await patch(bot.id, { toolGuardrails: [watching] })).status).toBe(200);
+    expect(store.bot(bot.id)?.toolGuardrails).toEqual([watching]);
+    store.patchBot(store.createBot({ name: "Worker" }).id, { busy: true });
+
+    expect((await patch(bot.id, { toolGuardrails: [pushGate] })).status).toBe(200);
+    expect(store.bot(bot.id)?.toolGuardrails).toEqual([pushGate]);
+
+    expect((await patch(bot.id, { toolGuardrails: [watching] })).status).toBe(409);
+    expect(store.bot(bot.id)?.toolGuardrails).toEqual([pushGate]);
+
+    const fromUi = await patch(bot.id, { toolGuardrails: [watching] }, { headers: { origin: "http://localhost:5173" } });
+    expect(fromUi.status).toBe(200);
+    expect(store.bot(bot.id)?.toolGuardrails).toEqual([watching]);
   });
 });

@@ -16,7 +16,7 @@ node scripts/brand-rename.mjs --apply   # rewrites files in place and `git mv`s 
 3. `node scripts/brand-rename.mjs --apply` (it also moves the locale source hashes, so `pnpm i18n:check` does not call the renamed translations stale)
 4. `npx vitest run src/lib/brand-name.test.ts server/drivers/agents-catalog-wire.test.ts`; if the tool-list golden differs, regenerate it with `UPDATE_AGENTS_CATALOG_GOLDENS=1`. Then commit.
 
-Things the script cannot do: lowercase patterns that match the product name in running text (`HEADER_WORDS` in `server/peer-provenance.ts`, `FORGED_START` in `server/records-block.ts` accept both `openmybot` and `openmausbot`). If upstream adds one, add the new name to it by hand.
+Things the script cannot do: lowercase patterns that match the product name in running text (`HEADER_WORDS` in `server/peer-provenance.ts`, `FORGED_START` in `server/records-block.ts` accept both `openmybot` and `openmausbot`; the `triggerTerms` of `skills/openmausbot-docs/manifest.json` list both). If upstream adds one, add the new name to it by hand.
 
 ## What is renamed
 
@@ -32,7 +32,8 @@ Things the script cannot do: lowercase patterns that match the product name in r
 | `OPENMAUSBOT_*` env vars, `x-openmausbot-*` / `X-OpenMausBot-*` headers | Wire / config contract with other builds |
 | `com.openmausbot.*` ids and labels, lowercase machine names (CLI, systemd units, `/opt`, `/etc`, `/var/lib` paths, localStorage `openmausbot.*`, MCP names `openmausbot_*`, `_openmausbot._tcp`, `openmausbot://`) | Already installed apps, services and saved settings use them |
 | npm package `openmausbot`, `@openmausbot/*`, `pnpm-lock.yaml` | Published package names |
-| `electron-builder.yml`, `.github/workflows/` (entry file rename only), `cloudflare/` | Release pipeline, tied to the OS product name |
+| `electron-builder.yml`, `scripts/verify-linux-package.mjs` (checks the `.deb` it builds, e.g. `Name=OpenMausBot`), `.github/workflows/` (entry file rename only), `cloudflare/` | Release pipeline, tied to the OS product name |
+| E2E wire vectors (`companion/src/e2e/vectors/`, `gen-vectors.ts`, `relay/test/vectors/`), live-eval judge prompts (`evals/live/judge/prompts/`), package fixtures (`shared/package-fixtures/*.vN.*`) | Pinned by SHA-256 (`v1.sha256`, `relay/test/token.test.ts`, the phone apps, the prompts' and fixtures' `manifest.json`). A renamed byte fails every pin; these change only as a new version |
 | Docker pieces that must match the server or upstream: the `/api/health` body `{"app":"openmausbot"}` that every healthcheck greps for, the `/run/openmausbot` socket folder and the `ghcr.io/milind-soni/openmausbot` image used by `deploy/` scripts, the `.github/workflows/docker.yml` tags, the `openmausbot` CLI alias in the image (`deploy/update.sh` runs `openmausbot doctor`) | Wire contract and upstream's registry. Already renamed: image / compose project / volume names, `/opt/openmybot-browser`, the `openmybot` CLI and `OMB_CLI_PREFIX` in the image |
 | `OpenMausBot.app/.exe/.dmg/.deb`, `OpenMausBot Speech/Recorder.app`, `Application Support/OpenMausBot`, `OpenMausBot Safe Storage`, `electron.app.OpenMausBot`, update feed `repo: OpenMausBot` | Derived from the OS product name (see below) |
 | `LICENSE`, `NOTICE`, `CLA.md`, `LICENSING.md`, `enterprise/`, `third_party/` | Upstream legal text. `NOTICE` has a line saying this is a fork |

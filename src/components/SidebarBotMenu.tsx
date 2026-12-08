@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Archive, BellDot, Check, CheckCheck, ChevronRight, ClipboardCopy, Copy, Crown, FolderMinus, FolderOpen, FolderPlus, Loader2, MessagesSquare, MoreHorizontal, Pencil, Pin, PinOff, SquarePen, Star, Trash2, Users } from "lucide-react";
+import { Archive, BellDot, Check, CheckCheck, ChevronRight, ClipboardCopy, Copy, Crown, FolderMinus, FolderOpen, FolderPlus, Loader2, MessagesSquare, MoreHorizontal, Pause, Pencil, Pin, PinOff, Play, SquarePen, Star, Trash2, Users } from "lucide-react";
+import { isBotHeld, isEveryBotPaused, isPausedHere, setEveryBotPaused, setPaused } from "@/lib/bot-pause";
 import { api, useStore, openBot, type Bot } from "@/state/store";
 import { cn } from "@/lib/cn";
 import { useHeldMenuMotion } from "./MenuMotion";
@@ -205,6 +206,26 @@ export function BotContextMenu({
     </button>
   );
   const divider = (key: string) => <div key={key} role="separator" className={MENU_ITEM_SEPARATOR} />;
+  const pinTo = (label: string, inSection: boolean) => item(<Pin size={16} className="text-ink-secondary" />, label,
+    () => dispatch({ type: "updateBot", botId: bot.id, patch: { pinned: true, pinnedInSection: inSection } }));
+  const unpin = item(<PinOff size={16} className="text-ink-secondary" />, t("sidebar.bot.unpin"), () => dispatch({ type: "updateBot", botId: bot.id, patch: { pinned: false } }));
+  const pinToggle = bot.pinned ? unpin : pinTo(t("sidebar.bot.pin"), false);
+  const section = bot.section?.trim(), pinnedInSection = Boolean(bot.pinned && bot.pinnedInSection);
+  const pinPlaces = !section ? [pinToggle] : [
+    ...(bot.pinned ? [unpin] : []),
+    ...(bot.pinned && !pinnedInSection ? [] : [pinTo(t("sidebar.bot.pinToTop"), false)]),
+    ...(pinnedInSection ? [] : [pinTo(t("sidebar.bot.pinInSection", { name: section }), true)]),
+  ];
+
+  // Only the owner or an admin pauses; a bot paused with its department is resumed from the department's menu.
+  const pausedHere = isPausedHere(state.config, "bot", bot.id), everyBotPaused = isEveryBotPaused(state.config);
+  const pause = admin !== true ? null : item(pausedHere ? <Play size={16} className="text-ink-secondary" /> : <Pause size={16} className="text-ink-secondary" />,
+    t(pausedHere ? "pause.resumeBot" : "pause.pauseBot"),
+    () => { void setPaused("bot", bot.id, !pausedHere).catch((error: unknown) => dispatch({ type: "error", message: error instanceof Error ? error.message : String(error) })); },
+    !pausedHere && isBotHeld(state.config, bot.id) ? { disabled: true, hint: t(everyBotPaused ? "pause.byAll" : "pause.byDepartment") } : undefined);
+  const pauseAll = admin !== true ? null : item(everyBotPaused ? <Play size={16} className="text-ink-secondary" /> : <Pause size={16} className="text-ink-secondary" />,
+    t(everyBotPaused ? "pause.resumeAll" : "pause.pauseAll"),
+    () => { void setEveryBotPaused(!everyBotPaused).catch((error: unknown) => dispatch({ type: "error", message: error instanceof Error ? error.message : String(error) })); });
 
   if (simpleMenu) {
     const showFlyout = (key: Flyout, focus: boolean) => {
@@ -264,6 +285,8 @@ export function BotContextMenu({
       : item(<BellDot size={16} className="text-ink-secondary" />, t("sidebar.bot.simple.markUnread"), () => dispatch({ type: "markUnread", botId: bot.id }));
     const moreItems = remoteClient ? [editProfile, owner, ...deleteAll] : [
       editProfile,
+      pause,
+      pauseAll,
       team ? null : chiefItem(),
       member && !ownEdit ? null : item(<Copy size={16} className="text-ink-secondary" />, t("sidebar.bot.duplicate"), () => dispatch({ type: "duplicateBot", botId: bot.id })),
       owner,
@@ -294,7 +317,7 @@ export function BotContextMenu({
         ref={menuRef}
         data-bot-menu
         data-sidebar
-        role="menu"
+        role="menu" data-look="menu"
         aria-label={t("sidebar.bot.actions", { name: bot.name })}
         onKeyDown={navigateThreadMenu}
         onPointerOver={(event) => {
@@ -317,11 +340,7 @@ export function BotContextMenu({
         className={cn("fixed z-40 max-h-[calc(100dvh-16px)] w-max min-w-[198px] max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain", MENU_SHEET, motion.className)} {...motion.exitProps}
       >
         {remoteClient ? [moveToSection, ...threads, ...(rename ? [divider("rename"), rename] : []), divider("copy"), copyId, moreRow] : [
-          item(
-            bot.pinned ? <PinOff size={16} className="text-ink-secondary" /> : <Pin size={16} className="text-ink-secondary" />,
-            bot.pinned ? t("sidebar.bot.unpin") : t("sidebar.bot.pin"),
-            () => dispatch({ type: "updateBot", botId: bot.id, patch: { pinned: !bot.pinned } }),
-          ),
+          pinToggle,
           moveToSection,
           readState,
           ...threads,
@@ -340,7 +359,7 @@ export function BotContextMenu({
         data-bot-menu
         data-bot-menu-flyout={flyout}
         data-sidebar
-        role="menu"
+        role="menu" data-look="menu"
         aria-label={flyout === "more" ? t("sidebar.bot.more") : t("sidebar.bot.moveToSection")}
         onPointerEnter={() => { more.enterSubmenu(); setMoreEngaged(true); }}
         onPointerLeave={() => setMoreEngaged(false)}
@@ -371,7 +390,7 @@ export function BotContextMenu({
       ref={menuRef}
       data-bot-menu
       data-sidebar
-      role="menu"
+      role="menu" data-look="menu"
       aria-label={t("sidebar.bot.actions", { name: bot.name })}
       onKeyDown={navigateThreadMenu}
       style={{ top: shown.y, left: shown.x }}
@@ -398,11 +417,7 @@ export function BotContextMenu({
           void copyText(bot.threadId);
         }),
       ] : [
-        item(
-          bot.pinned ? <PinOff size={16} className="text-ink-secondary" /> : <Pin size={16} className="text-ink-secondary" />,
-          bot.pinned ? t("sidebar.bot.unpin") : t("sidebar.bot.pin"),
-          () => dispatch({ type: "updateBot", botId: bot.id, patch: { pinned: !bot.pinned } }),
-        ),
+        ...pinPlaces,
         team ? null : chiefItem(),
         mayMove && item(<FolderPlus size={16} className="text-ink-secondary" />, t("sidebar.bot.moveToSection"), () => {
           onClose();
@@ -425,6 +440,8 @@ export function BotContextMenu({
         (!member || ownEdit) && item(<Copy size={16} className="text-ink-secondary" />, t("sidebar.bot.duplicate"), () =>
           dispatch({ type: "duplicateBot", botId: bot.id }),
         ),
+        pause,
+        pauseAll,
         divider("d2"),
         item(<ClipboardCopy size={16} className="text-ink-secondary" />, t("sidebar.copyConversationId"), () => {
           void copyText(bot.threadId);

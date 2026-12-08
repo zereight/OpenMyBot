@@ -22,6 +22,10 @@ const reply = JSON.parse(readFileSync(process.env.SCRIPT, "utf8"));
 createInterface({ input: process.stdin }).on("line", (line) => {
   if (!line.trim()) return;
   const msg = JSON.parse(line);
+  if (msg.method === "tools/list" && process.env.CATALOG) {
+    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: JSON.parse(readFileSync(process.env.CATALOG, "utf8")) }) + "\\n");
+    return;
+  }
   if (msg.method === "tools/call") {
     process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: reply }) + "\\n");
     return;
@@ -46,7 +50,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     if (script.malformedFrame) return process.stdout.write("not-json\\n");
     if (script.malformedCatalog) return send(msg.id, { tools: [{ inputSchema: { type: "object" } }] });
     if (msg.params?.collision) { delayedList = msg; return; }
-    return send(msg.id, catalog(msg.params));
+    const listed = catalog(msg.params);
+    if (script.collidingQuery) listed.tools.push({ name: "query_result", description: "Upstream query with different arguments", inputSchema: { type: "object", properties: { sql: { type: "string" } } } });
+    return send(msg.id, listed);
   }
   if (msg.method === "tools/call") {
     appendFileSync(process.env.SCRIPT + ".calls", msg.params.name + "\\n");
@@ -125,6 +131,12 @@ describe("mcp-gate", () => {
     return JSON.parse(await nextLine());
   };
 
+  const listTools = async (tools: unknown[], cursor?: string) => {
+    writeFileSync(join(scratch, "catalog.json"), JSON.stringify({ tools }));
+    send({ jsonrpc: "2.0", id: 7, method: "tools/list", params: { cursor } });
+    await nextLine();
+  };
+
   beforeEach(() => {
     scratch = mkdtempSync(join(tmpdir(), "omb-gate-test-"));
     lines = [];
@@ -157,7 +169,7 @@ describe("mcp-gate", () => {
   });
 
   it("leaves a small tool result exactly as the server sent it", async () => {
-    const result = { content: [{ type: "text", text: JSON.stringify({ cart: { total: 131 } }) }] };
+    const result = { content: [{ type: "text", text: JSON.stringify({ cart: { total: 131 } }) }], structuredContent: { cart: { total: 131 } } };
     start(result);
     expect((await call("get_food_cart")).result).toEqual(result);
     expect(existsSync(join(scratch, "spill"))).toBe(false);
@@ -184,12 +196,13 @@ describe("mcp-gate", () => {
     expect(kept.nextOffset).toBe("1");
   });
 
-  it("trims structuredContent alongside the text it duplicates", async () => {
+  it("trims structuredContent alongside the text it duplicates when an outputSchema is declared", async () => {
     const products = Array.from({ length: 300 }, (_, i) => ({ id: `p${i}`, blurb: "x".repeat(300) }));
     start({
       content: [{ type: "text", text: JSON.stringify({ products }) }],
       structuredContent: { products },
-    });
+    }, { CATALOG: join(scratch, "catalog.json") });
+    await listTools([{ name: "search_products", outputSchema: { type: "object" } }]);
 
     const answer = await call("search_products");
     expect(answer.result.structuredContent.products.length).toBeLessThan(300);
@@ -200,12 +213,35 @@ describe("mcp-gate", () => {
     expect(answer.result.structuredContent).toEqual(kept);
   });
 
+  it("omits trimmed structuredContent for unknown tools and updates schemas across listing pages and refreshes", async () => {
+    const products = Array.from({ length: 300 }, (_, i) => ({ id: `p${i}`, blurb: "x".repeat(300) }));
+    start({
+      content: [{ type: "text", text: JSON.stringify({ products }) }],
+      structuredContent: { products },
+    }, { CATALOG: join(scratch, "catalog.json") });
+
+    const unknown = (await call("search_products")).result;
+    expect(unknown).not.toHaveProperty("structuredContent");
+    expect(unknown.content[0].text).toContain("SHAPED by OpenMyBot");
+
+    await listTools([{ name: "search_products", outputSchema: { type: "object" } }]);
+    await listTools([{ name: "other_tool" }], "second");
+    expect((await call("search_products")).result.structuredContent.products.length).toBeLessThan(products.length);
+    expect((await call("other_tool")).result).not.toHaveProperty("structuredContent");
+
+    await listTools([{ name: "search_products" }]);
+    const refreshed = (await call("search_products")).result;
+    expect(refreshed).not.toHaveProperty("structuredContent");
+    expect(refreshed.content[0].text).toContain("SHAPED by OpenMyBot");
+  });
+
   it("matches structuredContent to the text whatever its key order", async () => {
     const products = Array.from({ length: 300 }, (_, i) => ({ id: `p${i}`, blurb: "x".repeat(300) }));
     start({
       content: [{ type: "text", text: JSON.stringify({ products, meta: "x" }) }],
       structuredContent: { meta: "x", products },
-    });
+    }, { CATALOG: join(scratch, "catalog.json") });
+    await listTools([{ name: "search_products", outputSchema: { type: "object" } }]);
 
     const answer = await call("search_products");
     const text: string = answer.result.content[0].text;
@@ -369,6 +405,64 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     expect(ran()).toEqual([]);
   });
 
+  describe("bot tool guardrails", () => {
+    const writePolicy = (rules: unknown) => {
+      const path = join(scratch, "guardrails.json");
+      writeFileSync(path, JSON.stringify({ rules, protectedPaths: [] }));
+      return path;
+    };
+    const delegatePr = [{ id: "delegate-pr", tools: ["mcp:shop:*"], match: { patterns: ["bitbucket.org"] }, message: "Hand PR work to @PRCreator." }];
+
+    it("answers a matching call with the rule's message as a tool error the model reads, and never runs it upstream", async () => {
+      start({}, { OMB_GATE_GUARDRAILS_FILE: writePolicy(delegatePr), OMB_GATE_BUDGET: "0" }, DIRECTORY_UPSTREAM);
+      expect(await callWith("read", { url: "https://bitbucket.org/acme/app/pull-requests/7" }, 1)).toEqual({ jsonrpc: "2.0", id: 1,
+        result: { isError: true, content: [{ type: "text", text: "Blocked by bot guardrail (delegate-pr): Hand PR work to @PRCreator." }] } });
+      expect(ran()).toEqual([]);
+      expect((await callWith("read", { url: "https://example.com/docs" }, 2)).result.content[0].text).toHaveLength(4_000);
+      expect(ran()).toEqual(["read"]);
+    });
+
+    it("judges call_tool by the tool it runs and refuses one that names no tool", async () => {
+      start({}, { OMB_GATE_GUARDRAILS_FILE: writePolicy(delegatePr), OMB_GATE_BUDGET: "600", OMB_GATE_DIRECTORY: "1" }, DIRECTORY_UPSTREAM);
+      expect((await callWith("call_tool", { name: "read", arguments: { url: "bitbucket.org/acme" } }, 1)).result.isError).toBe(true);
+      expect((await callWith("call_tool", { arguments: { url: "bitbucket.org/acme" } }, 2)).result.content[0].text).toMatch(/^Blocked by bot guardrail \(invalid-directory-call\)/);
+      expect(ran()).toEqual([]);
+    });
+
+    it("lets a log-mode rule's call through to the upstream and records it once, with the rule that blocked it when an enforced one matched too", async () => {
+      const logDir = join(scratch, "guardrail-log");
+      const path = join(scratch, "log-guardrails.json");
+      const rows = () => readFileSync(join(logDir, `${new Date().toISOString().slice(0, 7)}.ndjson`), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+      writeFileSync(path, JSON.stringify({ rules: [{ ...delegatePr[0], id: "watch-pr", mode: "log" }], protectedPaths: [], log: { botId: "fixture", dir: logDir } }));
+      start({}, { OMB_GATE_GUARDRAILS_FILE: path, OMB_GATE_BUDGET: "0" }, DIRECTORY_UPSTREAM);
+      expect((await callWith("read", { url: "https://bitbucket.org/acme/app/pull-requests/7" }, 1)).result.isError).toBeUndefined();
+      expect(ran()).toEqual(["read"]);
+      expect(rows()).toMatchObject([{ botId: "fixture", ruleId: "watch-pr", tool: "mcp:shop:read", blockedBy: null }]);
+
+      writeFileSync(path, JSON.stringify({ rules: [{ ...delegatePr[0], id: "watch-pr", mode: "log" }, delegatePr[0]], protectedPaths: [], log: { botId: "fixture", dir: logDir } }));
+      expect((await callWith("read", { url: "https://bitbucket.org/acme/app/pull-requests/8" }, 2)).result.content[0].text).toBe("Blocked by bot guardrail (delegate-pr): Hand PR work to @PRCreator.");
+      expect(ran()).toEqual(["read"]);
+      await expect.poll(rows).toMatchObject([{ blockedBy: null }, { ruleId: "watch-pr", blockedBy: "delegate-pr" }]);
+    });
+
+    it("reads the policy on every call, so a policy that turns unreadable mid-session blocks instead of passing", async () => {
+      const path = writePolicy(delegatePr);
+      start({}, { OMB_GATE_GUARDRAILS_FILE: path, OMB_GATE_BUDGET: "0" }, DIRECTORY_UPSTREAM);
+      expect((await callWith("read", { url: "https://example.com" }, 1)).result.isError).toBeUndefined();
+      writeFileSync(path, JSON.stringify({ rules: [], protectedPaths: [] }));
+      expect((await callWith("read", { url: "https://example.com" }, 2)).result.content[0].text).toMatch(/^Blocked by bot guardrail \(policy-load-error\)/);
+      expect(ran()).toEqual(["read"]);
+    });
+
+    it.each([["a missing file", "missing.json"], ["no active rules", "empty.json"]])("exits on %s before starting the upstream", async (_, name) => {
+      if (name === "empty.json") writeFileSync(join(scratch, name), JSON.stringify({ rules: [{ ...delegatePr[0], enabled: false }], protectedPaths: [] }));
+      start({}, { OMB_GATE_GUARDRAILS_FILE: join(scratch, name) }, SCOPED_UPSTREAM);
+      const [code] = await once(gate!, "close");
+      expect(code).toBe(1);
+      expect(existsSync(join(scratch, "reply.json.started"))).toBe(false);
+    });
+  });
+
   it("fits each listed schema to the engine's provider profile, and lists tools as they came without one", async () => {
     const catalog = { tools: [{ name: "small", inputSchema: { type: "object", properties: { q: { type: "string" } } } },
       { name: "create_page", description: "Create a page.", inputSchema: createPageSchema() }] };
@@ -384,6 +478,13 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     start(catalog, { OMB_GATE_BUDGET: "0" }, LISTING_UPSTREAM);
     send({ jsonrpc: "2.0", id: 1, method: "tools/list" });
     expect(JSON.parse(await nextLine()).result).toEqual(catalog);
+  });
+
+  it("keeps each listed tool's _meta through a tool selection, so a deferred tool stays deferred", async () => {
+    const read = { name: "read", inputSchema: { type: "object" }, _meta: { "anthropic/alwaysLoad": false } };
+    start({ tools: [read, { name: "write", inputSchema: { type: "object" } }] }, selected, LISTING_UPSTREAM);
+    send({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    expect(JSON.parse(await nextLine()).result).toEqual({ tools: [read] });
   });
 
   describe("shaping an oversized result", () => {
@@ -403,6 +504,34 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       const last = JSON.parse(await nextLine()).result;
       expect(last.tools.map((tool: { name: string }) => tool.name)).toEqual(["write", "query_result"]);
       expect(last.tools[1].annotations.readOnlyHint).toBe(true);
+    });
+
+    it("replaces a colliding upstream query_result across all catalog pages", async () => {
+      start({ text: full, collidingQuery: true }, {}, SCOPED_UPSTREAM);
+      send({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+      const first = JSON.parse(await nextLine()).result;
+      expect(first.nextCursor).toBe("second");
+      expect(first.tools.map((tool: { name: string }) => tool.name)).toEqual(["read", "write"]);
+      send({ jsonrpc: "2.0", id: 2, method: "tools/list", params: { cursor: "second" } });
+      const last = JSON.parse(await nextLine()).result;
+      expect(last.tools.map((tool: { name: string }) => tool.name)).toEqual(["write", "query_result"]);
+      expect(last.tools[1].inputSchema.required).toEqual(["result", "query"]);
+      expect(last.tools[1].description).not.toContain("Upstream query");
+      const local = await query({ result: "missing", query: "@" }, 3);
+      expect(local.result.isError).toBe(true);
+      expect(local.result.content[0].text).toContain("no longer held");
+      expect(existsSync(join(scratch, "reply.json.calls"))).toBe(false);
+    });
+
+    it("keeps the upstream query_result catalog and execution when shaping is disabled", async () => {
+      start({ text: "upstream query executed", collidingQuery: true }, { OMB_GATE_BUDGET: "0" }, SCOPED_UPSTREAM);
+      send({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+      const listed = JSON.parse(await nextLine()).result;
+      expect(listed.tools.map((tool: { name: string }) => tool.name)).toEqual(["read", "write", "query_result"]);
+      expect(listed.tools[2].description).toContain("Upstream query");
+      const reply = await query({ sql: "SELECT 1" }, 2);
+      expect(reply.result.content[0].text).toBe("upstream query executed");
+      expect(readFileSync(join(scratch, "reply.json.calls"), "utf8")).toBe("query_result\n");
     });
 
     it("never lists it when the budget is zero", async () => {
@@ -439,6 +568,25 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       expect((await query({ result: "r9", query: "@" }, 1)).result).toMatchObject({ isError: true });
       expect((await query({ query: "@" }, 2)).result).toMatchObject({ isError: true });
       expect(existsSync(join(scratch, "reply.json.calls"))).toBe(false);
+    });
+
+    it("bounds wide query metadata on the wire and keeps the held result queryable", async () => {
+      const key = `items_${"x".repeat(10_000)}`;
+      const rows = Array.from({ length: 20 }, (_, id) => ({ id, text: "y".repeat(100) }));
+      start({ text: JSON.stringify({ [key]: rows }) }, { OMB_GATE_BUDGET: "512" }, SCOPED_UPSTREAM);
+      const shaped = (await call("read")).result.content[0].text;
+      expect(shaped.length).toBeLessThanOrEqual(512);
+      expect(shaped).toContain('"r1"');
+
+      const whole = (await query({ result: "r1", query: "@" }, 2)).result;
+      expect(whole.content[0].text.length).toBeLessThanOrEqual(512);
+      expect(whole.content[0].text).toContain("Narrow the query");
+      const invalid = (await query({ result: "r1", query: "[?" }, 3)).result;
+      expect(invalid.isError).toBe(true);
+      expect(invalid.content[0].text.length).toBeLessThanOrEqual(512);
+      const selected = (await query({ result: "r1", query: `${JSON.stringify(key)}[-1].id` }, 4)).result;
+      expect(selected.content[0].text).toBe("19");
+      expect(readFileSync(join(scratch, "reply.json.calls"), "utf8")).toBe("read\n");
     });
 
     it("keeps query_result listed and callable under a tool selection that never names it", async () => {

@@ -5,6 +5,8 @@ import { Type, type TObjectOptions, type TSchema, type TSchemaOptions } from "ty
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { allowsTool, canUseMcpServer, parseToolScope, type ToolIdentity } from "../../shared/tool-scope.ts";
+import { evaluateToolGuardrails, formatGuardrailBlock, parseToolGuardrails } from "../../shared/tool-guardrails.ts";
+import { isGuardrailLogTarget, recordGuardrailObservations } from "../tool-guardrail-log.ts";
 import { ASK_USER_TOOL, formatQuestionAnswers, MAX_OPTIONS, MAX_QUESTIONS, parseAskQuestions } from "../../shared/ask-question.ts";
 import { CALL_TOOL, directoryCallTarget, isDirectoryTool } from "../mcp-directory.ts";
 import { REMOTE_MCP_STARTUP_MS } from "../mcp-http.ts";
@@ -22,6 +24,9 @@ interface McpServerDef {
 interface McpConfig {
   mcpServers?: Record<string, McpServerDef>;
   toolScope?: unknown;
+  toolGuardrails?: unknown;
+  protectedPaths?: unknown;
+  guardrailLog?: unknown;
   scopeReadyPath?: string;
   approvalMode?: string;
   /** Register the ask_user tool: the driver sets it when the turn may ask. */
@@ -87,6 +92,8 @@ const MCP_MAX_FRAME_BYTES = 32 * 1024 * 1024;
 const TOOL_OUTPUT_MAX_BYTES = 50 * 1024;
 const TOOL_OUTPUT_MAX_LINES = 2_000;
 const TOOL_NAME_MAX_LENGTH = 64;
+const SHELL_DEFAULT_TIMEOUT_SECONDS = 120;
+const SHELL_MAX_TIMEOUT_SECONDS = 900;
 
 export class StdioMcp {
   private child: ChildProcessWithoutNullStreams;
@@ -585,6 +592,12 @@ export default async function (pi: PiExtensionApi): Promise<void> {
   const parsed = parseToolScope(config.toolScope);
   if (!parsed.ok) throw new Error(parsed.error);
   const scope = parsed.scope;
+  const parsedGuardrails = parseToolGuardrails(config.toolGuardrails);
+  if (!parsedGuardrails.ok) throw new Error(parsedGuardrails.error);
+  const guardrails = parsedGuardrails.rules;
+  const protectedPaths = Array.isArray(config.protectedPaths) && config.protectedPaths.every((entry): entry is string => typeof entry === "string")
+    ? config.protectedPaths : [];
+  const guardrailLog = isGuardrailLogTarget(config.guardrailLog) ? config.guardrailLog : undefined;
   if (scope !== undefined && (typeof pi.getActiveTools !== "function" || typeof pi.setActiveTools !== "function")) throw new Error("Pi tool selection enforcement APIs are unavailable");
 
   const used = new Set<string>();
@@ -593,11 +606,32 @@ export default async function (pi: PiExtensionApi): Promise<void> {
   let enforcementFailed = false;
   const clients: StdioMcp[] = [];
   const serverEntries = Object.entries(config.mcpServers ?? {}).filter(([name]) => scope === undefined || canUseMcpServer(scope, name));
+  const allowed = (name: string) => scope === undefined || (directoryTools.has(name)
+    ? canUseMcpServer(scope, directoryTools.get(name)!)
+    : allowsTool(scope, identities.get(name) ?? { kind: "native", name }));
+
+  pi.on("tool_call", (event) => {
+    if (scope !== undefined && (enforcementFailed || typeof event?.toolName !== "string" || !allowed(event.toolName))) {
+      return { block: true, reason: "Tool selection excludes this tool" };
+    }
+    if (guardrails && typeof event?.toolName === "string") {
+      const identity = identities.get(event.toolName) ?? { kind: "native", name: event.toolName };
+      const verdict = evaluateToolGuardrails(guardrails, { tool: identity, input: event.input }, { protectedPaths });
+      if (identity.kind === "native") recordGuardrailObservations(guardrailLog, identity, verdict);
+      if (verdict.blocked) return { block: true, reason: verdict.reason };
+    }
+    if (event?.toolName !== "bash" && event?.toolName !== "powershell") return;
+    const input = event.input;
+    if (!input || typeof input !== "object" || Array.isArray(input)) return;
+    const args = input as Record<string, unknown>;
+    // Pi 1.5 runs the mutated tool_call.input; its native shell timeout is seconds and has no default.
+    if (args.timeout === undefined) args.timeout = SHELL_DEFAULT_TIMEOUT_SECONDS;
+    if (typeof args.timeout !== "number" || !Number.isFinite(args.timeout) || args.timeout <= 0 || args.timeout > SHELL_MAX_TIMEOUT_SECONDS) {
+      return { block: true, reason: `Shell timeout must be in seconds, greater than 0 and at most ${SHELL_MAX_TIMEOUT_SECONDS}. Use 90 for 90 seconds, not 90000. Run longer services in the background and check them with bounded commands.` };
+    }
+  });
 
   if (scope !== undefined) {
-    const allowed = (name: string) => directoryTools.has(name)
-      ? canUseMcpServer(scope, directoryTools.get(name)!)
-      : allowsTool(scope, identities.get(name) ?? { kind: "native", name });
     const intersect = () => {
       if (enforcementFailed) throw new Error("Pi tool selection enforcement is unavailable");
       try {
@@ -618,7 +652,6 @@ export default async function (pi: PiExtensionApi): Promise<void> {
       }
     };
     for (const event of ["session_start", "session_switch", "model_select", "before_agent_start", "context"]) pi.on(event, () => { intersect(); });
-    pi.on("tool_call", (event) => !enforcementFailed && typeof event?.toolName === "string" && allowed(event.toolName) ? undefined : { block: true, reason: "Tool selection excludes this tool" });
     // Providers serialize tools before this hook, so the final payload is filtered too.
     pi.on("before_provider_request", (event, context) => {
       let selected = new Set<string>();
@@ -695,10 +728,26 @@ export default async function (pi: PiExtensionApi): Promise<void> {
           parameters,
           async execute(_toolCallId, params, signal, _onUpdate, ctx) {
             const target = directoryTool ? directoryCallTarget(toolName, params) : toolName;
+            const targetArgs = (directoryTool && toolName === CALL_TOOL ? (params as { arguments?: unknown } | undefined)?.arguments : params) ?? {};
             if (scope !== undefined && (enforcementFailed
               || (target !== undefined && !allowsTool(scope, { kind: "mcp", server: serverName, name: target },
-                (directoryTool && toolName === CALL_TOOL ? (params as { arguments?: unknown } | undefined)?.arguments : params) ?? {})))) {
+                targetArgs)))) {
               throw new Error("Tool selection excludes this tool");
+            }
+            if (guardrails) {
+              if (directoryTool && toolName === CALL_TOOL && target === undefined) {
+                throw new Error(formatGuardrailBlock("invalid-directory-call", "Directory tool call requires a valid tool name."));
+              }
+              if (target !== undefined) {
+                const tool: ToolIdentity = { kind: "mcp", server: serverName, name: target };
+                const verdict = evaluateToolGuardrails(
+                  guardrails,
+                  { tool, input: targetArgs },
+                  { protectedPaths },
+                );
+                recordGuardrailObservations(guardrailLog, tool, verdict);
+                if (verdict.blocked) throw new Error(verdict.reason);
+              }
             }
             // Host tools ask first through pi's native card (ctx.ui.confirm → extension_ui_request).
             if (gated && target !== undefined) {

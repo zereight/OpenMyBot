@@ -104,7 +104,7 @@ describe("sidebar bot threads", () => {
     }
   });
 
-  it("lists threads another bot opened in the same list, badged, next to every one of the person's own", () => {
+  it("keeps another bot's working or unread thread in the list with a badge, and folds its idle threads into one group", () => {
     const openedBy = { botId: "pepper", name: "Pepper", at: 1 };
     const own = Array.from({ length: 7 }, (_, index) => ({ threadId: `own-${index}`, title: `Own ${index}`, createdAt: 10 + index, busy: false, activity: "idle" as const }));
     const helpers = [
@@ -113,29 +113,32 @@ describe("sidebar bot threads", () => {
       { threadId: "review", title: "Review copy", createdAt: 5, busy: false, activity: "idle" as const, openedBy, unread: true },
     ];
     const markup = renderToStaticMarkup(threadList({ ...bot, threadId: "own-6", tasks: [...own, ...helpers] }));
-    expect(markup).not.toContain("data-sidebar-helper-threads");
     expect(markup).toContain('data-sidebar-thread-row="email"');
-    expect(markup).toContain('data-sidebar-thread-row="pricing"');
     expect(markup).toContain('data-sidebar-thread-row="review"');
-    expect(markup.match(/aria-label="opened by Pepper"/g)).toHaveLength(3);
-    expect(markup.indexOf('data-sidebar-thread-row="pricing"')).toBeLessThan(markup.indexOf('data-sidebar-thread-row="own-6"'));
+    expect(markup.match(/aria-label="opened by Pepper"/g)).toHaveLength(2);
+    expect(markup).toContain('data-sidebar-helper-threads=""');
+    expect(markup).toMatch(/Opened by bots<\/span><span[^>]*>1<\/span>/);
+    expect(markup).toContain('aria-expanded="false"');
+    expect(markup).not.toContain('data-sidebar-thread-row="pricing"');
     expect(markup).toContain('data-sidebar-thread-row="own-0"');
     expect(markup).not.toContain("Show all");
     const searched = renderToStaticMarkup(threadList({ ...bot, threadId: "own-6", tasks: [...own, ...helpers] }, "pricing"));
     expect(searched).toContain('data-sidebar-thread-row="pricing"');
+    expect(searched).not.toContain("data-sidebar-helper-threads");
   });
 
-  it("shows every bot-opened thread, with no Show all while nothing is archived", () => {
+  it("folds every idle bot-opened thread into the group, with no Show all while nothing is archived", () => {
     const openedBy = { botId: "pepper", name: "Pepper", at: 1 };
     const helpers = Array.from({ length: 5 }, (_, index) => ({ threadId: `h-${index}`, title: `Helper ${index}`, createdAt: 30 + index, busy: false, activity: "idle" as const, openedBy }));
     const own = [{ threadId: "mine", title: "Mine", createdAt: 1, busy: false, activity: "idle" as const }];
     const markup = renderToStaticMarkup(threadList({ ...bot, threadId: "mine", tasks: [...own, ...helpers] }));
-    expect(markup).toContain('data-sidebar-thread-row="h-0"');
-    expect(markup).toContain('data-sidebar-thread-row="h-4"');
+    expect(markup).toMatch(/Opened by bots<\/span><span[^>]*>5<\/span>/);
+    expect(markup).not.toContain('data-sidebar-thread-row="h-0"');
+    expect(markup).not.toContain('data-sidebar-thread-row="h-4"');
     expect(markup).not.toContain("Show all");
     const withArchived = renderToStaticMarkup(threadList({ ...bot, threadId: "mine", tasks: [...own, ...helpers, { threadId: "old", title: "Old", createdAt: 0, archivedAt: 5, busy: false, activity: "idle" as const }] }));
     expect(withArchived).not.toContain('data-sidebar-thread-row="old"');
-    expect(withArchived).toContain("Show all 7 threads");
+    expect(withArchived).toContain("Show all 2 threads");
   });
 
   it("exposes group history through the same nested thread rows and All threads picker", () => {
