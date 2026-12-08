@@ -127,6 +127,7 @@ async function runGit(args: string[], cwd?: string): Promise<string> {
     cwd,
     timeout: GIT_TIMEOUT_MS,
     maxBuffer: 1024 * 1024,
+    windowsHide: true,
   });
   return stdout.trim();
 }
@@ -172,7 +173,7 @@ async function cloneNodeModulesBestEffort(repoRoot: string, targetPath: string):
   const dst = join(targetPath, "node_modules");
   if (!existsSync(src) || existsSync(dst)) return undefined;
   try {
-    await execFileAsync("cp", ["-cR", src, dst], { timeout: CLONE_TIMEOUT_MS });
+    await execFileAsync("cp", ["-cR", src, dst], { timeout: CLONE_TIMEOUT_MS, windowsHide: true });
     return undefined;
   } catch (error) {
     try {
@@ -426,6 +427,7 @@ async function runWorktreeSetupCommands(opts: {
         env,
         timeout: opts.timeoutMs,
         maxBuffer: 1024 * 1024,
+        windowsHide: true,
       });
       commandsRun += 1;
     } catch (error) {

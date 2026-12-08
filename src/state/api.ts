@@ -7,6 +7,7 @@ import { noteRefusedRequest } from "../lib/session-ended";
 import { forgetSharedSession } from "../lib/session-reuse";
 import { serverErrorText } from "../lib/server-error";
 import { reportRendererDiagnostic } from "../lib/renderer-diagnostics";
+import { serverFetch } from "../lib/relay-server";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -42,7 +43,7 @@ export async function api<T = any>(path: string, init?: ApiInit): Promise<T> {
   if (writes) forgetSharedSession();
   let res: Response;
   try {
-    res = await fetch(path, {
+    res = await serverFetch(path, {
       ...rest,
       headers: sent,
       signal: timeoutMs === undefined

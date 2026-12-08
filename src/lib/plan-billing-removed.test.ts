@@ -30,6 +30,7 @@ const REMOVED = [
   "src/usage-meter-preview.tsx",
   "src/components/BoatOffer.tsx",
   "src/components/CloudAddDialog.tsx",
+  "src/components/CloudOfferPopup.tsx",
   "src/components/CloudTrialIntro.tsx",
   "src/components/CloudTrialNotice.tsx",
   "src/components/cloud-buy/AddCloudFlow.tsx",
@@ -40,6 +41,7 @@ const REMOVED = [
   "src/components/cloud-buy/PayScreen.tsx",
   "src/components/cloud-buy/SetupScreen.tsx",
   "src/lib/cloud-add-web.ts",
+  "src/lib/cloud-offer-popup.ts",
 ];
 
 describe("plan billing stays removed from this fork", () => {

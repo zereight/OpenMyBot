@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bot, Task } from "@/state/store";
+import { pickOption } from "@/testing/select";
 
 const fixture = vi.hoisted(() => ({ dispatch: vi.fn(), api: vi.fn(), bots: [] as Bot[] }));
 vi.mock("@/lib/cloud-guest", () => ({ useCanWriteIn: (_threadId: string, level?: string) => level !== "view" }));
@@ -53,15 +54,13 @@ describe("ThreadBoard", () => {
     expect(fixture.dispatch).toHaveBeenCalledWith({ type: "revealThread", threadId: "ask" });
   });
 
-  it("narrows to one team and lists it only when there is more than one", () => {
+  it("narrows to one team and lists it only when there is more than one", async () => {
     fixture.bots = [bot("ada", [task("a1")], { section: "Design" }), bot("bob", [task("b1")])];
     const teams = [{ key: "", name: "General" }, { key: "Design", name: "Design" }];
     render(createElement(ThreadBoard, { bots: fixture.bots, teams }));
-    const select = host.querySelector<HTMLSelectElement>("#board-team")!;
     expect(host.textContent).toContain("Title a1");
     expect(host.textContent).toContain("Title b1");
-    select.value = "Design";
-    flushSync(() => select.dispatchEvent(new Event("change", { bubbles: true })));
+    await pickOption("#board-team", "Design", host);
     expect(host.textContent).toContain("Title a1");
     expect(host.textContent).not.toContain("Title b1");
     flushSync(() => root.render(createElement(ThreadBoard, { bots: fixture.bots, teams: teams.slice(0, 1) })));
@@ -72,11 +71,7 @@ describe("ThreadBoard", () => {
     const teams = [{ key: "", name: "General" }, { key: "Design", name: "Design" }, { key: "Ops", name: "Ops" }];
     const lane = (key: string) => host.querySelector(`[data-board-team="${key}"]`)!;
     const lanesOf = () => [...host.querySelectorAll("[data-board-team]")].map((el) => el.getAttribute("data-board-team"));
-    const pick = (value: string) => {
-      const select = host.querySelector<HTMLSelectElement>("#board-team")!;
-      select.value = value;
-      flushSync(() => select.dispatchEvent(new Event("change", { bubbles: true })));
-    };
+    const pick = (value: string) => pickOption("#board-team", value, host);
 
     it("splits the board into one lane per team, each with its own columns", () => {
       fixture.bots = [
@@ -103,15 +98,15 @@ describe("ThreadBoard", () => {
       expect(lane("Gone").textContent).toContain("Title z1");
     });
 
-    it("goes back to one plain board once a single team is chosen", () => {
+    it("goes back to one plain board once a single team is chosen", async () => {
       fixture.bots = [bot("ada", [task("a1")], { section: "Design" }), bot("bob", [task("b1")])];
       render(createElement(ThreadBoard, { bots: fixture.bots, teams }));
-      pick("Design");
+      await pick("Design");
       expect(lanesOf()).toEqual([]);
       expect(host.querySelectorAll("[data-board-column]")).toHaveLength(6);
       expect(host.textContent).toContain("Title a1");
       expect(host.textContent).not.toContain("Title b1");
-      pick("");
+      await pick("");
       expect(lanesOf()).toEqual(["", "Design"]);
     });
 

@@ -13,7 +13,7 @@ import {
   type WorkflowNodeKind,
   type WorkflowOption,
   type WorkflowPermission,
-} from "./types.ts";
+} from "../../shared/workflow-types.ts";
 
 export interface WorkflowModelTargetSpec {
   instance_id: string;

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { DATA_DIR } from "./config.ts";
+import { addHeldSecretScrubber, HELD_SECRET_MASK } from "../shared/redact.ts";
 import { factIdentity, isExpired, isMemoryDate, lineFactIdentity, notebookIdentities, parseMemoryEntries, withoutExpired } from "./memory-entries.ts";
 import { mergeTopicText, parseTopicHeader, renderTopicIndex, symptomWords, TOPIC_INDEX_FIX_SLOTS, TOPIC_INDEX_MAX_CHARS, TOPIC_INDEX_MAX_TOPICS, topicWords } from "./memory-topics.ts";
 import { closeMessageDb } from "./message-db.ts";
@@ -188,6 +189,16 @@ describe("memory with until dates and topics, on disk", () => {
     expect(after?.text).not.toContain("Exams this weekend");
     expect(after?.text).toContain("Likes tea");
     expect(after?.expired).toBe(1);
+  });
+
+  it("masks a new memory entry for the bot that wrote it", () => {
+    const remove = addHeldSecretScrubber((text, botId) => botId === BOT ? text.replaceAll("pear", HELD_SECRET_MASK) : text);
+    try {
+      const owner = updateMemory(BOT, { action: "append", text: "The word is pear." }, { now: new Date(2026, 8, 10, 12) });
+      expect(owner.ok && owner.entry).toContain(HELD_SECRET_MASK);
+      const other = updateMemory("bot-other", { action: "append", text: "The word is pear." }, { now: new Date(2026, 8, 10, 12) });
+      expect(other.ok && other.entry).toContain("The word is pear.");
+    } finally { remove(); }
   });
 
   it("lists topic notes with their aliases in the prompt, and search finds a topic by alias", () => {

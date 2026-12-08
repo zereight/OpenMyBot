@@ -1,19 +1,22 @@
 import type { SettingsPageId } from "../settings-index";
 import { AccountPage, PlanPage } from "./AccountPages";
-import { AppPage, AppearancePage, GeneralPage } from "./AppPages";
+import { AppPage, AppearancePage, GeneralPage, PrivacyPage } from "./AppPages";
 import { DataPage, ImportExportPage, InstallationsPage, PeoplePage, SpendingPage, VaultPage } from "./DataPages";
-import { PhonePage } from "./PhonePage";
+import { DevicesPage } from "./DevicesPage";
+import { FeaturesPage } from "./FeaturesPage";
 import { AiPage, BotsPage, DesktopsPage, OverviewPage } from "./PlacePages";
+import { StoragePage } from "./StoragePage";
 
 const PAGES: Record<SettingsPageId, () => React.ReactNode> = {
   overview: OverviewPage,
-  phone: PhonePage,
+  devices: DevicesPage,
   ai: AiPage,
   bots: BotsPage,
   desktops: DesktopsPage,
   vault: VaultPage,
   usage: SpendingPage,
   transfer: ImportExportPage,
+  storage: StoragePage,
   data: DataPage,
   people: PeoplePage,
   installations: InstallationsPage,
@@ -22,6 +25,8 @@ const PAGES: Record<SettingsPageId, () => React.ReactNode> = {
   app: AppPage,
   general: GeneralPage,
   appearance: AppearancePage,
+  privacy: PrivacyPage,
+  features: FeaturesPage,
 };
 
 export function SettingsPageBody({ page }: { page: SettingsPageId }) {

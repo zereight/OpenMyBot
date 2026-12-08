@@ -7,7 +7,7 @@ import { checkWorkflowGraph } from "../workflows/check.ts";
 import { graphFromSpec, specFromGraph } from "../workflows/graph-spec.ts";
 import type { WorkflowRunner } from "../workflows/runner.ts";
 import type { WorkflowStore } from "../workflows/store.ts";
-import { WORKFLOW_PERMISSIONS, type Workflow, type WorkflowGraph, type WorkflowPermission, type WorkflowRun } from "../workflows/types.ts";
+import { WORKFLOW_PERMISSIONS, type Workflow, type WorkflowGraph, type WorkflowPermission, type WorkflowRun } from "../../shared/workflow-types.ts";
 import type { HelperToolContext } from "./helper-tools.ts";
 import { PASS } from "./table.ts";
 

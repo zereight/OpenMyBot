@@ -104,7 +104,7 @@ export const DigestChip = memoInLocale(function DigestChip({ message }: { messag
           {t("trace.view")}
         </button>
       </span>
-      <MemoryReceipt message={message} />
+      {digest.memory.length > 0 && <MemoryReceipt message={message} />}
       {tracing && <TraceDialog id={traceRootId(digest.threadId, digest.turnId)} at={digest.at} onClose={() => setTracing(false)} />}
     </div>
   );
