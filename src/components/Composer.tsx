@@ -39,7 +39,7 @@ import {
 } from "@/lib/drafts";
 import { inMentionSections, MentionMenu, teammateChoices, typedSpaceAgain, unmatchedMention, type MentionChoice } from "./MentionMenu"; import { useTeammates } from "@/state/team-people"; import { hiddenFromSidebar, useViewerEmail } from "@/lib/default-bot"; import { useMayAct } from "./SharedQueueLine";
 import { SlashCommandMenu } from "./SlashCommandMenu"; import { ComposerFailedSends } from "./ComposerFailedSends";
-import { FrequentSkillChips } from "./FrequentSkillChips";
+import { ComposerSkillChips } from "./FrequentSkillChips";
 import { MentionTextarea } from "./MentionTextarea"; import { useSuggestedReply } from "./use-suggested-reply"; import { SUGGESTION_HINT_ID, SuggestedReplyGhost } from "./SuggestedReplyGhost";
 import { ComposerAttachments, localPathForFile, pathForFile } from "./ComposerAttachments";
 import { PointedChips } from "./app/PointedChips"; import { SetupRequestChip, setupRequestPlaceholder } from "./SetupOffer";
@@ -101,11 +101,9 @@ import {
   replaceComposerSlashTrigger,
   skillSlashCommands,
   slashCommandMatches,
-  withSkillCall,
   type ComposerSlashCommand,
 } from "@/lib/composer-commands";
 import { useSlashSkills } from "@/lib/use-slash-skills";
-import { useFrequentSkills } from "@/lib/use-frequent-skills";
 import { randomUuid } from "@/lib/random-uuid";
 import { conversationCommands, useComposerThreadCommand } from "./use-composer-thread-command";
 
@@ -323,8 +321,6 @@ export function Composer({
   const slash = composerSlashTrigger(text, caret);
   const locale = activeLocale();
   const slashSkills = useSlashSkills(group || isPlaceId(bot?.id) ? undefined : bot?.id, threadId, Boolean(slash) && slash?.start !== dismissedSlashAt);
-  const lastSlashLineId = bot && !group ? visibleMessages(bot).findLast((line) => line.role === "user" && line.text?.includes("/"))?.id : undefined;
-  const frequentSkills = useFrequentSkills(group || isPlaceId(bot?.id) ? undefined : bot?.id, threadId, lastSlashLineId);
   const canLearn = skillAuthoringEnabled(state.config) && !isPlaceId(bot?.id) &&
     (group ? (members ?? []).some((member) => supportsAgents(state.instances, member)) : supportsAgents(state.instances, bot));
   const commandCandidates = useMemo(() => {
@@ -435,8 +431,7 @@ export function Composer({
     setChannelMode("chat");
     requestAnimationFrame(() => { inputRef.current?.focus(); inputRef.current?.setSelectionRange(learn.length, learn.length); });
   };
-  const callSkill = (name: string) => {
-    const next = withSkillCall(text, name);
+  const callSkill = (next: { text: string; caret: number }) => {
     if (next.text !== text) editText(next.text);
     setCaret(next.caret);
     requestAnimationFrame(() => { inputRef.current?.focus(); inputRef.current?.setSelectionRange(next.caret, next.caret); });
@@ -774,10 +769,8 @@ export function Composer({
           onPendingChange={(pending) => changeDraftAttachmentPending(draftId, pending)}
           uploadImage={uploadImage}
         />
-        {!locked && <FrequentSkillChips skills={frequentSkills} onPick={callSkill} onOpenFolder={() => {
-          setDismissedSlashAt(slash?.start ?? null);
-          setDismissedAt(mention?.start ?? null);
-        }} />}
+        {!locked && <ComposerSkillChips bot={group || isPlaceId(bot?.id) ? undefined : bot} threadId={threadId} text={text} onEdit={callSkill}
+          onOpenFolder={() => { setDismissedSlashAt(slash?.start ?? null); setDismissedAt(mention?.start ?? null); }} />}
         <QueuedComposerMessages
           items={queuedMessages}
           oneThreadPerBot={state.config?.cloudStarter === true}
