@@ -116,6 +116,29 @@ describe("groupGoalCoordinatorInstructions harness note", () => {
   });
 });
 
+describe("groupGoalCoordinatorInstructions done check", () => {
+  const team = {
+    goal: "Make the parser 10x faster without breaking a test",
+    members: [{ id: "lead", name: "Lead" }, { id: "scout", name: "Scout" }],
+    maxTurns: 13,
+  };
+  const solo = { ...team, members: [{ id: "solo-id", name: "Solo" }], solo: true };
+  const stateTheCheck = "naming the check that will show this goal is done";
+  const holdTheBar = `Do not quietly narrow the goal to an easier version. Use status "completed" only when`;
+
+  it.each([["a room", team], ["a one-on-one chat", solo]])("in %s the first turn states a checkable done criterion", (_, args) => {
+    const first = groupGoalCoordinatorInstructions({ ...args, turn: 1, remainingTurns: 12 });
+    expect(first).toContain(stateTheCheck);
+    expect(first).toContain(holdTheBar);
+  });
+
+  it.each([["a room", team], ["a one-on-one chat", solo]])("in %s later turns keep the bar without restating the criterion", (_, args) => {
+    const later = groupGoalCoordinatorInstructions({ ...args, turn: 3, remainingTurns: 10 });
+    expect(later).not.toContain(stateTheCheck);
+    expect(later).toContain(holdTheBar);
+  });
+});
+
 const envelope = (decision: Record<string, string>) =>
   `Update.\n${GROUP_GOAL_CONTROL_OPEN}${JSON.stringify(decision)}${GROUP_GOAL_CONTROL_CLOSE}`;
 const settled = (replyText: string): GoalStepResult => ({ ran: true, replyText, outcome: "settled" });
