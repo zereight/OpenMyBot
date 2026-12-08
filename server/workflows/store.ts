@@ -10,7 +10,7 @@ import {
   type WorkflowGraph,
   type WorkflowPermission,
   type WorkflowRun,
-} from "./types.ts";
+} from "../../shared/workflow-types.ts";
 
 const DEFAULT_DOCUMENT =
   "You are responsible for running this workflow accurately and concisely. Follow each step's prompt and keep outputs structured for downstream steps.";

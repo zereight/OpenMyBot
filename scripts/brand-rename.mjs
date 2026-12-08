@@ -46,9 +46,9 @@ export const KEEP = [
   /X-OpenMausBot-[\w-]*/,
   /com\.OpenMausBot[\w.-]*/,
   // names that come from the OS product name (kept together with productName)
-  /OpenMausBot\.(?:app|exe|AppImage|dmg|deb|zip|msi|pkg|rpm|blockmap)\b/,
+  /OpenMausBot\\*\.(?:app|exe|AppImage|dmg|deb|zip|msi|pkg|rpm|blockmap)\b/,
   /OpenMausBot-(?:\$|%|\{|\*|\d|arm64|x64|amd64|setup|mac|linux|win)/,
-  /(?:Support|Roaming|Local|\.config|Logs|Caches|Applications|Programs|Program Files|MacOS|opt|release)\/OpenMausBot\b/,
+  /(?:Support|Roaming|Local|\.config|Logs|Caches|Applications|Programs|Program Files|MacOS|opt|release)\\*\/OpenMausBot\b/,
   /OpenMausBot Safe Storage/,
   // protocol strings shared with the iOS app and other servers (case-insensitive schemes and hosts)
   /OpenMausBot phone credential/,

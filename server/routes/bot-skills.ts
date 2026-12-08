@@ -1,22 +1,34 @@
 import { z } from "zod";
 
 import { skillMentions } from "../../shared/skill-command.ts";
-import type { SkillsLibrarySkillWire } from "../../shared/wire.ts";
+import type { SkillsLibrarySkillUsageWire } from "../../shared/skill-usage.ts";
 import type { AppConfig } from "../config.ts";
-import { setImportedSkillEnabled } from "../imported-skills.ts";
+import { purgeImportedSkill, readImportedSkills, removeImportedSkillForBot, setImportedSkillEnabled } from "../imported-skills.ts";
 import { typedSlashLines, type TypedSlashLine } from "../message-db-typed-lines.ts";
 import { setNativeSkillEnabled } from "../native-skill-choices.ts";
 import { botSkillTemplateSchema } from "../new-bot-defaults.ts";
 import type { RequestAuth } from "../request-auth.ts";
-import { fetchSkillFromSource } from "../skill-fetch.ts";
-import { skillImportSummary } from "../skill-folder.ts";
-import { installLibrarySkill, librarySkillOptOuts, listLibrarySkills, readLibrarySkillFile, readSkillLibraryIndex, setLibrarySkillEveryBot, setLibrarySkillOptOut, setLibrarySkillReviewState, skillsLibraryEnabled, unassignLibrarySkill } from "../skill-library.ts";
-import {
+import { fetchSkillFromSource, skillImportToken } from "../skill-fetch.ts";
+import { planSkillFolder, SKILL_FOLDER_LIMITS, skillImportSummary } from "../skill-folder.ts";
+import { installLibrarySkill, librarySkillOptOuts, listLibrarySkills, readLibrarySkillFile, readSkillLibraryIndex, setLibrarySkillEveryBot, setLibrarySkillOptOut, setLibrarySkillReviewState, renameLibrarySkill, skillsLibraryEnabled, unassignLibrarySkill } from "../skill-library.ts";import {
   installSkill, listBotSkillsWithOrigin, listSkills, listStagedSkillWrites, parseSkillMd, removeSkill, scanSkillText, setSkillEnabled,
   type SkillListing, type StagedSkillWrite,
 } from "../skills.ts";
 import type { BotRecord, Store } from "../store.ts";
+import { githubAudience } from "./github-sign-in.ts";
+import { withAllBotsOffer } from "./skills-for-all-bots.ts";
+import { renameSkillUsage, skillUsageFor } from "../skill-usage.ts";
 import { PASS, type RouteHandler } from "./table.ts";
+
+const base64Length = (bytes: number) => Math.ceil(bytes / 3) * 4;
+const LOCAL_FOLDER_BODY_MAX = base64Length(SKILL_FOLDER_LIMITS.bytes) + 512 * 1024;
+const localFolderUpload = z.strictObject({
+  files: z.array(z.strictObject({
+    path: z.string().min(1).max(SKILL_FOLDER_LIMITS.depth * 256 - 1),
+    base64: z.string().max(base64Length(SKILL_FOLDER_LIMITS.fileBytes)),
+    executable: z.boolean(),
+  })).max(SKILL_FOLDER_LIMITS.files),
+});
 
 export interface BotSkillsRouteDeps {
   store: Store;
@@ -26,6 +38,7 @@ export interface BotSkillsRouteDeps {
   stagedSkillListing(staged: StagedSkillWrite): Omit<StagedSkillWrite, "files" | "baseSha256" | "baseAppliedStageId">;
   sees(auth: RequestAuth, threadId: string): boolean;
   ownLine(auth: RequestAuth): (senderId: string | null) => boolean;
+  team: boolean;
 }
 
 const FREQUENT_SKILLS = 5;
@@ -42,7 +55,7 @@ function mostUsedSkills(lines: readonly TypedSlashLine[]): string[] {
 }
 
 export function createBotSkillsRoutes(deps: BotSkillsRouteDeps): RouteHandler {
-  const { store, cfg, listBotSkills, readBotSkillFile, stagedSkillListing, sees, ownLine } = deps;
+  const { store, cfg, listBotSkills, readBotSkillFile, stagedSkillListing, team, sees, ownLine } = deps;
   const botSkills = (bot: BotRecord, threadId: string) => {
     if (!skillsLibraryEnabled(cfg)) return { skills: listBotSkills(bot, threadId) };
     const { skills, library } = listBotSkillsWithOrigin(bot.id, bot.assignedSkills);
@@ -94,13 +107,33 @@ export function createBotSkillsRoutes(deps: BotSkillsRouteDeps): RouteHandler {
       if (!bot) return json(res, 404, { error: "no such bot" });
       const listed = botSkills(bot, askedThread(bot, url.searchParams.get("threadId")));
       const staged = listStagedSkillWrites(m[1]).map(stagedSkillListing);
-      return json(res, 200, "library" in listed ? { ...listed, assignedSkills: bot.assignedSkills, staged } : { ...listed, staged });
+      if ("library" in listed) return json(res, 200, { skills: withAllBotsOffer(bot, auth, listed.skills), library: listed.library, assignedSkills: bot.assignedSkills, staged });
+      return json(res, 200, { skills: withAllBotsOffer(bot, auth, listed.skills), staged });
     }
     if (m && method === "POST") {
       if (!store.bot(m[1])) return json(res, 404, { error: "no such bot" });
+      if (url.searchParams.get("from") === "folder") {
+        const body = localFolderUpload.safeParse(await readBody(req, LOCAL_FOLDER_BODY_MAX));
+        if (!body.success) return json(res, 400, { error: "Expected the contents of one skill folder" });
+        let bytes = 0;
+        const entries = [];
+        for (const { path, base64, executable } of body.data.files) {
+          const content = Buffer.from(base64, "base64");
+          if (content.toString("base64") !== base64) return json(res, 400, { error: "Invalid skill file encoding" });
+          bytes += content.length;
+          if (content.length > SKILL_FOLDER_LIMITS.fileBytes || bytes > SKILL_FOLDER_LIMITS.bytes) {
+            return json(res, 413, { error: "The skill folder is too large" });
+          }
+          entries.push({ path, content, executable, kind: "file" as const, size: content.length });
+        }
+        const installed = installSkill(m[1], "Local folder", entries);
+        if ("error" in installed) return json(res, 422, { error: installed.error });
+        const { take, skipped } = planSkillFolder(entries);
+        return json(res, 201, { installed: [installed], imported: [skillImportSummary(installed.name, take, skipped)], errors: [] });
+      }
       const parsed = z.object({ source: z.string().min(1).max(2000) }).safeParse(await readBody(req));
       if (!parsed.success) return json(res, 400, { error: "source must be a GitHub or skills.sh URL, or owner/repo" });
-      const fetched = await fetchSkillFromSource(parsed.data.source);
+      const fetched = await fetchSkillFromSource(parsed.data.source, fetch, undefined, () => skillImportToken(githubAudience(auth, team)));
       if ("error" in fetched) return json(res, 422, { error: fetched.error });
       const results = fetched.skills.map((skill) => ({ skill, result: installSkill(m![1]!, skill.source, skill.files, skill.github) }));
       const errors = results.flatMap(({ result }) => ("error" in result ? [result.error] : []));
@@ -120,8 +153,9 @@ export function createBotSkillsRoutes(deps: BotSkillsRouteDeps): RouteHandler {
       const parsed = z.object({ enabled: z.boolean() }).safeParse(await readBody(req));
       if (!parsed.success) return json(res, 400, { error: "enabled must be true or false" });
       const bot = store.bot(m[1]);
-      // A skill from this computer that none of the bot's own or library skills shadows: this bot's switch for it.
-      if (bot && listBotSkills(bot).some((skill) => skill.name === m![2] && (skill as { origin?: string }).origin === "imported")) {
+      const shown = bot ? listBotSkills(bot).find((skill) => skill.name === m![2]) : undefined;
+      // A skill from this computer, listed or removed from this bot, that none of its own or library skills shadows.
+      if (bot && (shown ? (shown as { origin?: string }).origin === "imported" : Boolean(readImportedSkills()[m![2]!]))) {
         const result = setImportedSkillEnabled(bot.id, m[2]!, parsed.data.enabled);
         if ("error" in result) return json(res, 409, { error: result.error });
         return json(res, 200, { skill: result });
@@ -152,7 +186,19 @@ export function createBotSkillsRoutes(deps: BotSkillsRouteDeps): RouteHandler {
         }
       }
       const origin = (listBotSkills(bot).find((skill) => skill.name === name) as { origin?: string } | undefined)?.origin;
-      if (origin === "imported") return json(res, 404, { error: `"${name}" comes from this computer and can't be removed from one bot. Turn it off instead.` });
+      if (origin === "imported") {
+        const scope = url.searchParams.get("scope");
+        if (scope !== null && scope !== "bot" && scope !== "all-bots") return json(res, 400, { error: "scope must be bot or all-bots" });
+        if (scope === "all-bots") {
+          const purged = purgeImportedSkill(name);
+          if ("error" in purged) return json(res, 409, { error: purged.error });
+          removeImportedSkillForBot(bot.id, name);
+          return json(res, 200, { ok: true, scope: "all-bots", sourceFilesTouched: false });
+        }
+        const removedForBot = removeImportedSkillForBot(bot.id, name);
+        if ("error" in removedForBot) return json(res, 404, { error: removedForBot.error });
+        return json(res, 200, { ok: true, scope: "bot", sourceFilesTouched: false });
+      }
       if (origin === "native") return json(res, 404, { error: `"${name}" comes from this bot's engine and can't be removed here.` });
       return json(res, 404, { error: removed.error });
     }
@@ -161,8 +207,9 @@ export function createBotSkillsRoutes(deps: BotSkillsRouteDeps): RouteHandler {
     if (m && method === "GET") {
       if (!skillsLibraryEnabled(cfg)) return json(res, 404, { error: "skills library is not enabled" });
       const index = readSkillLibraryIndex();
-      const skills: SkillsLibrarySkillWire[] = listLibrarySkills()
-        .map((listing): SkillsLibrarySkillWire => ({
+      const usage = skillUsageFor();
+      const skills: SkillsLibrarySkillUsageWire[] = listLibrarySkills()
+        .map((listing): SkillsLibrarySkillUsageWire => ({
           name: listing.name,
           description: listing.description,
           source: listing.source,
@@ -177,6 +224,7 @@ export function createBotSkillsRoutes(deps: BotSkillsRouteDeps): RouteHandler {
           assignedBots: store.bots
             .filter((bot) => bot.assignedSkills?.includes(listing.name) || (index[listing.name]?.everyBot === true && !librarySkillOptOuts(bot.id).has(listing.name)))
             .map((bot) => ({ id: bot.id, name: bot.name })),
+          ...(usage[listing.name] ? { usage: usage[listing.name] } : {}),
         }))
         .sort((a, b) => a.name.localeCompare(b.name));
       return json(res, 200, { skills });
@@ -209,12 +257,33 @@ export function createBotSkillsRoutes(deps: BotSkillsRouteDeps): RouteHandler {
     }
     if (m && method === "PATCH") {
       if (!skillsLibraryEnabled(cfg)) return json(res, 404, { error: "skills library is not enabled" });
-      const parsed = z.object({ enabled: z.boolean().optional(), everyBot: z.boolean().optional() })
-        .refine((body) => (body.enabled !== undefined) !== (body.everyBot !== undefined)).safeParse(await readBody(req));
-      if (!parsed.success) return json(res, 400, { error: "enabled or everyBot must be true or false" });
-      const result = parsed.data.enabled !== undefined
-        ? setLibrarySkillReviewState(m[1]!, parsed.data.enabled ? "approved" : "disabled")
-        : setLibrarySkillEveryBot(m[1]!, parsed.data.everyBot!);
+      const parsed = z.object({
+        enabled: z.boolean().optional(),
+        everyBot: z.boolean().optional(),
+        rename: z.string().min(1).max(64).optional(),
+        sha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+      }).safeParse(await readBody(req));
+      if (!parsed.success) return json(res, 400, { error: "send exactly one of enabled, everyBot or rename" });
+      const body = parsed.data;
+      const set = [body.enabled !== undefined, body.everyBot !== undefined, body.rename !== undefined];
+      if (set.filter(Boolean).length !== 1) return json(res, 400, { error: "send exactly one of enabled, everyBot or rename" });
+      if (body.rename !== undefined) {
+        if (!body.sha256) return json(res, 400, { error: "sha256 is required to rename a library skill" });
+        const renamed = renameLibrarySkill({
+          from: m[1]!,
+          to: body.rename,
+          expectSha256: body.sha256,
+          bots: store.bots,
+          patchAssigned: (botId, assignedSkills) => store.patchBot(botId, { assignedSkills }),
+        });
+        if ("stale" in renamed) return json(res, 409, { error: "the skill changed since it was read — read it again first" });
+        if ("error" in renamed) return json(res, 422, { error: renamed.error });
+        renameSkillUsage(m[1]!, renamed.name);
+        return json(res, 200, { skill: renamed });
+      }
+      const result = body.enabled !== undefined
+        ? setLibrarySkillReviewState(m[1]!, body.enabled ? "approved" : "disabled")
+        : setLibrarySkillEveryBot(m[1]!, body.everyBot!);
       if ("error" in result) return json(res, 404, { error: result.error });
       return json(res, 200, { skill: result });
     }

@@ -10,7 +10,9 @@ import { z } from "zod";
 import { writeFileAtomic } from "../atomic.ts";
 import { SourceError, type CalendarEvent, type ConnectedReads, type EmailHeader, type ReadApp, type ReadSession } from "../connected-reads.ts";
 import type { Routine, RoutineCheckResult, RoutineChecks, RoutineRun } from "../routines.ts";
+import type { RoutineCheck } from "../../shared/routines.ts";
 import type { CheckHold } from "../routine-check-pacing.ts";
+import type { SleepReads } from "../routine-due.ts";
 import {
   clashes, emailSince, fingerprint, keepNewest, LOOKAHEAD_MS, mergeMeetings, nextMeetingDue, planMail, planMeetings, pruneMeetings, type MeetingRecord,
 } from "./check-plan.ts";
@@ -26,6 +28,8 @@ const PENDING_MS = 3 * 60 * MINUTE;
 /** A read that keeps failing is tried again after 15 minutes doubled each time, at most 2 hours. */
 const READ_RETRY_MS = 15 * MINUTE;
 const READ_RETRY_MAX_MS = 2 * 60 * MINUTE;
+/** A connection still pending this long after one was started here is taken for an abandoned sign-in. */
+export const SIGN_IN_OPEN_MS = 30 * MINUTE;
 export const CHECKS_FILE = "routine-checks.json";
 
 const at = z.number().finite().nonnegative();
@@ -45,7 +49,7 @@ const routineStateSchema = z.object({
   runsCursor: at.optional(),
   address: z.string().max(320).optional(),
   pending: z.record(id, pendingSchema).optional(),
-  failures: z.object({ gmail: failureSchema.optional(), googlecalendar: failureSchema.optional() }).optional(),
+  failures: z.object({ gmail: failureSchema.optional(), outlook: failureSchema.optional(), googlecalendar: failureSchema.optional() }).optional(),
 });
 const fileSchema = z.object({ version: z.literal(1), routines: z.record(id, routineStateSchema) });
 type RoutineState = z.infer<typeof routineStateSchema>;
@@ -96,10 +100,14 @@ export interface RoutineChecksDeps {
   inbox?: Pick<InboxTriage, "ready" | "triage">;
   /** Emails a routine's checks had sorted: by a run whose answer was kept, or by the helper models. */
   sorted?(routineId: string, count: number): void;
+  /** Counts each connection started or removed here, or seen to have changed. */
+  connectionChanges?(): number;
+  /** When this process last started a connection of its own; null when it has not. */
+  connectionStartedAt?(): number | null;
 }
 
 const ACTIVE = new Set(["queued", "running", "waiting"]);
-const appName: Record<ReadApp, string> = { gmail: "Gmail", googlecalendar: "Google Calendar" };
+const appName: Record<ReadApp, string> = { gmail: "Gmail", outlook: "Outlook", googlecalendar: "Google Calendar" };
 const addressOf = (from: string): string => (/<([^<>\s]+)>/.exec(from)?.[1] ?? from).trim().toLowerCase();
 
 /** A read that failed; `severalAccounts` when it named one of the app's several connected accounts. */
@@ -126,6 +134,7 @@ export function createRoutineChecks(deps: RoutineChecksDeps): RoutineChecks & {
   forget(routineId: string): void;
   /** The person's own Gmail address, once a check has read it. */
   address(): string | undefined;
+  sleepReads(routine: Routine): SleepReads;
 } {
   const file = join(deps.dataDir, CHECKS_FILE);
   const now = deps.now ?? Date.now;
@@ -139,6 +148,9 @@ export function createRoutineChecks(deps: RoutineChecksDeps): RoutineChecks & {
   }
   /** The headers and events a pending run was handed, while this process holds them: the state keeps only their ids. */
   const handed = new Map<string, { mail: EmailHeader[]; prep: Array<{ key: string; event: CalendarEvent }> }>();
+  const changes = (): number => deps.connectionChanges?.() ?? 0;
+  /** The connected apps as the last lookup found them, and the connection changes counted before it began. */
+  let lookedUp: { apps: Partial<Record<ReadApp, boolean | "pending">>; changes: number } | undefined;
 
   const save = (): void => {
     try {
@@ -217,11 +229,17 @@ export function createRoutineChecks(deps: RoutineChecksDeps): RoutineChecks & {
     const aiAllowed = !context.hold && (routine.access !== "read-and-draft" || deps.fenced(routine.botId));
     const report: CheckReport = { routine, at };
     const trouble: ReadTrouble[] = [];
+    const read: RoutineCheck[] = [];
+    // Mail the helper models left unsorted on an engine that cannot fence: the quiet line must not say it was checked.
+    let unjudged = false;
     const items: CheckItems = { mail: [], prep: [], runs: [] };
     const pending: Omit<Pending, "at"> = { mail: [], prep: [], replies: [] };
     const held = new Set(Object.values(entry.pending ?? {}).flatMap((one) => [...one.mail, ...one.prep]));
     let wakeAt: number | undefined;
-    const apps = checks.includes("calendar") || checks.includes("mail") ? await deps.reads.connected().catch(() => null) : null;
+    const before = changes();
+    const lookup = checks.includes("calendar") || checks.includes("mail") ? await deps.reads.connected().then((found) => ({ found }), () => null) : null;
+    if (lookup?.found) lookedUp = { apps: lookup.found, changes: before };
+    const apps = lookup?.found ?? null;
     const session = deps.reads.session(routine.botId);
     report.session = session;
     const readable = (app: ReadApp): boolean => apps?.[app] === true && deps.mayRead(routine.botId, app) && !trouble.some((one) => one.app === app) &&
@@ -234,6 +252,7 @@ export function createRoutineChecks(deps: RoutineChecksDeps): RoutineChecks & {
       try {
         const meetings = mergeMeetings(await session.events(at - 60 * MINUTE, at + LOOKAHEAD_MS), entry.address);
         succeeded(entry, "googlecalendar");
+        read.push("calendar");
         entry.meetings = pruneMeetings(entry.meetings ?? {}, at);
         const records = entry.meetings;
         const jobs = planMeetings({ now: at, events: meetings, meetings: records, checkMs: CHECK_MS });
@@ -264,49 +283,84 @@ export function createRoutineChecks(deps: RoutineChecksDeps): RoutineChecks & {
       }
     }
 
-    if (checks.includes("mail") && readable("gmail")) {
-      try {
+    if (checks.includes("mail")) {
+      const readGmail = readable("gmail");
+      const readOutlook = readable("outlook") && typeof session.outlookEmails === "function";
+      if (readGmail || readOutlook) {
         const since = emailSince({ now: at, emailCursor: entry.mailCursor });
-        const { emails, more } = await session.emails(since, MAIL_READ_LIMIT);
-        succeeded(entry, "gmail");
-        const judged = new Set([...(entry.judged ?? []), ...held]);
-        const plan = planMail({ now: at, emails, judged });
-        const waiting = plan.waiting.length;
-        const advanced = waiting || more ? undefined : at;
-        const helpers = brief && deps.inbox?.ready() === true;
-        if (helpers) report.helpersSort = true;
-        const picked = helpers && plan.batch.length ? await deps.inbox!.triage(plan.batch, deps.dismissedFrom()) : null;
-        if (picked) {
-          // Sorted with no AI turn: every email of the batch is judged, and the picks become brief rows.
-          report.picked = picked.flatMap((pick) => {
-            const email = plan.batch.find((one) => one.id === pick.id);
-            return email ? [{ email, why: pick.why, ...(pick.whyText ? { whyText: pick.whyText } : {}), needsReply: pick.needsReply }] : [];
-          });
-          entry.judged = keepNewest([...new Set([...(entry.judged ?? []), ...plan.batch.map((email) => email.id), ...plan.quiet.map((email) => email.id)])], MAX_JUDGED);
-          if (plan.batch.length) deps.sorted?.(routine.id, plan.batch.length);
-          // Mail an earlier run still holds keeps the cursor back, so a failed run's mail is read again.
-          const heldMail = Object.values(entry.pending ?? {}).some((one) => one.mail.length > 0);
-          if (advanced !== undefined && !heldMail) entry.mailCursor = advanced;
-        } else if (helpers && plan.batch.length && !aiAllowed) {
-          // The helper models did not answer this time and no fenced AI may sort: the mail waits for the next check.
-        } else if (plan.batch.length && aiAllowed) {
-          items.mail = plan.batch;
-          pending.mail = [...plan.batch.map((email) => email.id), ...plan.quiet.map((email) => email.id)];
-          pending.replies = plan.batch.map((email) => ({ threadId: email.threadId, to: addressOf(email.from) }));
-          if (advanced !== undefined) pending.mailCursor = advanced;
-        } else {
-          if (plan.batch.length && !context.hold) report.unfenced = true;
-          const sorted = plan.batch.length && context.hold ? [] : [...plan.batch, ...plan.quiet];
-          entry.judged = keepNewest([...new Set([...(entry.judged ?? []), ...sorted.map((email) => email.id)])], MAX_JUDGED);
-          if (advanced !== undefined && !(plan.batch.length && context.hold)) entry.mailCursor = advanced;
+        const found: EmailHeader[] = [];
+        let more = false;
+        let mailRead = false;
+        let mailFailed = false;
+        if (readGmail) {
+          try {
+            const gmail = await session.emails(since, MAIL_READ_LIMIT);
+            succeeded(entry, "gmail");
+            found.push(...gmail.emails);
+            more = more || gmail.more;
+            mailRead = true;
+          } catch (error) {
+            trouble.push(failed(entry, "gmail", error));
+            mailFailed = true;
+          }
         }
-        if (brief && (waiting || more)) report.waiting = more ? true : waiting;
-      } catch (error) {
-        trouble.push(failed(entry, "gmail", error));
+        if (readOutlook) {
+          try {
+            const outlook = await session.outlookEmails!(since, MAIL_READ_LIMIT);
+            succeeded(entry, "outlook");
+            found.push(...outlook);
+            more = more || outlook.length >= MAIL_READ_LIMIT;
+            mailRead = true;
+          } catch (error) {
+            trouble.push(failed(entry, "outlook", error));
+            mailFailed = true;
+          }
+        }
+        const skippedMail = (apps?.gmail === true && deps.mayRead(routine.botId, "gmail") && !readGmail)
+          || (apps?.outlook === true && deps.mayRead(routine.botId, "outlook") && typeof session.outlookEmails === "function" && !readOutlook);
+        if (mailRead) {
+          read.push("mail");
+          const emails = [...new Map(found.map((email) => [email.id, email])).values()].sort((a, b) => b.at - a.at);
+          const judged = new Set([...(entry.judged ?? []), ...held]);
+          const plan = planMail({ now: at, emails, judged });
+          const waiting = plan.waiting.length;
+          const advanced = waiting || more || mailFailed || skippedMail ? undefined : at;
+          const helpers = brief && deps.inbox?.ready() === true;
+          if (helpers) report.helpersSort = true;
+          const picked = helpers && plan.batch.length ? await deps.inbox!.triage(plan.batch, deps.dismissedFrom()) : null;
+          if (picked) {
+            // Sorted with no AI turn: every email of the batch is judged, and the picks become brief rows.
+            report.picked = picked.flatMap((pick) => {
+              const email = plan.batch.find((one) => one.id === pick.id);
+              return email ? [{ email, why: pick.why, ...(pick.whyText ? { whyText: pick.whyText } : {}), needsReply: pick.needsReply }] : [];
+            });
+            entry.judged = keepNewest([...new Set([...(entry.judged ?? []), ...plan.batch.map((email) => email.id), ...plan.quiet.map((email) => email.id)])], MAX_JUDGED);
+            if (plan.batch.length) deps.sorted?.(routine.id, plan.batch.length);
+            // Mail an earlier run still holds keeps the cursor back, so a failed run's mail is read again.
+            const heldMail = Object.values(entry.pending ?? {}).some((one) => one.mail.length > 0);
+            if (advanced !== undefined && !heldMail) entry.mailCursor = advanced;
+          } else if (helpers && plan.batch.length && !aiAllowed) {
+            // The helper models did not answer this time and no fenced AI may sort: the mail waits for the next check.
+            if (!context.hold) unjudged = true;
+          } else if (plan.batch.length && aiAllowed) {
+            items.mail = plan.batch;
+            pending.mail = [...plan.batch.map((email) => email.id), ...plan.quiet.map((email) => email.id)];
+            // The only draft a fenced run may write is a Gmail one, so an Outlook email gets no reply slot.
+            pending.replies = plan.batch.filter((email) => email.app !== "outlook").map((email) => ({ threadId: email.threadId, to: addressOf(email.from) }));
+            if (advanced !== undefined) pending.mailCursor = advanced;
+          } else {
+            if (plan.batch.length && !context.hold) report.unfenced = true;
+            const sorted = plan.batch.length && context.hold ? [] : [...plan.batch, ...plan.quiet];
+            entry.judged = keepNewest([...new Set([...(entry.judged ?? []), ...sorted.map((email) => email.id)])], MAX_JUDGED);
+            if (advanced !== undefined && !(plan.batch.length && context.hold)) entry.mailCursor = advanced;
+          }
+          if (brief && (waiting || more)) report.waiting = more ? true : waiting;
+        }
       }
     }
 
     if (checks.includes("runs")) {
+      read.push("runs");
       const since = entry.runsCursor ?? routine.createdAt;
       const finished = deps.runs().filter((run) => run.routineId !== routine.id && run.finishedAt !== undefined && run.finishedAt > since && ["completed", "failed", "missed"].includes(run.status));
       if (brief) {
@@ -336,7 +390,7 @@ export function createRoutineChecks(deps: RoutineChecksDeps): RoutineChecks & {
     save();
     if (brief) await deps.report(report);
     const sentence = troubleSentence(trouble);
-    return { ...(run ? { run } : {}), ...(sentence ? { trouble: sentence } : {}), ...(wakeAt !== undefined ? { wakeAt } : {}) };
+    return { ...(run ? { run } : {}), ...(sentence ? { trouble: sentence } : {}), ...(wakeAt !== undefined ? { wakeAt } : {}), ...(read.length && !report.unfenced && !unjudged ? { read } : {}) };
   }
 
   function settled(run: RoutineRun): void {
@@ -346,8 +400,22 @@ export function createRoutineChecks(deps: RoutineChecksDeps): RoutineChecks & {
     else if (run.deliver !== "brief") commit(key);
   }
 
+  /** "connected" when a mail or calendar app it checks, that its bot may read, is connected, or pending within SIGN_IN_OPEN_MS
+   * of a connection started here. Not known (no lookup yet, or a connection changed since) counts as connected, so the home
+   * wakes and its next check finds out. */
+  function sleepReads(routine: Routine): SleepReads {
+    const checks = routine.checks ?? [];
+    const apps = [...(checks.includes("calendar") ? ["googlecalendar" as const] : []), ...(checks.includes("mail") ? ["gmail" as const, "outlook" as const] : [])]
+      .filter((app) => deps.mayRead(routine.botId, app));
+    if (!apps.length) return checks.includes("runs") ? "local" : "nothing";
+    if (!lookedUp || lookedUp.changes !== changes()) return "connected";
+    const started = deps.connectionStartedAt?.() ?? null;
+    const signingIn = started !== null && now() - started < SIGN_IN_OPEN_MS;
+    return apps.some((app) => lookedUp!.apps[app] === true || (signingIn && lookedUp!.apps[app] === "pending")) ? "connected" : "unconnected";
+  }
+
   return {
-    check, release, settled, commit,
+    check, release, settled, commit, sleepReads,
     mayDraft(key, threadId, to) {
       const pending = ownerOf(key)?.[1];
       const target = pending?.replies.find((reply) => reply.threadId === threadId);

@@ -32,7 +32,7 @@ vi.mock("./SidebarPopoverMenu", async (importOriginal) => ({
   ...await importOriginal<typeof import("./SidebarPopoverMenu")>(),
   SidebarPopoverMenu: (props: { renderTrigger: (state: { open: boolean }) => unknown }) => props.renderTrigger({ open: false }),
 }));
-vi.mock("@/lib/cloud-guest", () => ({ useCanWriteIn: () => null, useReactor: () => "user" }));
+vi.mock("@/lib/cloud-guest", () => ({ useCanWriteIn: () => null, useReactor: () => "user", useSpeakerViewer: () => null }));
 vi.mock("./CitationUI", async (importOriginal) => ({
   ...await importOriginal<typeof import("./CitationUI")>(),
   CitationSelectionToolbar: () => createElement("span"),
@@ -69,7 +69,8 @@ const liveRows = () => [...log().querySelectorAll('[data-mid^="live:"]')];
 const rowOf = (id: string) => log().querySelector(`[data-mid="${id}"]`);
 const occurrences = (text: string) => (log().textContent ?? "").split(text).length - 1;
 /** A row's markup with the ids that name it taken out: what the eye sees. */
-const looks = (row: Element) => row.outerHTML.replace(/live:[^"]+|data-mid="[^"]+"|data-citation-source="[^"]+"/g, "");
+// The streaming mark only gates the fade-in, so it is left out with the ids.
+const looks = (row: Element) => row.outerHTML.replace(/live:[^"]+|data-mid="[^"]+"|data-citation-source="[^"]+"| data-streaming=""/g, "");
 
 beforeEach(() => {
   vi.useFakeTimers({ now: started + 5_000 });

@@ -18,6 +18,7 @@ import { installOneHome } from "../../electron/one-home-main.mjs";
 import type { OneHomeView } from "../../electron/one-home.mjs";
 import { cloudPairingSignature, cloudRequestSignature } from "../../server/cloud-home.ts";
 import type { TeamMember } from "../../server/cloud-team.ts";
+import { hostTimeout } from "../../server/testing/host-timeout.ts";
 import { bitwardenCliPath } from "../../server/host/bitwarden-cli.ts";
 import { removeTempDir, waitForExit } from "../../server/testing/cleanup.ts";
 import type { FakeBwAccount } from "../../server/testing/fake-bw.ts";
@@ -70,6 +71,8 @@ export interface CloudSendFixture {
   desktopInstallation: { id: string; token: string; userId: string } | null;
   /** This computer's server's private port, asked as main asks it (cloud-logins.mjs). */
   handoff(what: ConnectionAsk): Promise<any>;
+  /** A message on this computer's server's private port, as main sends one (a My Cloud session for a bot opened in place). */
+  tellDesktop(message: object): void;
   /** The one-time move (one-home.mjs), as main runs it in the app that is open now. */
   oneHome: { kick(): Promise<void>; view(): OneHomeView | null; away(): boolean };
   /** The MausBot Cloud sign-in main reads: the Admin's word on this account's Cloud, its export of a held one, the Admin
@@ -200,6 +203,8 @@ export async function launchCloudSendFixture({ onePasswordToken, cloudOnePasswor
   onePasswordItems?: readonly FakeOnePasswordItem[];
   /** A Team Cloud too (OMB_CLOUD_ROLE=team), with its own environment and synthetic Claude CLI lines. */
   team?: { id: string; name: string; env?: NodeJS.ProcessEnv; engine?: string; noAi?: boolean;
+    /** Its Claude on a subscription sign-in, each person's own, instead of the team's API key. */
+    subscriptionClaude?: boolean;
     /** Scopes of this checkout's node_modules (`@duckdb`) linked into the Team Cloud's native tree before it starts: the
      * server can load DuckDB at its first config broadcast, and a failed load stays failed for the server's life. */
     native?: string[] };
@@ -234,6 +239,7 @@ export async function launchCloudSendFixture({ onePasswordToken, cloudOnePasswor
     writeFileSync(cli, `#!/usr/bin/env node
 if (process.argv[2] === "auth") { console.log(JSON.stringify(${signedIn ? '{ loggedIn: true, email: "person@example.test" }' : '{ loggedIn: false, authMethod: "none" }'})); process.exit(0); }
 process.env.FAKE_CLAUDE_VERSION = "2.1.284";
+${signedIn ? "" : 'process.env.FAKE_CLAUDE_AUTH = "out"; // what initialize reports agrees with auth status'}
 process.env.FAKE_CLAUDE_FIXTURE_DIR = ${JSON.stringify(home)};
 ${tools ? `process.env.FAKE_CLAUDE_TOOL_CALLS = ${JSON.stringify(tools)};` : ""}
 ${engine}
@@ -254,7 +260,7 @@ await import(${JSON.stringify(pathToFileURL(join(SERVER_DIR, "testing", "fake-cl
     child.on("close", () => children.delete(child));
     child.stdout?.on("data", (chunk) => { logs += chunk; });
     child.stderr?.on("data", (chunk) => { logs += chunk; });
-    const deadline = Date.now() + 30_000;
+    const deadline = Date.now() + hostTimeout(30_000);
     for (;;) {
       if (child.exitCode !== null) throw new Error(`${name} exited:\n${logs}`);
       try { if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) return child; } catch {}
@@ -320,10 +326,12 @@ await import(${JSON.stringify(pathToFileURL(join(SERVER_DIR, "testing", "fake-cl
     // asked to stop over IPC and runs its own SIGTERM shutdown (as server/acp-shutdown.e2e.test.ts does).
     const stopOverIpc = process.platform === "win32";
     const stopOnMessage = `data:text/javascript,${encodeURIComponent('process.on("message", (message) => { if (message === "stop") process.emit("SIGTERM"); }); process.channel?.unref();')}`;
-    if (team.noAi) {
-      mkdirSync(join(root, "team", ".openmausbot"), { recursive: true });
-      writeFileSync(join(root, "team", ".openmausbot", "config.json"), JSON.stringify({ instances: Object.fromEntries(["claude", "codex", "cursor", "githubCopilot", "openaiCompat", "qwen", "hermes", "pi", "grok"].map((id) => [id, { driver: "not-a-real-driver" }])) }));
-    }
+    mkdirSync(join(root, "team", ".openmausbot"), { recursive: true });
+    // A team shares Claude through an API key: a subscription sign-in is each person's own (engine-homes/own-claude.ts).
+    writeFileSync(join(root, "team", ".openmausbot", "config.json"), JSON.stringify({ instances: team.noAi
+      ? Object.fromEntries(["claude", "codex", "cursor", "githubCopilot", "openaiCompat", "qwen", "hermes", "pi", "grok"].map((id) => [id, { driver: "not-a-real-driver" }]))
+      : { ...Object.fromEntries(["codex", "cursor", "githubCopilot", "openaiCompat", "qwen", "hermes", "pi", "grok"].map((id) => [id, { driver: "not-a-real-driver" }])),
+        claude: { driver: "claudeAgent", displayName: "Claude", config: { cli: join(root, "team", "fixture-claude.mjs") }, ...(team.subscriptionClaude ? {} : { environment: { ANTHROPIC_API_KEY: "sk-ant-fixture-team" } }) } } }));
     for (const scope of team.native ?? []) {
       mkdirSync(join(root, "team", "native", "node_modules"), { recursive: true });
       symlinkSync(join(SERVER_DIR, "..", "node_modules", scope), join(root, "team", "native", "node_modules", scope), "junction");
@@ -391,10 +399,12 @@ await import(${JSON.stringify(pathToFileURL(join(SERVER_DIR, "testing", "fake-cl
         return answer.token as string;
       },
       async relaunch(more = {}) {
+        // Either way it gets as long as the server gives itself to close and flush (graceful-shutdown.ts): cut short on
+        // a busy runner, a restart becomes a crash, and the next start drops every member's session.
         if (teamServer.connected) {
           teamServer.send("stop");
           await waitForExit(teamServer, { graceMs: 10_000 });
-        } else await waitForExit(teamServer, { signal: "SIGTERM" });
+        } else await waitForExit(teamServer, { signal: "SIGTERM", graceMs: 10_000 });
         teamServer = await startTeam(more);
       },
     };
@@ -605,6 +615,7 @@ await import(${JSON.stringify(pathToFileURL(join(SERVER_DIR, "testing", "fake-cl
       listen();
     },
     handoff: (what) => asks.request(port, what as ConnectionAsk),
+    tellDesktop: (message) => port.postMessage(message),
     async picture(bytes) {
       const response = await fetch(`${desktopBase}/api/attachments`, { method: "POST", headers: { "x-openmausbot-desktop-owner": ownerCapability, "content-type": "image/png" }, body: bytes });
       return `/api/attachments/${((await response.json()) as { path: string }).path.split(/[\\/]/).pop()}`;

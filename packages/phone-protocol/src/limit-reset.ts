@@ -39,7 +39,7 @@ export interface EngineLimit {
   engine: string;
   /** The engine's display name ("Claude", "Codex", or the instance's own name). */
   name: string;
-  driver: "claude" | "codex" | "grok" | "opencode" | "antigravity";
+  driver: "claude" | "codex" | "grokBuild" | "grok" | "opencode" | "antigravity";
   /** The window that decides the reset: the fullest, or the one refusing work. */
   window: LimitWindowName | null;
   /** 0–100, or null when the engine reported no window. */
@@ -57,6 +57,9 @@ export interface EngineLimit {
   meter?: string;
   /** Every window the engine reported, in the engine's order. A server that predates it sends only the deciding window above. */
   windows?: LimitWindowUsage[];
+  /** When these windows were read, when that is before the report's checkedAt: the latest read failed and this is the
+   * reading before it. Absent when the windows are from the latest read. */
+  checkedAt?: number;
 }
 
 export interface EngineLimitsReport {

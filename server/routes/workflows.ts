@@ -8,7 +8,7 @@ import {
   type WorkflowGraph,
   type WorkflowPermission,
   type WorkflowRespondInput,
-} from "../workflows/types.ts";
+} from "../../shared/workflow-types.ts";
 import { PASS, type RouteHandler } from "./table.ts";
 
 export interface WorkflowRouteDeps {

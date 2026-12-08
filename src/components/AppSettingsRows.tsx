@@ -18,7 +18,6 @@ import { setShowThreads, useShowThreadsChoice } from "@/lib/thread-preferences";
 import { setAdvancedMode, useAdvancedMode } from "@/lib/interface-mode";
 import { SIMPLE_ONLY } from "@/lib/simple-only";
 import { setPinnedCircles, setUniversalPins, usePinnedCircles, useUniversalPins } from "@/lib/sidebar-preferences";
-import { setShowRunCard, useShowRunCard } from "@/lib/run-card-preferences";
 import { parseSendKey, SEND_KEYS, sendKeyLabel, setSendKey, useSendKey } from "@/lib/send-key";
 import { alternateSendLabel, parseFollowUpDefault, setFollowUpDefault, useFollowUpDefault } from "@/lib/follow-up";
 import { effectiveLanguage, setLanguageChoice, useLanguageChoice } from "@/lib/language-preference";
@@ -79,6 +78,18 @@ export function UpdatesRow({ title = t("settings.updates.title") }: { title?: st
                   : t("settings.updates.restartingShort")
                 : t("settings.updates.check")}
       </button>
+    </SettingRow>
+  );
+}
+
+export function AutoUpdatesRow() {
+  const s = useUpdaterState();
+  const setAutomatic = window.ogb?.updater?.setAutomatic;
+  if (!s || !setAutomatic) return null;
+  const on = s.automatic !== false;
+  return (
+    <SettingRow title={t("settings.updates.automatic")} subtitle={t("settings.updates.automaticShort")}>
+      <Switch checked={on} aria-label={t("settings.updates.automatic")} onClick={() => void setAutomatic(!on)} />
     </SettingRow>
   );
 }
@@ -190,19 +201,16 @@ function ReplayAppTourButton({ label = t("settings.welcome.appTour") }: { label?
   );
 }
 
-/** The two tours, one row each, each with its one Replay. */
+/** The app tour's row, with its one Replay. */
 export function ReplayTourRow() {
-  const state = useStoreSelector((s) => ({ config: s.config }), sameFields), dispatch = useStoreDispatch();
-  // A team member's app has no tours of its own to replay.
-  if (state.config?.team) return null;
-  return <>
+  const team = useStoreSelector((s) => Boolean(s.config?.team));
+  // A team member's app has no tour of its own to replay.
+  if (team) return null;
+  return (
     <SettingRow title={t("settings.welcome.appTour")} subtitle={t("settings.welcome.appTourLine")}>
       <ReplayAppTourButton label={t("settings.welcome.replayShort")} />
     </SettingRow>
-    <SettingRow title={t("settings.welcome.replay")} subtitle={t("settings.welcome.subtitleShort")}>
-      <button type="button" onClick={() => dispatch({ type: "toggleWelcome", open: true })} className="ui-button">{t("settings.welcome.replayShort")}</button>
-    </SettingRow>
-  </>;
+  );
 }
 
 export function LanguageRow({ simple = false }: { simple?: boolean }) {
@@ -314,19 +322,6 @@ export function PinnedCirclesRow() {
         checked={enabled}
         aria-label={t("settings.pinnedCircles.title")}
         onClick={() => setPinnedCircles(!enabled)}
-      />
-    </SettingRow>
-  );
-}
-
-export function RunCardRow() {
-  const enabled = useShowRunCard();
-  return (
-    <SettingRow title={t("settings.runCard.rowTitle")} subtitle={t("settings.runCard.line")}>
-      <Switch
-        checked={enabled}
-        aria-label={t("settings.runCard.show")}
-        onClick={() => setShowRunCard(!enabled)}
       />
     </SettingRow>
   );

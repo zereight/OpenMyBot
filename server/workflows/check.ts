@@ -13,7 +13,7 @@ import {
   type WorkflowGraph,
   type WorkflowModelTarget,
   type WorkflowNode,
-} from "./types.ts";
+} from "../../shared/workflow-types.ts";
 
 function targetKey(target: Pick<WorkflowModelTarget, "instanceId" | "model" | "effort">): string {
   return `${target.instanceId.trim()}\u0000${target.model?.trim() ?? ""}\u0000${target.effort?.trim() ?? ""}`;
