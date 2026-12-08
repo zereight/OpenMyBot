@@ -94,9 +94,10 @@ export function createBotSkillsRoutes(deps: BotSkillsRouteDeps): RouteHandler {
       if (!used.length && !pinned.length) return json(res, 200, { skills: [] });
       const enabled = new Map(botSkills(bot, askedThread(bot, url.searchParams.get("threadId"))).skills
         .filter((skill) => skill.enabled).map((skill) => [skill.name, skill.description]));
+      const pinnedNames = new Set(pinned);
       const skills = [
         ...pinned.filter((name) => enabled.has(name)).map((name) => ({ name, description: enabled.get(name) ?? "", pinned: true })),
-        ...used.filter((name) => enabled.has(name) && !pinned.includes(name)).slice(0, FREQUENT_SKILLS)
+        ...used.filter((name) => enabled.has(name) && !pinnedNames.has(name)).slice(0, FREQUENT_SKILLS)
           .map((name) => ({ name, description: enabled.get(name) ?? "", pinned: false })),
       ];
       return json(res, 200, { skills });

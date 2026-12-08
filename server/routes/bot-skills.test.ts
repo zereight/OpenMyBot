@@ -523,13 +523,13 @@ describe("a bot's opt-outs from every-bot skills", () => {
 describe("the skill chips above a bot's chat box", () => {
   const listed = (name: string, enabled: boolean): SkillListing => ({ name, description: `${name} help`, enabled, editable: true, source: "local", sha256: "", importedAt: "", warnings: [], skippedFiles: [] });
 
-  async function chips(botId: string, pinnedSkills: string[], typed: string[]) {
+  async function chips(botId: string, pinnedSkills: string[], typed: string[], more: string[] = []) {
     const bot = { id: botId, threadId: `${botId}-thread` };
     typed.forEach((text, index) => appendMessage(bot.threadId, { id: `${botId}-typed-${index}`, at: index + 1, role: "user", kind: "text", text, sendId: `${botId}-send-${index}` }));
     const base = await serve(botId, {
       store: { bot: (id: string) => (id === botId ? bot : undefined), bots: [] } as unknown as Store,
       cfg: { pinnedSkills } as AppConfig,
-      listBotSkills: () => [listed("ui-diff", true), listed("code-review", true), listed("sql-helper", true), listed("switched-off", false)],
+      listBotSkills: () => [listed("ui-diff", true), listed("code-review", true), listed("sql-helper", true), listed("switched-off", false), ...more.map((name) => listed(name, true))],
     });
     const body = await (await fetch(`${base}/api/bots/${botId}/frequent-skills`)).json() as { skills: Array<{ name: string; pinned: boolean }> };
     return body.skills.map(({ name, pinned }) => ({ name, pinned }));
@@ -546,5 +546,13 @@ describe("the skill chips above a bot's chat box", () => {
   it("shows the pins on a bot nobody has typed a skill to yet", async () => {
     expect(await chips("chips-untyped", ["code-review"], [])).toEqual([{ name: "code-review", pinned: true }]);
     expect(await chips("chips-nothing", [], [])).toEqual([]);
+  });
+
+  it("shows every pin however many there are, then the typed skills", async () => {
+    const many = Array.from({ length: 30 }, (_, index) => `pinned-${index + 1}`);
+    expect(await chips("chips-many", many, ["/sql-helper one", "/pinned-3 two"], many)).toEqual([
+      ...many.map((name) => ({ name, pinned: true })),
+      { name: "sql-helper", pinned: false },
+    ]);
   });
 });
