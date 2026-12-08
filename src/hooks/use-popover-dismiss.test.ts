@@ -22,6 +22,7 @@ describe("popover dismissal", () => {
     expect(popoverClosesOnKey(key({ key: "Enter" }))).toBe(false);
     expect(popoverClosesOnKey(key({ defaultPrevented: true }))).toBe(false);
     expect(popoverClosesOnKey(key({ isComposing: true }))).toBe(false);
+    expect(popoverClosesOnKey(key({ keyCode: 229 }))).toBe(false);
   });
 
   it("closes on a press outside, never inside or on the tour card", () => {

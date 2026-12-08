@@ -5,6 +5,7 @@ import {
   goalTextFromComposer,
   replaceComposerSlashTrigger,
   skillSlashCommands,
+  filterSlashCommands,
   slashCommandMatches,
   newThreadPrompt,
   threadCommandFromComposer,
@@ -161,5 +162,20 @@ describe("burst", () => {
     expect(slashCommandMatches(btw, "by")).toBe(true);
     expect(slashCommandMatches(btw, "bt")).toBe(true);
     expect(slashCommandMatches(btw, "fo")).toBe(false);
+  });
+
+  it("matches skills with fuzzy queries and ranks stronger matches first", () => {
+    const commands = [
+      { kind: "command", id: "learn", label: "/learn", description: "Saves a reusable procedure." } as const,
+      ...skillSlashCommands([
+        { name: "fix-layout-shift", description: "Measures and fixes layout shift." },
+        { name: "release-notes", description: "Drafts release notes." },
+        { name: "standup", description: "Writes the weekly standup note." },
+      ]),
+    ];
+    expect(filterSlashCommands(commands, "fls").map((c) => c.id)).toEqual(["fix-layout-shift"]);
+    expect(filterSlashCommands(commands, "rn").map((c) => c.id)).toEqual(["release-notes", "learn"]);
+    expect(filterSlashCommands(commands, "stndp").map((c) => c.id)).toEqual(["standup"]);
+    expect(filterSlashCommands(commands, "").map((c) => c.id)).toEqual(["learn", "fix-layout-shift", "release-notes", "standup"]);
   });
 });

@@ -100,7 +100,7 @@ import {
   builtInCommandText, SIDE_QUESTION_ALIASES,
   replaceComposerSlashTrigger,
   skillSlashCommands,
-  slashCommandMatches,
+  filterSlashCommands,
   type ComposerSlashCommand,
 } from "@/lib/composer-commands";
 import { useSlashSkills } from "@/lib/use-slash-skills";
@@ -350,8 +350,7 @@ export function Composer({
     if (builtIns && forkOwnerId) available.push({ kind: "command", id: "fork", label: "/fork", description: t("composer.command.forkDesc") }); if (builtIns && side.available) available.push({ kind: "command", id: "btw", label: "/btw", description: t("composer.command.btwDesc"), aliases: SIDE_QUESTION_ALIASES });
     if (builtIns && threadCommandAvailable && bot) available.push(...conversationCommands(startedThread));
     available.push(...skillSlashCommands(slashSkills).filter((command) => !available.some((builtIn) => builtIn.id === command.id)));
-    return available.filter((command) => slashCommandMatches(command, slash.query))
-      .sort((a, b) => Number(b.id === slash.query.toLowerCase()) - Number(a.id === slash.query.toLowerCase()));
+    return filterSlashCommands(available, slash.query);
   }, [slash, dismissedSlashAt, group, bot, threadCommandAvailable, startedThread, canLearn, state.instances, locale, slashSkills, forkOwnerId, side.available]);
   const commandPickerOpen = commandCandidates.length > 0;
 

@@ -1,7 +1,8 @@
 import { useEffect, useRef, type RefObject } from "react";
+import { imeComposing } from "@/lib/send-key";
 
-export function popoverClosesOnKey(event: Pick<KeyboardEvent, "key" | "defaultPrevented" | "isComposing">): boolean {
-  return event.key === "Escape" && !event.defaultPrevented && !event.isComposing;
+export function popoverClosesOnKey(event: Pick<KeyboardEvent, "key" | "defaultPrevented" | "isComposing"> & { keyCode?: number }): boolean {
+  return event.key === "Escape" && !event.defaultPrevented && !imeComposing({ isComposing: event.isComposing, keyCode: event.keyCode ?? 0 });
 }
 
 type Containing = { contains(target: unknown): boolean };

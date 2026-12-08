@@ -11,6 +11,7 @@ import { Layer } from "./Layer";
 import { Select } from "./Select";
 import { serverFetch } from "@/lib/relay-server";
 import { SKILL_FILE_ACCEPT, skillFilesOf } from "@/lib/skill-files";
+import { filterAndRankSkills } from "@/lib/skill-search";
 import type { SkillsLibrarySkillUsageWire } from "../../shared/skill-usage";
 import { SkillUsageLine } from "./SkillUsageLine";
 
@@ -19,12 +20,11 @@ export function filterLibrarySkills(
   query: string,
   tag: string | null,
 ): SkillsLibrarySkillUsageWire[] {
-  const q = query.trim().toLowerCase();
-  return skills.filter((skill) => {
-    if (tag && !skill.tags.includes(tag)) return false;
-    if (!q) return true;
-    return [skill.name, skill.description, skill.source].some((part) => part.toLowerCase().includes(q));
-  });
+  const byTag = tag ? skills.filter((skill) => skill.tags.includes(tag)) : skills;
+  return filterAndRankSkills(byTag, query, (skill) => ({
+    name: skill.name,
+    secondary: [skill.description, skill.source],
+  }));
 }
 
 export function unassignedBots(
