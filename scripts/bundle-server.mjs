@@ -67,6 +67,7 @@ const ENTRY_POINTS = [
   "hooks/omb-hook.ts",
   "hooks/omb-browser-guard.ts",
   "hooks/omb-tool-guard.ts",
+  "hooks/omb-freehand-guard.ts",
   "container-mcp.ts",
   "vps-container-mcp.ts",
   "connector-proxy.ts",

@@ -27,6 +27,7 @@ const ENGINES: Readonly<Record<string, EngineRow>> = {
   kimiAgent: { resume: true },
   droidAgent: { resume: true },
   museCode: { resume: true },
+  freehand: { resume: true },
   opencodeGo: { resume: true },
   qwenAgent: { resume: true },
   hermesAgent: { resume: true },

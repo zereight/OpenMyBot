@@ -175,6 +175,31 @@ It lists the account's models (Muse Wonder 1.0), answers on Muse Wonder, runs
 a shell command as a tool step, and resumes the session on a fresh instance
 after the first one is gone, the way an app restart does.
 
+## Freehand
+
+```sh
+pnpm exec vitest run server/drivers/freehand.test.ts server/hooks/omb-freehand-guard.test.ts server/hooks/omb-tool-guard.test.ts server/runtime/capabilities.test.ts server/drivers/tool-scope-coverage.test.ts
+```
+
+A scripted fake `freehand` checks the conversation's own `FREEHAND_HOME`
+(the person's model connection and sign-in copied in, never their hooks or MCP
+servers), the `--json` event mapping, `--resume`, the refusals below Full
+access and for computer control, and the `pre_bash` hook that answers with the
+bot's guardrails.
+
+The live check runs the real CLI with the model service in `~/.freehand`
+(`freehand login`, or a gateway in its `config.json`). It spends that service's
+usage, so it runs only when asked:
+
+```sh
+OMB_LIVE_FREEHAND=1 pnpm exec vitest run server/drivers/freehand.live.test.ts
+```
+
+It answers one turn, resumes that session on a fresh instance, and has a bot
+with a `git push` guardrail try to push to a local bare repository, which must
+stay empty. `OMB_FREEHAND_MODEL` picks the model (`claude/claude-haiku-5-5` by
+default) and `OMB_FREEHAND_CLI` the binary.
+
 ## Direct API endpoints for native agents
 
 ```sh

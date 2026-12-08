@@ -23,6 +23,7 @@ const EXPECTED: Record<string, EngineCapabilities> = {
   kimiAgent: bare,
   droidAgent: bare,
   museCode: { resume: true, nativeReviewer: false, full: true, edits: false, subagents: false },
+  freehand: bare,
   opencodeGo: { resume: true, nativeReviewer: false, full: true, edits: false, subagents: false },
   qwenAgent: { resume: true, nativeReviewer: true, full: true, edits: true, subagents: false },
   hermesAgent: { resume: true, nativeReviewer: false, full: true, edits: true, subagents: false },
