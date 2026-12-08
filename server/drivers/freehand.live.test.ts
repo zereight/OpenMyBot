@@ -2,12 +2,14 @@
 // OMB_LIVE_FREEHAND=1: it spends that service's usage.
 //   OMB_LIVE_FREEHAND=1 pnpm exec vitest run server/drivers/freehand.live.test.ts
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import type { ProviderInstance, RuntimeEvent, SendTurnInput } from "../contracts.ts";
+import { isRuntimeEvent } from "../thread-events.ts";
 import { FreehandDriver } from "./freehand.ts";
+import { freehandThreadHome } from "./freehand-home.ts";
 
 const live = process.env.OMB_LIVE_FREEHAND === "1";
 const home = userInfo().homedir;
@@ -84,5 +86,21 @@ describe.skipIf(!live)("Freehand (live)", () => {
     expect(turn.completed).toMatchObject({ ok: true });
     expect(tools.some((tool) => !tool.ok && /blocked by hook: Blocked by bot guardrail \(no-push\)/.test(tool.output ?? ""))).toBe(true);
     expect(execFileSync("git", ["-C", remote, "for-each-ref"], { encoding: "utf8" })).toBe("");
+  }, 300_000);
+
+  it("streams the model's reasoning as it thinks, in a session started with progress updates on", async () => {
+    const instance = await create();
+    const turn = await run(instance, { threadId: "live-3", effort: "medium",
+      text: "Think it through step by step, then answer with one number: which is larger, 9.11 or 9.9?" });
+    expect(turn.completed).toMatchObject({ ok: true });
+    expect(turn.events.every(isRuntimeEvent)).toBe(true);
+    const blocks = new Set(turn.events.flatMap((event) => event.type === "item.started" && event.itemType === "reasoning" ? [event.itemId] : []));
+    const thoughts = turn.events.filter((event) => event.type === "content.delta" && event.streamKind === "reasoning_text");
+    console.info(`reasoning: ${blocks.size} block(s), ${thoughts.length} delta(s); reply: ${text(turn.events)}`);
+    expect(thoughts.length).toBeGreaterThan(0);
+    expect(thoughts.every((event) => blocks.has(event.itemId))).toBe(true);
+    const session = turn.events.find((event) => event.type === "session.started") as { sessionId: string };
+    const home = freehandThreadHome({ instanceId: "freehand", botId: "live-bot", threadId: "live-3" });
+    expect(JSON.parse(readFileSync(join(home, "sessions", session.sessionId, "config.json"), "utf8"))).toMatchObject({ progress_updates: true });
   }, 300_000);
 });
