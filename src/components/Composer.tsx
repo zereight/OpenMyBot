@@ -774,7 +774,10 @@ export function Composer({
           onPendingChange={(pending) => changeDraftAttachmentPending(draftId, pending)}
           uploadImage={uploadImage}
         />
-        {!locked && <FrequentSkillChips skills={frequentSkills} onPick={callSkill} />}
+        {!locked && <FrequentSkillChips skills={frequentSkills} onPick={callSkill} onOpenFolder={() => {
+          setDismissedSlashAt(slash?.start ?? null);
+          setDismissedAt(mention?.start ?? null);
+        }} />}
         <QueuedComposerMessages
           items={queuedMessages}
           oneThreadPerBot={state.config?.cloudStarter === true}
