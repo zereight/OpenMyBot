@@ -19,7 +19,7 @@ const choicesFile = (botId: string) => join(DATA_DIR, "skill-state", botId, "nat
 
 afterEach(() => {
   if (!DATA_DIR.startsWith(join(tmpdir(), "omb-test-home-"))) throw new Error(`refusing to clean ${DATA_DIR}: not this test's home`);
-  for (const dir of [join(DATA_DIR, "skill-state"), join(DATA_DIR, "imported-skills"), join(HOME, ".agents"), CODEX_HOME, join(HOME, "repo"), join(HOME, "brought")]) {
+  for (const dir of [join(DATA_DIR, "skill-state"), join(DATA_DIR, "imported-skills"), join(HOME, ".agents"), CODEX_HOME, join(HOME, "repo"), join(HOME, "brought"), join(HOME, "pi-own")]) {
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -80,6 +80,16 @@ describe("Pi skill arguments for a bot's switched-off skills", () => {
     expect(piDisabledNativeSkillArgs("bot-a", env)).toEqual(["--no-skills", "--skill", join(agents, "quiet"), "--skill", join(agents, "rex")]);
     expect(piDisabledNativeSkillArgs("bot-b", env)).toEqual([]);
     expect(piDisabledNativeSkillArgs(undefined, env)).toEqual([]);
+  });
+
+  it("keeps the skills of the agent folder Pi runs in, ahead of ~/.agents/skills", () => {
+    const own = join(HOME, "pi-own", "agent");
+    plant(join(own, "skills"), "router");
+    plant(join(own, "skills"), "pdf");
+    plant(join(HOME, ".agents", "skills"), "rex");
+    plant(join(HOME, ".agents", "skills"), "pdf");
+    setNativeSkillEnabled("bot-a", "pdf", false);
+    expect(piDisabledNativeSkillArgs("bot-a", { ...env, PI_CODING_AGENT_DIR: own })).toEqual(["--no-skills", "--skill", join(own, "skills", "router"), "--skill", join(HOME, ".agents", "skills", "rex")]);
   });
 });
 

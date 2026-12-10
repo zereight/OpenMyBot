@@ -92,9 +92,9 @@ export function nativeSkills(
   return skillsIn([...nativeSkillFolders(engine, options), ...project]);
 }
 
-/** Every skill an engine loads from the person's own folders, model-only ones included. */
-export function engineUserSkills(engine: SkillTurnEngine): NativeSkill[] {
-  return skillsIn(nativeSkillFolders(engine, { claudeUserSkills: false }), { modelOnly: true });
+/** Every skill in `roots`, model-only ones included, the first of a name winning. */
+export function skillsInFolders(roots: readonly string[]): NativeSkill[] {
+  return skillsIn(roots, { modelOnly: true });
 }
 
 const PROJECT_SKILL_DIRS = [".agents/skills", "agents/skills", ".claude/skills"];
