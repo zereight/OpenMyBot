@@ -92,6 +92,11 @@ export function nativeSkills(
   return skillsIn([...nativeSkillFolders(engine, options), ...project]);
 }
 
+/** Every skill an engine loads from the person's own folders, model-only ones included. */
+export function engineUserSkills(engine: SkillTurnEngine): NativeSkill[] {
+  return skillsIn(nativeSkillFolders(engine, { claudeUserSkills: false }), { modelOnly: true });
+}
+
 const PROJECT_SKILL_DIRS = [".agents/skills", "agents/skills", ".claude/skills"];
 
 /** The skills a project ships for any agent, in the folders the engine does not load by itself, from `cwd` up to the

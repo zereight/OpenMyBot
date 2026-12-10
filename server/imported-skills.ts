@@ -506,7 +506,8 @@ export interface SkillTurnEngine {
 }
 
 /** The skill folders a turn's engine loads in place: ~/.claude/skills for Claude Code with "Also use my Claude Code
- * skills" (or OMB_CLAUDE_INHERIT_USER_CONFIG); for Codex, its user and admin scopes. */
+ * skills" (or OMB_CLAUDE_INHERIT_USER_CONFIG); for Codex, its user and admin scopes; for Pi, ~/.agents/skills, since its
+ * turns run in an agent folder of their own (pi-agent-dir.ts) and leave untrusted project folders alone. */
 export function nativeSkillFolders(
   engine: SkillTurnEngine | undefined,
   options: { claudeUserSkills: boolean; home?: string; env?: Record<string, string | undefined> },
@@ -526,6 +527,7 @@ export function nativeSkillFolders(
     }
   }
   if (engine.driverKind === "codex") return codexSkillRoots(home, env.CODEX_HOME);
+  if (engine.driverKind === "piAgent") return [join(home, ".agents", "skills")];
   return [];
 }
 

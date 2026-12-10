@@ -22,7 +22,7 @@ const SHARED = join(TASK_WORKSPACES_DIR, ".claude", "skills");
 const PROJECTS = join(HOME, "projects");
 afterEach(() => {
   if (!DATA_DIR.startsWith(join(tmpdir(), "omb-test-home-"))) throw new Error(`refusing to clean ${DATA_DIR}: not this test's home`);
-  for (const dir of [TASK_WORKSPACES_DIR, USER_SKILLS, CODEX_SKILLS, AGENTS_SKILLS, PROJECTS, join(DATA_DIR, "skill-state")]) {
+  for (const dir of [TASK_WORKSPACES_DIR, USER_SKILLS, CODEX_SKILLS, AGENTS_SKILLS, PROJECTS, join(HOME, ".pi"), join(DATA_DIR, "skill-state")]) {
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -179,6 +179,17 @@ describe("switching a native skill off for one bot", () => {
     setNativeSkillEnabled(bot.id, "release-notes", false);
     expect(host.listBotSkills(bot).find((skill) => skill.name === "release-notes")).toMatchObject({ origin: "native", enabled: false });
     expect(listed(hostFor("claudeAgent").host.listBotSkills(bot))).not.toContain("release-notes:native");
+  });
+
+  it("lists Pi skills from ~/.agents/skills with a switch, as Pi loads them, and never the person's own ~/.pi/agent/skills", () => {
+    const { host, bot } = hostFor("piAgent");
+    const notes = plant(AGENTS_SKILLS, "release-notes");
+    plant(join(HOME, ".pi", "agent", "skills"), "own-pi");
+    expect(listed(host.listBotSkills(bot))).toEqual(["release-notes:native"]);
+    expect(host.expandSkillCommand(bot, "main", "/release-notes v2", undefined, [], true)).toContain(`Read ${JSON.stringify(notes)}`);
+    setNativeSkillEnabled(bot.id, "release-notes", false);
+    expect(host.listBotSkills(bot).find((skill) => skill.name === "release-notes")).toMatchObject({ origin: "native", enabled: false });
+    expect(host.expandSkillCommand(bot, "main", "/release-notes v2", undefined, [], true)).toBe("/release-notes v2");
   });
 
   it("shows every native skill on while the bot's saved switches can't be read", () => {

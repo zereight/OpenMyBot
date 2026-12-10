@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { DATA_DIR } from "./config.ts";
 import { claudeDisabledNativeSkillRules } from "./drivers/claude-unusable-tools.ts";
 import { codexDisabledNativeSkillArgs, codexTurnConfigArgs, GUEST_CONFINED_CODEX_ARGS } from "./drivers/codex-guest.ts";
+import { piDisabledNativeSkillArgs } from "./drivers/pi-skills.ts";
 import { removeImportedSkillForBot, setImportedSkillEnabled, storeImportedSkills } from "./imported-skills.ts";
 import { deniedNativeSkills, isNativeSkillEnabled, setNativeSkillEnabled } from "./native-skill-choices.ts";
 
@@ -62,6 +63,23 @@ describe("per-bot native skill switches", () => {
     expect(setNativeSkillEnabled("bot-a", "pdf", false)).toEqual({ off: ["pdf"] });
     expect(JSON.parse(readFileSync(choicesFile("bot-a"), "utf8"))).toEqual({ off: ["pdf"] });
     expect(isNativeSkillEnabled("bot-a", "pdf")).toBe(false);
+  });
+});
+
+describe("Pi skill arguments for a bot's switched-off skills", () => {
+  it("loads every other skill of ~/.agents/skills by its folder, model-only ones too, and nothing when none is off", () => {
+    const agents = join(HOME, ".agents", "skills");
+    plant(agents, "pdf");
+    plant(agents, "rex");
+    mkdirSync(join(agents, "quiet"), { recursive: true });
+    writeFileSync(join(agents, "quiet", "SKILL.md"), "---\nname: quiet\ndescription: Only for the model.\nuser-invocable: false\n---\n\nSteps.\n");
+    expect(piDisabledNativeSkillArgs("bot-a", env)).toEqual([]);
+    setNativeSkillEnabled("bot-a", "elsewhere", false);
+    expect(piDisabledNativeSkillArgs("bot-a", env)).toEqual([]);
+    setNativeSkillEnabled("bot-a", "pdf", false);
+    expect(piDisabledNativeSkillArgs("bot-a", env)).toEqual(["--no-skills", "--skill", join(agents, "quiet"), "--skill", join(agents, "rex")]);
+    expect(piDisabledNativeSkillArgs("bot-b", env)).toEqual([]);
+    expect(piDisabledNativeSkillArgs(undefined, env)).toEqual([]);
   });
 });
 
