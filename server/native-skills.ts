@@ -92,6 +92,11 @@ export function nativeSkills(
   return skillsIn([...nativeSkillFolders(engine, options), ...project]);
 }
 
+/** Every skill in `roots`, model-only ones included, the first of a name winning. */
+export function skillsInFolders(roots: readonly string[]): NativeSkill[] {
+  return skillsIn(roots, { modelOnly: true });
+}
+
 const PROJECT_SKILL_DIRS = [".agents/skills", "agents/skills", ".claude/skills"];
 
 /** The skills a project ships for any agent, in the folders the engine does not load by itself, from `cwd` up to the

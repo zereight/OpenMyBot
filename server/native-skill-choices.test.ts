@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { DATA_DIR } from "./config.ts";
 import { claudeDisabledNativeSkillRules } from "./drivers/claude-unusable-tools.ts";
 import { codexDisabledNativeSkillArgs, codexTurnConfigArgs, GUEST_CONFINED_CODEX_ARGS } from "./drivers/codex-guest.ts";
+import { piDisabledNativeSkillArgs } from "./drivers/pi-skills.ts";
 import { removeImportedSkillForBot, setImportedSkillEnabled, storeImportedSkills } from "./imported-skills.ts";
 import { deniedNativeSkills, isNativeSkillEnabled, setNativeSkillEnabled } from "./native-skill-choices.ts";
 
@@ -18,7 +19,7 @@ const choicesFile = (botId: string) => join(DATA_DIR, "skill-state", botId, "nat
 
 afterEach(() => {
   if (!DATA_DIR.startsWith(join(tmpdir(), "omb-test-home-"))) throw new Error(`refusing to clean ${DATA_DIR}: not this test's home`);
-  for (const dir of [join(DATA_DIR, "skill-state"), join(DATA_DIR, "imported-skills"), join(HOME, ".agents"), CODEX_HOME, join(HOME, "repo"), join(HOME, "brought")]) {
+  for (const dir of [join(DATA_DIR, "skill-state"), join(DATA_DIR, "imported-skills"), join(HOME, ".agents"), CODEX_HOME, join(HOME, "repo"), join(HOME, "brought"), join(HOME, "pi-own")]) {
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -62,6 +63,33 @@ describe("per-bot native skill switches", () => {
     expect(setNativeSkillEnabled("bot-a", "pdf", false)).toEqual({ off: ["pdf"] });
     expect(JSON.parse(readFileSync(choicesFile("bot-a"), "utf8"))).toEqual({ off: ["pdf"] });
     expect(isNativeSkillEnabled("bot-a", "pdf")).toBe(false);
+  });
+});
+
+describe("Pi skill arguments for a bot's switched-off skills", () => {
+  it("loads every other skill of ~/.agents/skills by its folder, model-only ones too, and nothing when none is off", () => {
+    const agents = join(HOME, ".agents", "skills");
+    plant(agents, "pdf");
+    plant(agents, "rex");
+    mkdirSync(join(agents, "quiet"), { recursive: true });
+    writeFileSync(join(agents, "quiet", "SKILL.md"), "---\nname: quiet\ndescription: Only for the model.\nuser-invocable: false\n---\n\nSteps.\n");
+    expect(piDisabledNativeSkillArgs("bot-a", env)).toEqual([]);
+    setNativeSkillEnabled("bot-a", "elsewhere", false);
+    expect(piDisabledNativeSkillArgs("bot-a", env)).toEqual([]);
+    setNativeSkillEnabled("bot-a", "pdf", false);
+    expect(piDisabledNativeSkillArgs("bot-a", env)).toEqual(["--no-skills", "--skill", join(agents, "quiet"), "--skill", join(agents, "rex")]);
+    expect(piDisabledNativeSkillArgs("bot-b", env)).toEqual([]);
+    expect(piDisabledNativeSkillArgs(undefined, env)).toEqual([]);
+  });
+
+  it("keeps the skills of the agent folder Pi runs in, ahead of ~/.agents/skills", () => {
+    const own = join(HOME, "pi-own", "agent");
+    plant(join(own, "skills"), "router");
+    plant(join(own, "skills"), "pdf");
+    plant(join(HOME, ".agents", "skills"), "rex");
+    plant(join(HOME, ".agents", "skills"), "pdf");
+    setNativeSkillEnabled("bot-a", "pdf", false);
+    expect(piDisabledNativeSkillArgs("bot-a", { ...env, PI_CODING_AGENT_DIR: own })).toEqual(["--no-skills", "--skill", join(own, "skills", "router"), "--skill", join(HOME, ".agents", "skills", "rex")]);
   });
 });
 

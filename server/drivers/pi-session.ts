@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { DATA_DIR } from "../config.ts";
 import type { SendTurnInput } from "../contracts.ts";
 import { engineHomes } from "../engine-homes/engine-homes.ts";
+import { piDisabledNativeSkillArgs } from "./pi-skills.ts";
 
 /** Explicit box grants bypass audience filtering: never grant the shared sessions root. */
 export function piSessionDir(turn: Pick<SendTurnInput, "threadId" | "botId">, instanceId: string): string {
@@ -14,9 +15,9 @@ export function piSessionDir(turn: Pick<SendTurnInput, "threadId" | "botId">, in
   return join(DATA_DIR, "pi-sessions", audience ?? "local", key);
 }
 
-export function piTurnArgs(dir: string): string[] {
+export function piTurnArgs(dir: string, botId: string | undefined, env: Record<string, string | undefined>): string[] {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  return ["--mode", "rpc", "--session-dir", dir];
+  return ["--mode", "rpc", "--session-dir", dir, ...piDisabledNativeSkillArgs(botId, env)];
 }
 
 /** Never resume another audience's or conversation's session, even with a stale cursor. Such a cursor (an older one, or
