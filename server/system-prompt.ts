@@ -4,7 +4,6 @@ import { lentComputersLine, theirComputer } from "./lent-computers.ts";
 import { agentsToolBridged } from "./drivers/agents-bridge.ts";
 import { teammateAvailabilityPrompt, type RosterMember } from "./peer-roster.ts";
 import type { ConnectorToolGrant } from "../shared/wire.ts";
-import { loginLabel, type LoginPlace } from "../shared/logins.ts";
 import { vaultNameKey } from "../shared/vault.ts";
 import { isConversational, type ReplyStyle } from "../shared/reply-style.ts";
 import { replyHabitsPrompt } from "./reply-habits.ts";
@@ -155,11 +154,10 @@ const COMPUTER_PARAGRAPH: Record<ComputerPromptKind, string> = {
     " You can act on the user's computer through the computer tools. Discover the target app/window and inspect its state first. Prefer window-targeted accessibility actions with background delivery so the user can keep working in another app; do not bring OpenMyBot or another app to the front just to inspect it. Use the dedicated browser tools for browser work when available, keeping the user's intended browser profile/account, and OpenMyBot's configuration/proposal tools for supported bot setup rather than clicking through this app. Full-desktop input, app activation, and foreground delivery can move the real cursor, change focus, or switch desktops: use them only when the user asked for foreground control or agrees after background control reports it cannot perform the action. Do not silently retry a background refusal as foreground input, including through shell scripts, AppleScript/System Events, or another automation tool. If a background action unexpectedly changes focus, report it and stop that route rather than continuing to interrupt the user. Never promise that arbitrary desktop actions can run in the background.",
 };
 
-export function savedLoginsPrompt(logins: ReadonlyArray<LoginPlace & { username: string }>): string {
+/** A count, not the list: fill_login finds the login for the page it is called on, and names the sites it has when none fits. */
+export function savedLoginsPrompt(logins: readonly unknown[]): string {
   if (!logins.length) return "";
-  const shown = logins.slice(0, 40).map(loginLabel);
-  const more = logins.length > shown.length ? ` and ${logins.length - shown.length} more` : "";
-  return ` Your saved logins, for fill_login on these sites and their sign-in pages: ${shown.join(", ")}${more}.`;
+  return ` You have ${logins.length === 1 ? "a saved login" : `${logins.length} saved logins`}. On a sign-in page, call fill_login before request_sign_in: it uses the login saved for that site, or names the sites you have logins for.`;
 }
 
 const SECRET_NAMES_SHOWN = 40;
