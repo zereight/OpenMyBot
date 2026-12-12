@@ -5,11 +5,11 @@ import { LISTED_CHARS_MAX } from "./mcp-directory.ts";
 
 /** search_tools, describe_tool and call_tool. */
 export const SEARCH_TOOL_COUNT = 3;
-/** The listed tools, the must-have core included, stay within this share of the context window. */
+/** The listed tools past the must-have core stay within this share of the context window. */
 const CONTEXT_SHARE = 0.03;
 const CHARS_PER_TOKEN = 4;
 const UNKNOWN_CONTEXT_WINDOW = 128_000;
-/** Core servers ranked this low or lower are listed as far as the count allows whatever the share: the agents server's
+/** Core servers ranked this low or lower are listed as far as the count allows, outside the share: the agents server's
  * own core and a computer the turn works on. */
 const MUST_LIST_CORE = 1;
 
@@ -17,8 +17,8 @@ export interface MenuServer {
   name: string;
   /** Each tool's listed size in characters, in the server's own order. */
   tools: readonly number[];
-  /** Listed ahead of every other server, lower first, as far as the count allows: up to MUST_LIST_CORE whatever the share,
-   * above it as far as the share allows too. Undefined for every other server. */
+  /** Listed ahead of every other server, lower first, as far as the count allows: up to MUST_LIST_CORE outside the share,
+   * above it within the share. Undefined for every other server. */
   core?: number;
 }
 
@@ -36,7 +36,7 @@ export interface ToolMenu {
   searched: boolean;
 }
 
-/** How many characters of tools a model with `contextWindow` tokens is shown before the search takes over. */
+/** How many characters of tools past the must-have core a model with `contextWindow` tokens is shown before the search takes over. */
 export function menuChars(contextWindow: number | undefined): number {
   const window = contextWindow !== undefined && Number.isFinite(contextWindow) && contextWindow > 0 ? contextWindow : UNKNOWN_CONTEXT_WINDOW;
   return Math.min(LISTED_CHARS_MAX, Math.floor(window * CONTEXT_SHARE * CHARS_PER_TOKEN));
@@ -56,22 +56,23 @@ function fitting(tools: readonly number[], chars: number): number {
 }
 
 /** Core servers first, as far as the count allows and, above MUST_LIST_CORE, the context share (a core server past either
- * is listed in part); then the servers the bot used, most used first, then the smallest, each whole or not at all, while
+ * is listed in part; one at or below it takes none of the share); then the servers the bot used, most used first, then the smallest, each whole or not at all, while
  * they fit the count and what is left of the share. */
 export function planToolMenu(servers: readonly MenuServer[], options: MenuOptions): ToolMenu {
   const countRoom = options.limit === null ? Infinity : Math.max(0, options.limit);
   const shareRoom = menuChars(options.contextWindow);
   const total = sum(servers.map((server) => server.tools.length));
-  if (total <= countRoom && sum(servers.map((server) => sum(server.tools))) <= shareRoom) return { listed: servers.map((server) => server.tools.length), searched: false };
+  const shared = servers.filter((server) => !(server.core! <= MUST_LIST_CORE));
+  if (total <= countRoom && sum(shared.map((server) => sum(server.tools))) <= shareRoom) return { listed: servers.map((server) => server.tools.length), searched: false };
   const listed = servers.map(() => 0);
   let count = countRoom - SEARCH_TOOL_COUNT;
   let chars = shareRoom;
   const indexed = servers.map((server, index) => ({ server, index }));
   for (const { server, index } of indexed.filter((entry) => entry.server.core !== undefined).sort((a, b) => a.server.core! - b.server.core! || a.index - b.index)) {
-    const room = server.core! <= MUST_LIST_CORE ? server.tools.length : fitting(server.tools, chars);
-    listed[index] = Math.max(0, Math.min(room, count));
+    const must = server.core! <= MUST_LIST_CORE;
+    listed[index] = Math.max(0, Math.min(must ? server.tools.length : fitting(server.tools, chars), count));
     count -= listed[index]!;
-    chars -= sum(server.tools.slice(0, listed[index]));
+    if (!must) chars -= sum(server.tools.slice(0, listed[index]));
   }
   const rank = new Map((options.rank ?? []).map((name, position) => [name, position]));
   const order = (entry: { server: MenuServer; index: number }) => rank.get(entry.server.name) ?? Infinity;

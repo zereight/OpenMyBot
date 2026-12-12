@@ -126,11 +126,10 @@ describe("every mount that puts a selection in front of the agents server", () =
   });
 
   describe("the chat runtime's own selection", () => {
-    const WINDOW_LISTING_EVERY_TOOL = 10_000_000;
     let session: ChatToolSession | undefined;
     afterEach(async () => { await session?.close(); session = undefined; });
     const mounted = async (toolScope?: ToolScope) => {
-      session = await mountChatTools({ agents: BRIDGED }, new AbortController().signal, false, toolScope, undefined, undefined, undefined, undefined, undefined, { contextWindow: WINDOW_LISTING_EVERY_TOOL });
+      session = await mountChatTools({ agents: BRIDGED }, new AbortController().signal, false, toolScope);
       return session.definitions.map((definition) => definition.function.name);
     };
 

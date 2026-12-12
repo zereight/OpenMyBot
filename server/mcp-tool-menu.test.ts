@@ -15,15 +15,15 @@ describe("the context-share trigger", () => {
     expect(menuChars(Number.NaN)).toBe(menuChars(128_000));
   });
 
-  it("lists everything while the tools, the core included, fit the count and the share", () => {
+  it("lists everything while the tools fit the count and the share", () => {
     const servers = [server("agents", 40, 300, 0), server("notes", 5, 300), server("crm", 10, 300)];
     expect(planToolMenu(servers, { limit: 127, contextWindow: 400_000 })).toEqual({ listed: [40, 5, 10], searched: false });
     expect(planToolMenu(servers, { limit: null, contextWindow: 8_000 })).toEqual({ listed: [40, 0, 0], searched: true });
   });
 
-  it("counts the must-have core against the share, so a big core sends the rest to search", () => {
+  it("does not count the must-have core against the share, so a big agents server alone never sends the rest to search", () => {
     const servers = [server("agents", 70, 1_100, 0), server("notes", 5)];
-    expect(planToolMenu(servers, { limit: null, contextWindow: 400_000 })).toEqual({ listed: [70, 0], searched: true });
+    expect(planToolMenu(servers, { limit: null, contextWindow: 128_000 })).toEqual({ listed: [70, 5], searched: false });
   });
 
   it("lists a core server above the must-have ranks as far as the share allows, ahead of the servers the bot used", () => {
