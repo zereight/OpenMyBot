@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initialState, type Bot } from "@/state/store";
-import { forgetSidebarShowAllForTests, SIDEBAR_SHOW_ALL_KEY } from "@/lib/sidebar-preferences";
+import { forgetSidebarCollapsedFoldersForTests, forgetSidebarShowAllForTests, SIDEBAR_SHOW_ALL_KEY } from "@/lib/sidebar-preferences";
 
 vi.mock("./DesktopCapabilities", () => ({ useDesktopCapabilities: () => ({}) }));
 vi.mock("@/lib/interface-mode", async (original) => ({ ...await original<typeof import("@/lib/interface-mode")>(), useAdvancedMode: () => true }));
@@ -61,6 +61,7 @@ const saved = () => JSON.parse(localStorage.getItem(SIDEBAR_SHOW_ALL_KEY) ?? "[]
 beforeEach(() => {
   localStorage.clear();
   forgetSidebarShowAllForTests();
+  forgetSidebarCollapsedFoldersForTests();
 });
 afterEach(() => { document.body.innerHTML = ""; });
 
@@ -115,7 +116,8 @@ describe("a bot's ungrouped threads", () => {
   });
 
   it("bounds a long list while keeping show all, search and bulk selection available", async () => {
-    await mount(crowded);
+    const withHidden: Bot = { ...crowded, tasks: [...crowded.tasks!, { threadId: "filed-old", title: "Filed old", createdAt: 50, projectId: "folder" }] };
+    await mount(withHidden);
     expect(looseRows()).toHaveLength(10);
     expect(looseRows()[0]?.getAttribute("data-sidebar-thread-row")).toBe("loose-12");
     expect(looseRows().slice(1, 3).map((row) => row.getAttribute("data-sidebar-thread-row"))).toEqual(expect.arrayContaining(["loose-0", "loose-1"]));
@@ -135,10 +137,10 @@ describe("a bot's ungrouped threads", () => {
     await click("Show fewer threads");
     expect(looseRows()).toHaveLength(10);
 
-    await render(crowded, "Loose chat");
+    await render(withHidden, "Loose chat");
     expect(looseRows()).toHaveLength(13);
     expect(button("Show 3 more")).toBeUndefined();
-    await render(crowded);
+    await render(withHidden);
     await click("Select threads");
     expect(looseRows()).toHaveLength(13);
     expect(button("Show 3 more")).toBeUndefined();

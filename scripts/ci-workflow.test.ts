@@ -38,14 +38,14 @@ describe("CI concurrency", () => {
     expect(workflow.concurrency["cancel-in-progress"]).toBe("${{ github.event_name == 'pull_request' }}");
   });
 
-  it("keeps main's pushes to one running and one waiting run, and gives every other run a group no push joins", () => {
-    // One group for every main push: GitHub keeps the running run and only
-    // the newest waiting one, so a burst of merges cannot pile up runs. A
-    // merge group has its own ref; the nightly run and each manual run (the
-    // release lane among them) are named by event and branch, so a push
-    // never replaces one that is waiting.
+  it("gives every push to main its own run, and every other run a group no push joins", () => {
+    // A push's group is its commit, so no merge cancels or replaces another
+    // merge's run and a red main names the merge that broke it. A merge group
+    // has its own ref; the nightly run and each manual run (the release lane
+    // among them) are named by event and branch, so a push never replaces one
+    // that is waiting.
     expect(workflow.concurrency.group).toBe(
-      "ci-${{ github.event_name == 'merge_group' && github.event.merge_group.head_ref || github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && github.ref || format('{0}-{1}', github.event_name, github.ref) }}",
+      "ci-${{ github.event_name == 'merge_group' && github.event.merge_group.head_ref || github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && format('push-{0}', github.sha) || format('{0}-{1}', github.event_name, github.ref) }}",
     );
   });
 
@@ -99,6 +99,7 @@ describe("CI concurrency", () => {
     expect(run.run).toContain("pnpm exec vitest run ${{ matrix.files }} --shard=${{ matrix.shard }}/${{ matrix.shards }} ");
     expect(run.env?.OMB_VITEST_E2E).toBe("${{ matrix.e2e }}");
     expect(run.env?.OMB_VITEST_SUBSET).toBe("${{ matrix.files }}");
+    expect(run.env?.OMB_VITEST_SKIP).toBe("${{ matrix.skip }}");
     expect(run.env?.OMB_VITEST_WORKERS).toBe("${{ matrix.workers }}");
     const { include } = vitestMatrix(["macos-latest", "ubuntu-latest", "windows-latest"]);
     for (const os of ["macos-latest", "ubuntu-latest", "windows-latest"]) {
@@ -334,10 +335,19 @@ describe("CI concurrency", () => {
   });
 
   it("pins every external action to a full commit SHA", () => {
-    const uses = (Object.values(workflow.jobs) as { steps?: { uses?: string }[] }[])
-      .flatMap((job) => job.steps ?? []).flatMap((step) => (step.uses && !step.uses.startsWith("./") ? [step.uses] : []));
-    expect(uses.length).toBeGreaterThan(0);
-    for (const action of uses) expect(action).toMatch(/^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/);
+    const directory = new URL("../.github/workflows/", import.meta.url);
+    const files = readdirSync(directory).filter((file) => /\.ya?ml$/.test(file));
+    expect(files.length).toBeGreaterThan(0);
+    let pinned = 0;
+    for (const file of files) {
+      const jobs = (parse(readFileSync(new URL(file, directory), "utf8")).jobs ?? {}) as Record<string, { steps?: { uses?: string }[] }>;
+      for (const step of Object.values(jobs).flatMap((job) => job.steps ?? [])) {
+        if (!step.uses || step.uses.startsWith("./")) continue;
+        expect(step.uses, `${file}: ${step.uses}`).toMatch(/^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/);
+        pinned += 1;
+      }
+    }
+    expect(pinned).toBeGreaterThan(100);
   });
 
   it("keeps the redundant Windows workflow available only for manual debugging", () => {

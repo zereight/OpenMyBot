@@ -9,41 +9,20 @@
 // snapshot-before-every-turn cadence follows Cline.
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { DATA_DIR } from "./config.ts";
+import { STALE_PACK_TEMP_MS, beginQuiescing, clearYielded, deferYielded, dropYielded, isQuiescing, serializeWorktree, sweepStalePackTemps, takeYielded, trackCollection, untrackCollection, yieldSiblings } from "./checkpoints-worktree.ts";
+export { STALE_PACK_TEMP_MS, serializeWorktree, sweepStalePackTemps } from "./checkpoints-worktree.ts";
 import { execFileInGroup } from "./group-exec.ts";
 import { checkpointGitSlots } from "./job-slots.ts";
 
 export const CHECKPOINTS_DIR = join(DATA_DIR, "checkpoints");
-export const CHECKPOINTS_ENV = "OMB_CHECKPOINTS";
-
-const ENV_ON = new Set(["1", "true", "on", "yes"]);
-const ENV_OFF = new Set(["0", "false", "off", "no"]);
-
-export function checkpointsEnvOverride(env: NodeJS.ProcessEnv = process.env): boolean | undefined {
-  const raw = env[CHECKPOINTS_ENV]?.trim().toLowerCase();
-  if (raw && ENV_ON.has(raw)) return true;
-  if (raw && ENV_OFF.has(raw)) return false;
-  return undefined;
-}
-
-/** On unless OMB_CHECKPOINTS is off ("0", "false", "off", "no") or config.json has `features.checkpoints: false`; env wins. */
-export function checkpointsEnabled(cfg: { features?: { checkpoints?: boolean } }, env: NodeJS.ProcessEnv = process.env): boolean {
-  const pinned = checkpointsEnvOverride(env);
-  return pinned ?? (cfg.features?.checkpoints !== false);
-}
-
-export function checkpointsEnvRefusal(wanted: boolean | undefined, env: NodeJS.ProcessEnv = process.env): string | null {
-  if (wanted === undefined) return null;
-  const pinned = checkpointsEnvOverride(env);
-  if (pinned === undefined || pinned === wanted) return null;
-  return `${CHECKPOINTS_ENV} is set where this server starts and forces workspace checkpoints ${pinned ? "on" : "off"}, so this change would not take effect. Change or unset ${CHECKPOINTS_ENV} there to manage this setting here.`;
-}
+export { checkpointsEnabled, checkpointsEnvRefusal } from "./checkpoints-env.ts";
 
 /** Full sha1 hex only, so no revspec ("HEAD~3", "main@{u}") reaches git. */
 const COMMIT_HASH = /^[0-9a-f]{40}$/;
@@ -151,10 +130,6 @@ Thumbs.db
 const GITCONFIG = "[commit]\n\tgpgsign = false\n[core]\n\tautocrlf = false\n[gc]\n\tauto = 0\n";
 
 const GIT_TIMEOUT_MS = 120_000;
-/** Longer than one git call. An interrupted `git gc` or repack leaves `tmp_pack_*` files that `git gc --prune` never
- * removes, and they are not loose objects, so a collection is never owed for them. The next snapshot deletes only the
- * ones no git is still writing. */
-export const STALE_PACK_TEMP_MS = 10 * 60 * 1000;
 
 export const GC_EVERY_COMMITS = 25;
 const GC_LOOSE_OBJECTS = 6_700;
@@ -312,13 +287,7 @@ const chains = new Map<string, Promise<void>>();
 function serialize<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const tail = chains.get(key) ?? Promise.resolve();
   const run = tail.then(fn);
-  chains.set(
-    key,
-    run.then(
-      () => undefined,
-      () => undefined,
-    ),
-  );
+  chains.set(key, run.then(() => undefined, () => undefined));
   return run;
 }
 
@@ -737,10 +706,15 @@ const baselineBeforeCollection = new Map<string, number | undefined>();
 const pendingCollections = new Map<string, (run: CollectionRun) => Promise<void>>();
 const collecting = new Map<string, CollectionRun>();
 
-function releaseCollection(shadow: string): void {
+function releaseCollection(shadow: string, worktree: string): void {
+  if (isQuiescing(shadow)) return;
+  clearYielded(shadow, worktree);
   if (collecting.get(shadow)?.stop.signal.aborted === false) return;
+  if (!pendingCollections.has(shadow)) return;
+  if (deferYielded(shadow, worktree)) return;
   const run: CollectionRun = { stop: new AbortController(), requeue: true };
   collecting.set(shadow, run);
+  trackCollection(shadow, worktree);
   void serialize(shadow, async () => {
     const collect = pendingCollections.get(shadow);
     try {
@@ -748,13 +722,25 @@ function releaseCollection(shadow: string): void {
       pendingCollections.delete(shadow);
       await collect(run);
     } finally {
-      if (collecting.get(shadow) === run) collecting.delete(shadow);
+      if (collecting.get(shadow) === run) { collecting.delete(shadow); untrackCollection(shadow); }
     }
   }).catch(() => {});
 }
 
-function yieldCollection(shadow: string): void {
+function yieldCollection(shadow: string, worktree: string): void {
   collecting.get(shadow)?.stop.abort();
+  yieldSiblings(shadow, worktree, (other) => {
+    const run = collecting.get(other);
+    if (!run || run.stop.signal.aborted) return false;
+    run.stop.abort();
+    return true;
+  });
+}
+
+function resumeYieldedCollections(worktree: string): void {
+  for (const other of takeYielded(worktree)) {
+    if (pendingCollections.has(other) && !(heldPins.get(other)?.size)) releaseCollection(other, worktree);
+  }
 }
 
 async function collectionDue(shadow: string, result: CommitResult, cwd: string, env: NodeJS.ProcessEnv): Promise<boolean> {
@@ -783,22 +769,6 @@ async function collectionDue(shadow: string, result: CommitResult, cwd: string, 
   return due;
 }
 
-/** Drops pack files an interrupted `git gc` or repack left behind. A file still being written is newer than
- * {@link STALE_PACK_TEMP_MS} and stays. Never throws into the turn. */
-export function sweepStalePackTemps(shadow: string, now = Date.now()): void {
-  const packDir = join(shadow, ".git", "objects", "pack");
-  let names: string[];
-  try { names = readdirSync(packDir); } catch { return; }
-  for (const name of names) {
-    if (!name.startsWith("tmp_pack_")) continue;
-    const file = join(packDir, name);
-    try {
-      if (statSync(file).mtimeMs > now - STALE_PACK_TEMP_MS) continue;
-      rmSync(file, { force: true });
-    } catch { /* a git that still holds this file keeps it */ }
-  }
-}
-
 /** Prunes what was unreachable when it started and nothing newer: a collection this process no longer waits for (it died,
  * or was restarted) can then never prune what a later git is writing. Windows ends a stopped git by force, with its locks
  * left in place, so there a collection that has started runs to its end and the turn waits for it. */
@@ -813,16 +783,21 @@ async function collectObsolete(shadow: string, cwd: string, env: NodeJS.ProcessE
     await runGit(["gc", `--prune=${before}`, "--quiet"], cwd, env, signal);
   };
   try {
-    writeFileSync(marker, String(before), { mode: 0o600 });
-    // Once more, without whatever lock a git stopped by force left behind; a git that ran out of time is not tried again.
-    await collect().catch(async (e: unknown) => {
-      if (e instanceof GitTimeoutError || run.stop.signal.aborted) throw e;
-      await clearStaleLocks(shadow, 0);
-      run.stop.signal.throwIfAborted();
-      await collect();
+    await serializeWorktree(cwd, run.stop.signal, async () => {
+      writeFileSync(marker, String(before), { mode: 0o600 });
+      try {
+        await collect().catch(async (e: unknown) => {
+          if (e instanceof GitTimeoutError || run.stop.signal.aborted) throw e;
+          await clearStaleLocks(shadow, 0);
+          run.stop.signal.throwIfAborted();
+          await collect();
+        });
+        owedCollections.delete(shadow);
+        baselineBeforeCollection.delete(shadow);
+      } finally {
+        rmSync(marker, { force: true });
+      }
     });
-    owedCollections.delete(shadow);
-    baselineBeforeCollection.delete(shadow);
   } catch (e) {
     if (run.stop.signal.aborted) {
       if (run.requeue && !pendingCollections.has(shadow)) pendingCollections.set(shadow, (again) => collectObsolete(shadow, cwd, env, again));
@@ -834,8 +809,6 @@ async function collectObsolete(shadow: string, cwd: string, env: NodeJS.ProcessE
     baselineBeforeCollection.delete(shadow);
     if (baseline !== undefined && !packBaselineKib.has(shadow)) packBaselineKib.set(shadow, baseline);
     console.warn(`checkpoint cleanup deferred; the latest snapshot is preserved: ${e instanceof Error ? e.message : String(e)}`);
-  } finally {
-    rmSync(marker, { force: true });
   }
 }
 
@@ -853,18 +826,20 @@ export async function snapshot(botId: string, cwd: string, label: string, signal
   if (folder === null) return null;
   const { worktree, shadow } = folder;
   try {
-    yieldCollection(shadow);
+    yieldCollection(shadow, worktree);
     const env = gitEnv(shadow, worktree);
     const hash = await serialize(shadow, async () => {
       // A read-ahead this snapshot waited behind may have found the folder too big: the turn takes that answer.
       if (disabledFolders.has(shadow)) return null;
-      sweepStalePackTemps(shadow);
-      const capture = async () => commitAll(worktree, env, shadow, await prepare(worktree, env, shadow, signal), label, opts?.pin, signal);
-      const result = await capture().catch(async (e: unknown) => {
-        if (e instanceof GitTimeoutError || signal?.aborted) throw e;
-        // Once more, without whatever lock a git stopped by force left behind.
-        await clearStaleLocks(shadow, 0);
-        return capture();
+      const result = await serializeWorktree(worktree, signal, async () => {
+        sweepStalePackTemps(shadow);
+        const capture = async () => commitAll(worktree, env, shadow, await prepare(worktree, env, shadow, signal), label, opts?.pin, signal);
+        return capture().catch(async (e: unknown) => {
+          if (e instanceof GitTimeoutError || signal?.aborted) throw e;
+          // Once more, without whatever lock a git stopped by force left behind.
+          await clearStaleLocks(shadow, 0);
+          return capture();
+        });
       });
       if (!result) return null;
       // Counted behind this snapshot, off the turn's path, and held for the turn's settled diff: GC never eats into the digest's capture window.
@@ -882,6 +857,8 @@ export async function snapshot(botId: string, cwd: string, label: string, signal
     if (e instanceof GitTimeoutError) disableFolder(shadow, botId, worktree, message);
     else snapshotFailed(shadow, botId, worktree, message);
     return null;
+  } finally {
+    resumeYieldedCollections(worktree);
   }
 }
 
@@ -895,8 +872,10 @@ export async function prime(botId: string, cwd: string, signal?: AbortSignal): P
   const env = gitEnv(shadow, worktree);
   return serialize(shadow, async () => {
     try {
-      await stageWorkTree(worktree, env, await prepare(worktree, env, shadow, signal), signal);
-      await runGit(["write-tree"], worktree, env, signal);
+      await serializeWorktree(worktree, signal, async () => {
+        await stageWorkTree(worktree, env, await prepare(worktree, env, shadow, signal), signal);
+        await runGit(["write-tree"], worktree, env, signal);
+      });
       return true;
     } catch (e) {
       dropIndexLock(env);
@@ -910,17 +889,25 @@ export async function prime(botId: string, cwd: string, signal?: AbortSignal): P
 /** Resolves once no git of this process is running or waiting on any of the bot's shadows: its folder can then be removed.
  * A collection queued or running there is stopped first. */
 export async function quiet(botId: string): Promise<void> {
-  const mine = (shadow: string) => shadow.startsWith(join(CHECKPOINTS_DIR, botId) + sep);
-  for (const shadow of pendingCollections.keys()) if (mine(shadow)) pendingCollections.delete(shadow);
-  for (const [shadow, run] of collecting) {
-    if (!mine(shadow)) continue;
-    run.requeue = false;
-    run.stop.abort();
+  const prefix = join(CHECKPOINTS_DIR, botId) + sep;
+  const mine = (shadow: string) => shadow.startsWith(prefix);
+  const done = beginQuiescing(prefix);
+  try {
+    dropYielded(mine);
+    for (const shadow of pendingCollections.keys()) if (mine(shadow)) pendingCollections.delete(shadow);
+    for (const [shadow, run] of collecting) {
+      if (!mine(shadow)) continue;
+      run.requeue = false;
+      run.stop.abort();
+    }
+    await Promise.all([...chains].filter(([shadow]) => mine(shadow)).map(([, tail]) => tail));
+  } finally {
+    done();
   }
-  await Promise.all([...chains].filter(([shadow]) => mine(shadow)).map(([, tail]) => tail));
 }
 
 export function stopCollections(): void {
+  dropYielded();
   pendingCollections.clear();
   for (const run of collecting.values()) {
     run.requeue = false;
@@ -943,7 +930,7 @@ export async function release(botId: string, cwd: string, pin: string, opts?: { 
         await unpin();
       });
     });
-    if (held && opts?.collect !== false) releaseCollection(shadow);
+    if (held && opts?.collect !== false) releaseCollection(shadow, worktree);
   } catch (e) {
     console.warn(`checkpoint pin not released for bot ${botId}: ${e instanceof Error ? e.message : String(e)}`);
   }
@@ -962,32 +949,36 @@ export async function diffWorkingTree(botId: string, cwd: string, fromHash: stri
   if (folder === null) return null;
   const { worktree, shadow } = folder;
   try {
-    yieldCollection(shadow);
+    yieldCollection(shadow, worktree);
     const env = gitEnv(shadow, worktree);
-    const run = serialize(shadow, async () => {
-      try {
-        await stageWorkTree(worktree, env, await prepare(worktree, env, shadow, signal), signal);
-      } catch (e) {
-        dropIndexLock(env);
-        throw e;
-      }
-      const out = await runGit(["diff", "--cached", "--name-status", "--no-renames", "-z", fromHash], worktree, env, signal);
-      const diff: CheckpointDiff = { changed: [], added: [], deleted: [] };
-      const fields = out.split("\0").filter((field) => field.length > 0);
-      for (let i = 0; i + 1 < fields.length; i += 2) {
-        const status = fields[i]!;
-        const path = fields[i + 1]!;
-        if (status.startsWith("A")) diff.added.push(path);
-        else if (status.startsWith("D")) diff.deleted.push(path);
-        else diff.changed.push(path);
-      }
-      return diff;
-    });
-    // The collection this turn's snapshot left pending runs behind this diff.
-    releaseCollection(shadow);
+    const run = serialize(shadow, async () =>
+      serializeWorktree(worktree, signal, async () => {
+        try {
+          await stageWorkTree(worktree, env, await prepare(worktree, env, shadow, signal), signal);
+        } catch (e) {
+          dropIndexLock(env);
+          throw e;
+        }
+        const out = await runGit(["diff", "--cached", "--name-status", "--no-renames", "-z", fromHash], worktree, env, signal);
+        const diff: CheckpointDiff = { changed: [], added: [], deleted: [] };
+        const fields = out.split("\0").filter((field) => field.length > 0);
+        for (let i = 0; i + 1 < fields.length; i += 2) {
+          const status = fields[i]!;
+          const path = fields[i + 1]!;
+          if (status.startsWith("A")) diff.added.push(path);
+          else if (status.startsWith("D")) diff.deleted.push(path);
+          else diff.changed.push(path);
+        }
+        return diff;
+      }),
+    );
     return await run;
   } catch (e) {
     if (e instanceof GitTimeoutError && !signal?.aborted) disableFolder(shadow, botId, worktree, e.message);
     return null;
+  } finally {
+    resumeYieldedCollections(worktree);
+    // The collection this turn's snapshot left pending runs behind this diff once foreground holds clear.
+    releaseCollection(shadow, worktree);
   }
 }

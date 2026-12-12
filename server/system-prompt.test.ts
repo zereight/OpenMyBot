@@ -19,6 +19,7 @@ import {
   mentionPrompt,
   COMPOSIO_PROMPT,
   composioSystemPrompt,
+  appMentionPrompt,
   customMcpPrompt,
   CREDENTIAL_PROMPT,
   LEARN_PROMPT,
@@ -167,6 +168,14 @@ describe("buildSystemPrompt", () => {
     expect(built.stable).toBe(`You are Kiwi. Set yourself up.${WEBHOOK_PROMPT}${REPLY_HABITS_PROMPT}`);
   });
 
+  it("keeps the room's changing plan out of the cached stable prefix", () => {
+    const built = buildSystemPrompt("You are Kiwi.", "", [
+      { id: "room-plan", label: "Room plan", text: " Summary: ship it. Pages: Goal [goal]." },
+    ]);
+    expect(built.stable).not.toContain("ship it");
+    expect(built.volatile).toContain("Pages: Goal [goal].");
+  });
+
   it("keeps the phone part and where the person is volatile, so a turn from the phone keeps the cached prefix", () => {
     const at = (device: string, place: string) => buildSystemPrompt("You are Kiwi.", "", [
       { id: "device", label: "Phone", text: device },
@@ -250,6 +259,7 @@ describe("computerPrompt", () => {
     expect(computerPrompt("local")).toContain("act on the user's computer");
     for (const kind of ["vm-private", "vm-shared", "box", "vps", "local"] as const) {
       expect(computerPrompt(kind).endsWith(SIGN_IN_PROMPT)).toBe(true);
+      expect(computerPrompt(kind, { signIn: false })).not.toContain(SIGN_IN_PROMPT);
       expect(computerPrompt(kind).startsWith(" ")).toBe(true);
     }
     expect(BUILT_IN_BROWSER_SYSTEM_PROMPT.endsWith(SIGN_IN_PROMPT)).toBe(true);
@@ -376,7 +386,6 @@ describe("shared sentences", () => {
 
   it("omits a literal /learn slash token from LEARN_PROMPT so ACP CLIs do not auto-expand it", () => {
     expect(LEARN_PROMPT).toContain("skills_list and skill_manage");
-    expect(LEARN_PROMPT).toContain("learn command");
     expect(LEARN_PROMPT).not.toMatch(/(?:^|\s)\/learn\b/i);
   });
 });
@@ -630,6 +639,11 @@ describe("how every bot replies", () => {
       "say in one short line in their words what you will deliver (and roughly how long, if minutes), then deliver exactly that.",
       "Quick answers skip it.",
       "Answer first (verdict, result or answer), then support.",
+      "Keep it short and easy to scan: most replies are a few lines, under about 120 words; no restating their question, no warm-up.",
+      "When they list several steps or tests, do them all, in order, before you reply, and report each; the length guide above is for that one report, never a reason to stop and wait for \"next\".",
+      "Only a step that cannot be undone, or that needs something only they have, waits for them.",
+      "bullets for several points or steps; a table only when comparing things; code always in a fenced block.",
+      "Go longer only when they ask for detail or the task needs it.",
       "Say in one line where and when looked-up facts came from",
       "say so if a promised look-up did not happen.",
       "Use and convert to their units, currency, time zone and numbers",
@@ -678,6 +692,9 @@ describe("how every bot replies", () => {
     expect(WIDGET_PROMPT).toContain("Unless the person asked (here or in your instructions) to check with them first, ask only what you cannot find or sensibly default, one thing at a time.");
     expect(WIDGET_PROMPT).toContain("a Card with a Row of Buttons, one per option, whose onClickAction sends that option in one tap");
     expect(WIDGET_PROMPT).not.toContain("never end a turn with a question in text that a form could ask");
+    expect(WIDGET_PROMPT).toContain("or options to choose from: call show_widget unasked, a chart {type:\"Card\",children:[{type:\"Chart\",xAxis:\"m\"");
+    expect(WIDGET_PROMPT).toContain("your pick style:\"primary\" even if it depends; then one sentence, never a table of the same data. One value stays in words.");
+    expect(WIDGET_PROMPT).not.toContain("go in a markdown table");
     expect(TRIGGER_PROMPT).toContain("weekdays at 9:00 AM India time\", never a zone id such as Asia/Kolkata");
     expect(TRIGGER_PROMPT).toContain("where its results will appear, what each run covers, and when the first run is");
   });
@@ -730,5 +747,45 @@ describe("the MausBot app map", () => {
     const built = buildSystemPrompt(withMap, "", []);
     expect(built.stable).toContain("Skills library");
     expect(built.volatile).not.toContain("Skills library");
+  });
+});
+
+describe("a browser bot's stable half across its messages", () => {
+  // An engine started ahead is taken only when the turn's stable half matches the one it was started with
+  // (engine-prestart.ts), so nothing a message decides may reach it.
+  it("is the same bytes for two messages: the browser and computer sections depend on the bot, what varies is volatile", () => {
+    const forMessage = (n: number) => buildSystemPrompt(botPersona({ name: "Scout" }), "", [
+      { id: "computer", label: "Computer", text: computerPrompt("local") },
+      { id: "browser", label: "Browser", text: BUILT_IN_BROWSER_SYSTEM_PROMPT },
+      { id: "recent", label: "Recent", text: `message ${n} arrived` },
+      { id: "plan", label: "Surface", text: `plan for message ${n}` },
+      { id: "files", label: "File locations", text: `folder: /tasks/thread-${n}` },
+    ]);
+    const [first, second] = [forMessage(1), forMessage(2)];
+    expect(second.stable).toBe(first.stable);
+    expect(first.stable).toContain(BUILT_IN_BROWSER_SYSTEM_PROMPT);
+    expect(first.stable).toContain(computerPrompt("local"));
+    expect(second.volatile).not.toBe(first.volatile);
+  });
+});
+
+describe("appMentionPrompt", () => {
+  it("adds nothing to a message that tags no app", () => {
+    expect(appMentionPrompt(undefined)).toBe("");
+    expect(appMentionPrompt([])).toBe("");
+  });
+
+  it("points the turn at one tagged app first, with the tools it has by name", () => {
+    const note = appMentionPrompt(["gmail"]);
+    expect(note).toBe("[The person tagged a connected app in this message. For this message, use its tools first, and other tools only for what it cannot do. Gmail: call gmail.search_emails, gmail.read_email, gmail.read_email_thread, gmail.create_draft, gmail.list_drafts, gmail.read_draft and gmail.update_draft directly, and find its other tools with COMPOSIO_SEARCH_TOOLS (toolkit gmail).]\n\n");
+  });
+
+  it("names each tagged app, the Email tools for the native mailbox", () => {
+    const note = appMentionPrompt(["github", "email", "google_drive"]);
+    expect(note).toContain("The person tagged connected apps in this message. For this message, use their tools first, and other tools only for what they cannot do.");
+    expect(note).toContain("Github: find its tools with COMPOSIO_SEARCH_TOOLS (toolkit github)");
+    expect(note).toContain("Email: use the email tools");
+    expect(note).toContain("Google Drive: find its tools with COMPOSIO_SEARCH_TOOLS (toolkit google_drive)");
+    expect(note.endsWith(".]\n\n")).toBe(true);
   });
 });

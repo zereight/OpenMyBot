@@ -5,6 +5,7 @@ import { build } from "esbuild";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { shipAboutDocs } from "../server/self-help.ts";
 import { serverLocalePlugin } from "./server-locale-plugin.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -55,6 +56,8 @@ const ENTRY_POINTS = [
   "stall-watch.worker.ts",
   // the doctor's check of messages.db once a server listens (doctor/quick-check-thread.ts)
   "doctor-quick-check.worker.ts",
+  // one run of a routine's script, in a thread of its own (routine-script.ts)
+  "routine-script.worker.ts",
   // a Cloud server's backup runs it in the home before it packs the volume (cloud-backup-stage.ts)
   "cloud-backup-db-snapshot.ts",
   // the container image's entry point
@@ -222,6 +225,8 @@ cpSync(join(server, "local-apps", "starters"), join(outdir, "local-apps", "start
 
 mkdirSync(join(outdir, "drivers", "mini-swe-agent"), { recursive: true });
 copyFileSync(join(server, "drivers", "mini-swe-agent", "omb_mini_agent.py"), join(outdir, "drivers", "mini-swe-agent", "omb_mini_agent.py"));
+
+shipAboutDocs(readFileSync(join(root, "skills", "openmausbot-docs", "SKILL.md"), "utf8"), join(root, "docs"), join(outdir, "docs"));
 
 // Pi loads this through its own jiti and supplies TypeBox. Inline our local
 // policy module so the extension also works without the source checkout;

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { ImageOff, RotateCcw } from "lucide-react";
 import {
-  AttachmentPreviewDialog,
   AttachmentThumbnail,
   canonicalDownloadFilename,
+  externalImageHost,
   isExternalImageSource,
+  LazyAttachmentPreviewDialog,
   messageImagePreviewUrl,
   requestMessageFile,
   type MessageAttachmentContext,
@@ -12,6 +13,8 @@ import {
 } from "./AttachmentPreview";
 import { ImageLoading } from "./ImageLoading";
 import { t } from "@/lib/i18n";
+import { useMediaBesideChat } from "./media-pane/open-media";
+import { resolvePreviewQueue, useTranscriptImageQueue } from "./image-preview-queue-context";
 
 export interface MarkdownFileContext {
   path: string;
@@ -23,6 +26,7 @@ export interface MarkdownImagePreviewProps {
   name: string;
   openUrl?: string;
   message?: MessageAttachmentContext;
+  queueMessageId?: string;
   markdownFile?: MarkdownFileContext;
   filePath?: string;
   sourceOffset?: number;
@@ -33,14 +37,18 @@ export function MarkdownImagePreviewView({
   name,
   openUrl,
   message,
+  queueMessageId,
   markdownFile,
   filePath,
   sourceOffset,
 }: MarkdownImagePreviewProps) {
-  const [open, setOpen] = useState(false);
+  const [dialogQueue, setDialogQueue] = useState<{ images: PreviewImage[]; initialIndex: number } | null>(null);
+  const besideChat = useMediaBesideChat();
+  const transcriptQueue = useTranscriptImageQueue();
   const containerRef = useRef<HTMLSpanElement>(null);
   const threadId = message?.threadId;
   const messageId = message?.messageId;
+  const effectiveMessageId = messageId ?? queueMessageId;
   const localSourceOffset = typeof sourceOffset === "number" && Number.isSafeInteger(sourceOffset) && sourceOffset >= 0
     ? sourceOffset
     : null;
@@ -60,7 +68,12 @@ export function MarkdownImagePreviewView({
   const [markdownBlob, setMarkdownBlob] = useState<{ key: string; url: string; mime: string | null } | null>(null);
   const [markdownFetchError, setMarkdownFetchError] = useState<{ key: string; outsideWorkspace: boolean } | null>(null);
   const external = !filePath && isExternalImageSource(src);
+  const [prevThreadId, setPrevThreadId] = useState(threadId);
   const [approvedExternalSource, setApprovedExternalSource] = useState<string | null>(null);
+  if (prevThreadId !== threadId) {
+    setPrevThreadId(threadId);
+    if (approvedExternalSource !== null) setApprovedExternalSource(null);
+  }
 
   useEffect(() => {
     if (!localImageKey) return;
@@ -79,7 +92,7 @@ export function MarkdownImagePreviewView({
     return () => observer.disconnect();
   }, [localImageKey]);
 
-  const shouldLoadLocalImage = (localMessageImage || markdownFileImage) && (visibleLocalImageKey === localImageKey || open);
+  const shouldLoadLocalImage = (localMessageImage || markdownFileImage) && (visibleLocalImageKey === localImageKey || Boolean(dialogQueue));
   useEffect(() => {
     if (!markdownFileImage || !shouldLoadLocalImage || !markdownFile || localSourceOffset === null || !localImageKey) return;
     const controller = new AbortController();
@@ -106,7 +119,8 @@ export function MarkdownImagePreviewView({
 
   const activeMarkdownBlob = markdownFileImage && markdownBlob?.key === localImageKey ? markdownBlob : null;
   const activeMarkdownError = markdownFileImage && markdownFetchError?.key === localImageKey ? markdownFetchError : null;
-  const externalAllowed = !external || approvedExternalSource === src;
+  const externalAllowed = !external || approvedExternalSource === src || Boolean(transcriptQueue?.isExternalApproved(src, effectiveMessageId));
+  const externalHost = external && !externalAllowed ? externalImageHost(src) : null;
   const visibleSource = externalAllowed
     ? localMessageImage
       ? shouldLoadLocalImage && filePath && threadId && messageId && localSourceOffset !== null
@@ -126,6 +140,14 @@ export function MarkdownImagePreviewView({
       ? canonicalDownloadFilename({ fallback: name, source: filePath, mime: activeMarkdownBlob?.mime })
       : undefined,
   };
+  const queue = () =>
+    resolvePreviewQueue(transcriptQueue, {
+      messageId: effectiveMessageId,
+      kind: "md",
+      matchKey: localSourceOffset !== null ? String(localSourceOffset) : "",
+      sourceUrl: src,
+      image,
+    });
   return (
     <>
       <span ref={containerRef} className="my-2 block w-[min(36rem,70vw)] max-w-full">
@@ -133,7 +155,8 @@ export function MarkdownImagePreviewView({
           <span className="flex aspect-[4/3] max-h-96 flex-col items-center justify-center gap-2 rounded-xl border border-hairline/40 bg-inset px-4 text-center text-[12px] text-ink-secondary">
             <ImageOff size={20} />
             <span>{t("attach.externalHidden")}</span>
-            <button type="button" className="rounded-md border border-hairline/50 bg-panel px-2.5 py-1 text-ink hover:bg-raised" onClick={(event) => { event.preventDefault(); event.stopPropagation(); setApprovedExternalSource(src); }}>{t("attach.loadImage")}</button>
+            {externalHost && <span className="max-w-full break-all text-ink-tertiary">{externalHost}</span>}
+            <button type="button" className="rounded-md border border-hairline/50 bg-panel px-2.5 py-1 text-ink hover:bg-raised" onClick={(event) => { event.preventDefault(); event.stopPropagation(); setApprovedExternalSource(src); transcriptQueue?.approveExternal(src, effectiveMessageId); }}>{t("attach.loadImage")}</button>
           </span>
         ) : filePath && !localResolvedImage ? (
           <span className="flex aspect-[4/3] max-h-96 items-center justify-center gap-2 rounded-xl border border-hairline/40 bg-inset text-[12px] text-ink-secondary" role="alert">
@@ -164,7 +187,7 @@ export function MarkdownImagePreviewView({
             )}
           </span>
         ) : visibleSource ? (
-          <AttachmentThumbnail key={image.src} image={image} onPreview={() => setOpen(true)} className="max-h-96" eager explainRefusal={localMessageImage} />
+          <AttachmentThumbnail key={image.src} image={image} onPreview={(opener, full) => { const q = queue(); if (!besideChat({ kind: "image", image: q.images[q.initialIndex] ?? image, images: q.images, initialIndex: q.initialIndex, message }, opener, full)) setDialogQueue(q); }} fullButton className="max-h-96" eager explainRefusal={localMessageImage} />
         ) : (
           <ImageLoading name={name} className="aspect-[4/3] max-h-96 rounded-xl border border-hairline/40 bg-inset" />
         )}
@@ -174,7 +197,14 @@ export function MarkdownImagePreviewView({
           </a>
         )}
       </span>
-      {open && visibleSource && <AttachmentPreviewDialog image={image} onClose={() => setOpen(false)} />}
+      {dialogQueue && visibleSource && (
+        <LazyAttachmentPreviewDialog
+          image={dialogQueue.images[dialogQueue.initialIndex] ?? image}
+          images={dialogQueue.images}
+          initialIndex={dialogQueue.initialIndex}
+          onClose={() => setDialogQueue(null)}
+        />
+      )}
     </>
   );
 }

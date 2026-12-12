@@ -3,11 +3,11 @@ import { modelLabel, modelProvider } from "@/lib/model-label";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, KeyRound, Loader2, RefreshCw } from "lucide-react";
-import { currentTaskBot, type Bot, type InstanceInfo, type ModelSelection } from "@/state/store"; import { sameFields, useStoreActions, useStoreDispatch, useStoreSelector } from "@/state/store-select";
+import { currentTaskBot, type Bot, type InstanceInfo, type ModelSelection } from "@/state/store"; import { sameFields, sameIds, useStoreActions, useStoreDispatch, useStoreSelector } from "@/state/store-select"; import type { ChatAlone } from "@/lib/chat-alone";
 import { offeredEffortLevels, type EffortLevel } from "../../shared/wire";
 import { filterCustomModels, partitionCustomModels } from "@/lib/custom-models";
 import { favoritesFirst, splitFavorites, suggestedWithFavorites, useFavoriteModels } from "@/lib/favorite-models";
-import { configuredModelInstances, engineDisplayName, isClaudeAccount, isCustomOnly, isGlmInstance, modelsAwaitEngine, SIGN_IN_FAMILY_LABEL, signInFamily } from "@/lib/engine-rail";
+import { configuredModelInstances, engineDisplayName, hidesSignInForOwn, isClaudeAccount, isCustomOnly, isGlmInstance, modelsAwaitEngine, pickerModelInstances, SIGN_IN_FAMILY_LABEL, signInFamily, usedInstanceIds } from "@/lib/engine-rail";
 import { modelName, simpleModelMenu, variantSuffix } from "@/lib/simple-model-menu";
 import { choiceIsSelected, modelChoices, modelSelectionForPick, takesTypedModels, withTypedModels, type ModelChoice } from "@/lib/model-choices";
 export { modelSelectionForPick } from "@/lib/model-choices";
@@ -191,7 +191,7 @@ export function ModelVariantRow({ bot, threadId, className, label, compact = fal
 }
 
 const POPOVER_WIDTH = 420;
-const POPOVER_HEIGHT = 600;
+const POPOVER_HEIGHT = 480;
 export const SIMPLE_POPOVER_WIDTH = 324;
 const MENU_ITSELF = ":scope";
 
@@ -201,7 +201,7 @@ export function ModelPicker({
   className,
   contained = false,
   label,
-  size = "md", quiet = false, folded = false,
+  size = "md", quiet = false, folded = false, setsBotModel = false,
 }: {
   bot: Bot;
   threadId?: string;
@@ -209,8 +209,12 @@ export function ModelPicker({
   contained?: boolean;
   label?: ReactNode;
   size?: "sm" | "md"; quiet?: boolean; /** The header's pill folds to its mark while a side panel narrows the chat. */ folded?: boolean;
+  /** Bot settings: a pick is the bot's own model (rooms and new threads run on it), even when `threadId` names the
+   * conversation it also moves. */
+  setsBotModel?: boolean;
 }) {
   const { dispatch: storeDispatch, refreshInstances, refreshModels: refreshInstanceModels } = useStoreActions(), state = useStoreSelector((s) => ({ instances: s.instances, modelVariantSessions: s.modelVariantSessions, profile: s.bots.find((candidate) => candidate.id === shown.id) }), sameFields);
+  const usedInstances = useStoreSelector(usedInstanceIds, sameIds);
   const [open, setOpen] = useState(false);
   const { bot, dispatch } = useAiSwitch({ bot: shown, threadId, contained, dispatch: storeDispatch, setOpen: (next) => (next ? openMenu() : setOpen(false)) });
   const locked = lockedWhileBusy(state, bot, contained, threadId);
@@ -225,9 +229,11 @@ export function ModelPicker({
   const advanced = useAdvancedMode();
   const starred = useFavoriteModels();
   const ownerOrAdmin = useOwnerOrAdmin();
+  // Only an owner or admin may change the bot's own model; anyone else's pick stays the conversation's, as the server allows.
+  const setsDefault = setsBotModel && ownerOrAdmin === true;
   const [fullView, setFullView] = useState(false);
   const [pendingSwitch, setPendingSwitch] = useState<{ botId: string; threadId: string;
-    selection: ModelSelection; updateBotDefault: boolean; name: string } | null>(null);
+    selection: ModelSelection; updateBotDefault: boolean; name: string; orChatAlone?: ChatAlone } | null>(null);
   const [placement, setPlacement] = useState<PickerPlacement | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -251,7 +257,7 @@ export function ModelPicker({
       const menu = menuRef.current;
       if (!anchor || !menu) return;
       const viewport = { width: window.innerWidth, height: window.innerHeight };
-      setPlacement((locked) => pickerPlacement(anchor, { width: popoverWidth, height: menu.offsetHeight }, viewport, locked ?? undefined,
+      setPlacement((locked) => pickerPlacement(anchor, { width: popoverWidth, height: advanced ? POPOVER_HEIGHT : menu.offsetHeight }, viewport, locked ?? undefined,
         simpleView ? undefined : POPOVER_HEIGHT));
     };
     const settled = (event: Event) => {
@@ -284,7 +290,14 @@ export function ModelPicker({
   const refocusAfterPick = useRefocusAfterPick(menuRef, open, selection, query);
   const instances = withTypedModels(state.instances, selection, query);
   const active = instances.find((instance) => instance.instanceId === selection.instanceId);
+  const remote = window.ogb?.remoteClient?.active === true;
   const pickerInstances = configuredModelInstances(instances, selection.instanceId);
+  // A paired client leaves provider settings on the host, so here the picker must keep every signed-out provider reachable.
+  const simpleInstances = remote ? pickerInstances : pickerModelInstances(instances, selection.instanceId, usedInstances);
+  const hiddenSignedOut = pickerInstances.length - simpleInstances.length;
+  const hiddenSignInForOwn = remote ? new Set<string>() : new Set(simpleInstances
+    .filter((instance) => hidesSignInForOwn(instance, selection.instanceId, usedInstances))
+    .map((instance) => instance.instanceId));
   const selectedVariantLabel = selection.variant === undefined ? undefined : variantLabel(
     active?.models.options.find((option) => option.id === selection.model)?.variants?.find((option) => option.id === selection.variant)
       ?? { id: selection.variant, label: selection.variant },
@@ -455,23 +468,20 @@ export function ModelPicker({
     if (bot.busy || instance.policy) return;
     const nextSelection = modelSelectionForPick(selection, instance, model);
     if (variant !== undefined) nextSelection.variant = variant;
-    const updateBotDefault = !threadId;
+    const updateBotDefault = !threadId || setsDefault;
     const targets = [currentTaskBot(profile, threadId ?? bot.threadId), ...(updateBotDefault ? [profile] : [])];
-    if (targets.some((target) => modelSwitchNeedsAsk(approvalModeFor(target),
+    const needsAsk = targets.map((target) => modelSwitchNeedsAsk(approvalModeFor(target),
       state.instances.find((candidate) => candidate.instanceId === target.modelSelection.instanceId)?.driverKind,
-      instance.driverKind))) {
+      instance.driverKind));
+    // Under Switch AI the chat switches alone if the bot's model is refused, and drops to Ask only if its own switch needs it.
+    const orChatAlone = threadId && setsDefault ? { ask: needsAsk[0]!, name: bot.name } : undefined;
+    if (needsAsk.some(Boolean)) {
       setPendingSwitch({ botId: bot.id, threadId: threadId ?? bot.threadId,
-        selection: nextSelection, updateBotDefault, name: modelLabel(instance, model) });
+        selection: nextSelection, updateBotDefault, name: modelLabel(instance, model), orChatAlone });
       close(false);
       return;
     }
-    dispatch({
-      type: "setModel",
-      botId: bot.id,
-      threadId: threadId ?? bot.threadId,
-      updateBotDefault,
-      selection: nextSelection,
-    });
+    dispatch({ type: "setModel", botId: bot.id, threadId: threadId ?? bot.threadId, updateBotDefault, selection: nextSelection, ...(orChatAlone ? { orChatAlone } : {}) });
     // A model with reasoning levels keeps the menu open, so its level can be set next without opening it again;
     // picking a variant row already sets that level.
     if (variant !== undefined || contained || !offersReasoning(state, instance, nextSelection, threadId ?? bot.threadId)) close(true);
@@ -480,7 +490,7 @@ export function ModelPicker({
 
   const resetVariant = contained && selection.variant !== undefined ? () => {
     const { variant: _variant, ...nextSelection } = selection;
-    dispatch({ type: "setModel", botId: bot.id, threadId: threadId ?? bot.threadId, updateBotDefault: !threadId, selection: nextSelection });
+    dispatch({ type: "setModel", botId: bot.id, threadId: threadId ?? bot.threadId, updateBotDefault: !threadId || setsDefault, selection: nextSelection });
     close(true);
   } : undefined;
 
@@ -513,7 +523,6 @@ export function ModelPicker({
       {t("model.lookingLocal")}
     </div>
   );
-  const remote = window.ogb?.remoteClient?.active === true;
   const canSetUpGlm = advanced && !remote && ownerOrAdmin === true && !state.instances.some(isGlmInstance) && (state.instances.length === 0 || state.instances.some((instance) => !instance.readOnly));
   const setUpGlm = () => { setRailId(GLM_SETUP_ID); setFullView(true); };
   const levels = offeredEffortLevels(active, selection.model);
@@ -648,7 +657,7 @@ export function ModelPicker({
 
   const simpleMenu = simpleView ? simpleModelMenu({
     instances,
-    listed: pickerInstances,
+    listed: simpleInstances,
     selection,
     bot: { name: profile.name, selection: profile.modelSelection, follows },
     query,
@@ -656,6 +665,8 @@ export function ModelPicker({
     probing,
     loading: loadingInstances,
     refreshing: refreshingId,
+    hiddenSignedOut,
+    hiddenSignInForOwn,
   }) : null;
 
   const fullPane = (
@@ -910,6 +921,7 @@ export function ModelPicker({
         top: placement?.top,
         bottom: placement?.bottom,
         width: placement?.width ?? popoverWidth,
+        height: advanced ? placement?.maxHeight : undefined,
         maxHeight: placement?.maxHeight,
         transformOrigin: placement?.origin,
         visibility: placement ? undefined : "hidden",
@@ -974,7 +986,7 @@ export function ModelPicker({
           }
           dispatch({ type: "setModel", botId: pendingSwitch.botId, threadId: pendingSwitch.threadId,
             selection: pendingSwitch.selection, updateBotDefault: pendingSwitch.updateBotDefault,
-            resetApprovalToAsk: true });
+            resetApprovalToAsk: true, ...(pendingSwitch.orChatAlone ? { orChatAlone: pendingSwitch.orChatAlone } : {}) });
           setPendingSwitch(null);
         }}
       />

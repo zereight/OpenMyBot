@@ -9,6 +9,7 @@ import type {
 } from "../shared/runtime-events.ts";
 import type { LocalModelFacts, OllamaProblem } from "../shared/local-model.ts";
 import type { ProviderIcon } from "../shared/provider-icon.ts";
+import type { EngineCliReason } from "../shared/engine-cli-reason.ts";
 import type { ContextBreakdown } from "../shared/context-breakdown.ts";
 import type { SignInOutcome } from "../shared/sign-in-outcome.ts";
 
@@ -140,8 +141,8 @@ export interface SendTurnInput {
   /** Fresh owner selection, independent of execution approval and resume state. */
   toolScope?: ToolScope;
   toolGuardrails?: ToolGuardrailRule[];
-  /** The engine's own picture tools are off for this turn: no person's message started it, or today's image cap is
-   * reached. A driver whose engine makes pictures under the person's sign-in turns that tool off. */
+  /** The engine's own picture tools are off for this turn: no person's message started it, or the bot has Images off.
+   * A driver whose engine makes pictures under the person's sign-in turns that tool off. */
   noEngineImages?: true;
   /** A guest turn: no shell or command execution, no reads outside its folder. Sent only to drivers whose guestTurns is "confined". */
   guestConfined?: boolean;
@@ -407,8 +408,13 @@ export interface ProviderSnapshot {
    * ranks last for a new bot's default and never counts as "an AI already works" in the welcome. */
   freeFallback?: boolean;
   authenticationUnavailableReason?: string;
+  /** Signed in, by a sign-in or a key set on the server, to an account whose plan cannot run this engine here (Grok
+   * Build on a Free account): `authenticationUnavailableReason` says so in English for clients that do not know this. */
+  paidPlanRequired?: "login" | "api-key";
   state: "available" | "unavailable";
   reason?: string;
+  /** `reason` as a code the desktop app translates; the English `reason` stays for everyone else. */
+  reasonCode?: EngineCliReason;
   authenticated?: boolean;
   /** The CLI path runs another program: it answered --version as something other than this engine's own CLI. */
   notEngineCli?: true;

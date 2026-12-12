@@ -4,7 +4,7 @@ import { filterAndRankSkills, scoreSkillMatch, type SkillSearchEntry } from "./s
 /** A command that acts on the conversation itself instead of sending a message. */
 export type ComposerThreadCommand = "archive" | "delete" | "compact" | "context" | "new";
 
-export type ComposerSlashCommandId = "goal" | "learn" | "setup" | "burst" | "fork" | "btw" | ComposerThreadCommand;
+export type ComposerSlashCommandId = "goal" | "setup" | "burst" | "fork" | "btw" | "refine" | ComposerThreadCommand;
 
 export type ComposerSlashCommand =
   | { kind: "command"; id: ComposerSlashCommandId; label: `/${ComposerSlashCommandId}`; description: string; aliases?: readonly string[] }

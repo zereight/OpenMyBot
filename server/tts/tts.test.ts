@@ -469,12 +469,14 @@ describe("Fish Audio", () => {
   it("speaks with the saved Fish model and reports it to settings", async () => {
     seen.length = 0;
     const { describeVoice, speak } = await voice();
-    const free = cfg({ ...ready, fishModel: "s2.1-pro-free" });
-    expect(describeVoice(free)).toMatchObject({ provider: "fish", fishModel: "s2.1-pro-free" });
-    await speak(free, "hello there");
-    expect(seen.at(-1)!.headers.model).toBe("s2.1-pro-free");
-    expect(describeVoice(cfg({ ...ready, provider: "elevenlabs", fishModel: "s2.1-pro-free" })))
-      .not.toHaveProperty("fishModel");
+    for (const fishModel of ["s2.1-pro-free", "s3-pro-free"] as const) {
+      const free = cfg({ ...ready, fishModel });
+      expect(describeVoice(free)).toMatchObject({ provider: "fish", fishModel });
+      await speak(free, "hello there");
+      expect(seen.at(-1)!.headers.model).toBe(fishModel);
+      expect(describeVoice(cfg({ ...ready, provider: "elevenlabs", fishModel })))
+        .not.toHaveProperty("fishModel");
+    }
   });
 
   it("sends the selected Drama 3 model and optional synthesis settings", async () => {
@@ -903,6 +905,7 @@ describe("included voice", () => {
     const described = describeVoice(cfg({ voice: "v-1" }));
     expect(described).toEqual({ configured: true, ready: true, voice: "v-1", provider: "elevenlabs", baseUrl: "", model: "", included: true });
     expect(describeVoice(cfg({ voice: "v-1", playbackRate: 1.5 }))).toHaveProperty("playbackRate", 1.5);
+    expect(describeVoice(cfg({ voice: "v-1", callPauseMs: 2_500 }))).toHaveProperty("callPauseMs", 2_500);
     expect(JSON.stringify(described)).not.toContain(INCLUDED);
     expect(describeVoice(cfg({ key: "sk-own", voice: "v-1" }))).not.toHaveProperty("included");
     expect(describeVoice(cfg({ provider: "fish", voice: "v-1" }))).toMatchObject({ configured: false });

@@ -1,15 +1,24 @@
 /** Closed-app phone alerts, version 1: what a paired phone sends its computer or Cloud, what that server sends the push
  * relay in the hosted control plane (cloudflare/control-plane), and what the phone receives from Apple or Google.
  *
- * A push is content-free by construction: the alert's kind, a title built from the bot's and room's names, opaque ids
- * and the phone's own tag for the computer. Never message text, a reply, a file path or a secret. The phone fetches the
- * content from its computer when it opens. */
+ * A push carries the alert's kind, a title built from the bot's and room's names, opaque ids and the phone's own tag for
+ * the computer. It never carries message text, a reply, a file path or a secret the server holds. The one free text is the
+ * line a person may write on a routine for this, made one line of at most 100 characters and otherwise sent as written,
+ * a path or secret included. The phone fetches the content from its computer when it opens. */
 
 export const PHONE_PUSH_WIRE_VERSION = 1 as const;
 
 /** The phone's own route on its computer or Cloud: `PUT` registers or updates, `GET` reads back, `DELETE` removes. Keyed
  * by what authenticated the request (a paired session, or the device the companion vouched for), never by the body. */
 export const PHONE_PUSH_ROUTE = "/api/push/device";
+
+/** The phone's `PUT`, keyed like `PHONE_PUSH_ROUTE`: whether it reads the event streams it holds open. A new stream is read. */
+export const PHONE_PRESENCE_ROUTE = "/api/push/presence";
+
+/** `PUT /api/push/presence`, from the phone: `away` while it is off screen with its stream still open, so it is pushed. */
+export interface PhonePresence {
+  away: boolean;
+}
 
 /** The relay's paths, under the control plane's origin. Each takes `Authorization: Bearer <omb_install_…>`. */
 export const PHONE_PUSH_RELAY_PATHS = {
@@ -60,6 +69,9 @@ export interface PhonePushRegistration {
   /** The bots (ids) whose alerts the person switched off on this phone. No alert push is sent for them (Live Activity
    * and ongoing-notification updates still are). Absent: none. */
   mutedBots?: string[];
+  /** `false`: no push for a scheduled routine run's report (a `done` the server marks `routine`), while replies in a
+   * chat still follow `kinds`. Absent: true. Send it only to a computer whose readback lists `routineReports`. */
+  routineReports?: boolean;
 }
 
 /** Whether pushes can leave this server at all: `off` until the owner switches phone push on, `no-account` while it
@@ -78,6 +90,9 @@ export interface PublicPushDevice {
   /** The bots muted on this phone. A computer that takes `mutedBots` always lists it (maybe empty), so a phone sends
    * its list only to one that answers with it. */
   mutedBots?: string[];
+  /** Whether scheduled routine run reports are pushed. A computer that takes `routineReports` always lists it, so a phone
+   * sends it only to one that answers with it. */
+  routineReports?: boolean;
   updatedAt: number;
 }
 

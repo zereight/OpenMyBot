@@ -48,8 +48,14 @@ export function installOneHome(deps: Omit<SendDeps, "local" | "move" | "moveSess
   /** One bot moved to a server of the person's own (place-move-main.mjs): the list of their places, and how one opens. */
   ownPlaces?(): unknown;
   openPlace?(place: { id: string }): void;
+  placeJournal?: { read(): unknown; write(value: unknown): void };
+  /** This computer's own data folder, the frozen copy's: given, turning keep on can take a profile that holds the moved
+   * bots as home, and the frozen copy is never deleted while one does (one-home-stayed.mjs). */
+  dataDir?(): string;
 }): ReturnType<typeof installCloudSend> & {
   keep: { state(): KeepHereState; set(on: boolean): Promise<void> };
+  /** The profile that is this computer's own copy now (one-home-stayed.mjs), or null. */
+  stayed(): string | null;
   /** Why the account signed in can't be left now, else null. */
   holding(): "moving" | null;
   /** A move to My Cloud, its way home, or a bot's move is under way: the session is read every minute for it. */
@@ -64,4 +70,5 @@ export function installOneHome(deps: Omit<SendDeps, "local" | "move" | "moveSess
   marker(): Promise<{ frozen: boolean; cloud?: string; busy?: string }>;
   lastInput(): number;
   teamMove: ReturnType<typeof installTeamMove>;
+  placeMove: ReturnType<typeof import("./place-move-main.mjs").installPlaceMove>;
 };

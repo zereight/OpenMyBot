@@ -1,4 +1,8 @@
-import { boatCapableEngine } from "@/lib/remote-desktop"; import { isPlaceId } from "@/lib/place-chat";
+import { activeRoomMembers, roomCanRunGoal, preferredRoomLead } from "@/lib/routine-room";
+import { RoutineModelPicker, sameRoutineModel } from "@/components/routines/RoutineModelPicker"; import { RoutinePushLineField } from "@/components/routines/RoutinePushLineField";
+import type { ModelSelection } from "@/state/store";
+import { boatCapableEngine } from "@/lib/remote-desktop";
+import { isPlaceId } from "@/lib/place-chat";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   CheckCircle2,
@@ -11,8 +15,7 @@ import {
   Laptop,
   Loader2,
   Paperclip,
-  Pause,
-  Play,
+  Pause, Play,
   Repeat2,
   Search,
   Target,
@@ -60,7 +63,7 @@ import {
 import { limitResetWhen } from "@/lib/limit-resets";
 import { LimitResetFields, type LimitResetChoice } from "./routines/LimitResetFields"; import { RecentRunRow } from "./routines/RecentRunRow";
 import { DAY_NAMES, dayName, durationLabel, niceDate, niceTime, scheduleLabel } from "@/lib/schedule-label";
-import { Select } from "./Select"; import { RoutineComputerChoice } from "./routines/RoutineComputerChoice";
+import { Select } from "./Select"; import { RoutineComputerChoice } from "./routines/RoutineComputerChoice"; import { RoutineCheckAccountsField } from "./routines/RoutineCheckAccounts";
 import {
   type Routine,
   type RoutineContextAttachment,
@@ -108,35 +111,6 @@ export type EventSeed = {
   routine?: Routine;
   call?: CalendarCall;
 };
-
-/** No group is a goal in one bot's own chat, which any active bot can lead. */
-function activeRoomMembers(group: Group | undefined, bots: Bot[]): Bot[] {
-  if (!group) return bots.filter((bot) => !bot.hidden);
-  return group.memberIds.flatMap((id) => {
-    const bot = bots.find((candidate) => candidate.id === id);
-    return bot && !bot.hidden ? [bot] : [];
-  });
-}
-
-function roomCanRunGoal(group: Group): boolean {
-  if (group.dm) return false;
-  const hasSetupMarker =
-    Object.prototype.hasOwnProperty.call(group, "setupCompletedAt") ||
-    Object.prototype.hasOwnProperty.call(group, "setupSkippedAt");
-  return !hasSetupMarker ||
-    group.setupCompletedAt != null ||
-    group.setupSkippedAt != null ||
-    (group.messages?.length ?? 0) > 0;
-}
-
-function preferredRoomLead(group: Group | undefined, bots: Bot[], preferredId?: string): Bot | undefined {
-  const members = activeRoomMembers(group, bots);
-  const explicitLeadId = group?.defaultResponder.kind === "member" ? group.defaultResponder.botId : undefined;
-  return members.find((bot) => bot.id === preferredId)
-    ?? members.find((bot) => bot.id === explicitLeadId)
-    ?? members.find((bot) => bot.chiefOfStaff)
-    ?? members[0];
-}
 
 export function nextHour(): number {
   const date = new Date(Date.now() + 60 * 60_000);
@@ -317,10 +291,10 @@ export function EventEditor({
     existingRoutine?.timeoutMinutes ?? null,
   );
   const [intervalTimeoutDefaultApplied, setIntervalTimeoutDefaultApplied] = useState(Boolean(existingRoutine));
-  const [overlap, setOverlap] = useState<"skip" | "queue">(existingRoutine?.overlap ?? "skip");
+  const [overlap, setOverlap] = useState<"skip" | "queue">(existingRoutine?.overlap ?? "skip"); const [checkAccounts, setCheckAccounts] = useState(existingRoutine?.accounts ?? {});
   const [continuity, setContinuity] = useState(Boolean(existingRoutine?.continuity));
-  const [sameConversation, setSameConversation] = useState(Boolean(existingRoutine?.sameConversation));
-  const [runOnStartup, setRunOnStartup] = useState(Boolean(existingRoutine?.runOnStartup)); const [lendComputer, setLendComputer] = useState(Boolean(existingRoutine?.useLentComputer));
+  const [sameConversation, setSameConversation] = useState(existingRoutine ? existingRoutine.sameConversation === true : true);
+  const [runOnStartup, setRunOnStartup] = useState(Boolean(existingRoutine?.runOnStartup)); const [pushLine, setPushLine] = useState(existingRoutine?.pushLine ?? ""); const [lendComputer, setLendComputer] = useState(Boolean(existingRoutine?.useLentComputer));
   const [recurrence, setRecurrence] = useState<RecurrenceChoice>(seed.limitReset ? "limit_reset" : recurrenceFor(schedule, initialAt));
   const [limitReset, setLimitReset] = useState<LimitResetChoice>(schedule.type === "limit_reset" ? schedule : { engine: seed.limitReset?.engine ?? "", repeat: "once" });
   const [cronDraft, setCronDraft] = useState(() => cronDraftFor(schedule.type === "cron" ? schedule : undefined, initialAt));
@@ -339,9 +313,10 @@ export function EventEditor({
     ? toLocalDateInput(schedule.endsAt)
     : toLocalDateInput(addDays(startOfDay(Math.max(Date.now(), initialAt)), 7)));
   const [botIds, setBotIds] = useState(lockedBotId ? [lockedBotId] : existingRoutine ? [existingRoutine.botId] : existingCall?.botIds ?? seed.botIds);
+  const [modelSelection, setModelSelection] = useState<ModelSelection | null>(seed.routine?.modelSelection ?? null);
   const [resultsThreadId, setResultsThreadId] = useState<string | null | undefined>(() => (existingRoutine ? existingRoutine.resultsThreadId : seed.resultsThreadId ?? resultsOfPlace(store.state(), botIds[0])) ?? null);
   const selectBots = (ids: string[]) => {
-    if (ids[0] !== botIds[0]) setResultsThreadId(resultsOfPlace(store.state(), ids[0]) ?? null);
+    if (ids[0] !== botIds[0]) { setResultsThreadId(resultsOfPlace(store.state(), ids[0]) ?? null); if (!existingRoutine) setModelSelection(null); }
     setBotIds(ids);
   };
   const [routineTarget, setRoutineTarget] = useState<RoutineTarget>(existingRoutine?.target ?? "bot");
@@ -356,7 +331,13 @@ export function EventEditor({
   const [attachmentPendingCount, setAttachmentPendingCount] = useState(0);
   const attachmentPending = attachmentPendingCount > 0;
   const fileInput = useRef<HTMLInputElement>(null);
-  const cloudReady = Boolean(state.config?.box.configured && botIds.length > 0 && botIds.every(id => boatCapableEngine(state.instances, bots.find(bot => bot.id === id)?.modelSelection.instanceId)?.snapshot.state === "available"));
+  const modelEditable = !creatingBot && !existingRoutine?.botIds?.length;
+  const modelAllowed = kind === "routine" && routineTarget === "bot" && recurrence !== "limit_reset" && modelEditable;
+  const convertingType = existingRoutine?.target === "bot" && existingRoutine.schedule.type !== "limit_reset" && (routineTarget === "room-goal" || recurrence === "limit_reset");
+  // Hiding the field does not mean the person chose default. Only a change to an incompatible routine type clears it.
+  const selectedModel = modelAllowed ? modelSelection : modelEditable && convertingType ? null : existingRoutine?.modelSelection ?? null;
+  const modelChanged = modelEditable && !sameRoutineModel(existingRoutine?.modelSelection, selectedModel);
+  const cloudReady = Boolean(state.config?.box.configured && botIds.length > 0 && botIds.every(id => boatCapableEngine(state.instances, (selectedModel ?? bots.find(bot => bot.id === id)?.modelSelection)?.instanceId)?.snapshot.state === "available"));
   const rooms = state.groups.filter(roomCanRunGoal);
   const selectedRoom = rooms.find((group) => group.id === groupId);
   const roomMembers = selectedRoom ? activeRoomMembers(selectedRoom, state.bots) : bots;
@@ -485,6 +466,7 @@ export function EventEditor({
           endsAt: intervalEndsAt,
         });
         if (!nextSchedule) throw new Error(cron?.error || t("routines.error.invalidSchedule"));
+        if (modelChanged && runOn === "cloud" && !cloudReady) throw new Error(t("routines.model.cloudUnavailable"));
         const input: RoutineInput = {
           name,
           prompt: description,
@@ -492,15 +474,16 @@ export function EventEditor({
           botId: lockedBotId ?? botIds[0] ?? "",
           groupId: routineTarget === "room-goal" && groupId ? groupId : null,
           runOn: routineTarget === "room-goal" ? "maus" : runOn,
+          ...(modelChanged ? { modelSelection: selectedModel } : {}),
           enabled: existingRoutine && (existingRoutine.enabled || !isDone(existingRoutine, savedAt)) ? undefined : true,
           schedule: nextSchedule,
           durationMinutes,
           timeoutMinutes,
-          overlap,
+          overlap, ...(existingRoutine?.checks ? { accounts: Object.keys(checkAccounts).length ? checkAccounts : null } : {}),
           continuity: routineTarget === "bot" && recurrence !== "none" && continuity,
           sameConversation: showSameConversation ? sameConversation
             : !allowsSameConversation && existingRoutine?.sameConversation ? false : undefined,
-          runOnStartup: recurrence !== "none" && runOnStartup, ...(showLend ? { useLentComputer: routineTarget === "bot" && lendAllowed && lendComputer } : {}),
+          runOnStartup: recurrence !== "none" && runOnStartup, ...(creatingBot ? {} : { pushLine: pushLine.trim() || null }), ...(showLend ? { useLentComputer: routineTarget === "bot" && lendAllowed && lendComputer } : {}),
           attachments: routineTarget === "room-goal" ? [] : attachments as RoutineContextAttachment[],
           ...(routineTarget === "bot" ? { resultsThreadId, computer: runOn === "cloud" ? null : computer } : {}),
         };
@@ -553,8 +536,9 @@ export function EventEditor({
     || attachments.length > 0
     || runOn === "cloud"
     || timeoutMinutes != null
-    || runOnStartup
-    || overlap === "queue");
+    || runOnStartup || Boolean(pushLine)
+    || overlap === "queue"
+    || (modelAllowed && modelSelection != null));
 
   useModalDialog(dialogRef, onClose);
 
@@ -799,6 +783,9 @@ export function EventEditor({
               );
   const resultsControl = kind === "routine" && !isRoomGoal && <div className={cn(advanced && "ml-8")}>
             <ResultsDestination bot={bots.find((bot) => bot.id === botIds[0])} value={resultsThreadId} allowCurrent={Boolean(existingRoutine)} lastReportedThreadId={existingRoutine?.lastReportedThreadId} onChange={setResultsThreadId} />
+          </div>; const pushLineControl = kind === "routine" && !creatingBot && existingRoutine?.deliver !== "brief" && <RoutinePushLineField value={pushLine} onChange={setPushLine} indented={advanced} />;
+  const modelControl = modelAllowed && <div className={cn(advanced && "ml-8")}>
+            <RoutineModelPicker bot={bots.find((bot) => bot.id === botIds[0])} value={modelSelection} onChange={setModelSelection} />
           </div>;
   const attachmentsRow = (
           <div className="flex items-start gap-4">
@@ -945,11 +932,13 @@ export function EventEditor({
             </div>
           </div>
 
-          {advanced && resultsControl}
+          {advanced && modelControl}
+          {advanced && resultsControl}{advanced && pushLineControl}
           <div className="flex items-start gap-4">
             <FileText size={18} className="mt-2.5 shrink-0 text-ink-secondary" />
             <textarea value={description} onChange={(event) => setDescription(event.target.value)} rows={5} aria-label={t("routines.editor.descriptionLabel")} placeholder={isRoomGoal ? t("routines.goal.instructionsPlaceholder") : kind === "routine" ? (advanced ? t("routines.event.instructionsPlaceholder") : t("routines.editor.instructionsPlaceholder")) : t("routines.event.agendaPlaceholder")} className="min-w-0 flex-1 resize-y rounded-xl border border-hairline/50 bg-inset px-3.5 py-3 text-[13px] leading-relaxed text-ink outline-none placeholder:text-ink-tertiary focus:border-accent" />
           </div>
+          {kind === "routine" && existingRoutine?.checks && <RoutineCheckAccountsField checks={existingRoutine.checks} scopes={bots.find((bot) => bot.id === botIds[0])?.connectorScopes} value={checkAccounts} onChange={setCheckAccounts} />}
           {kind === "routine" && !isRoomGoal && recurrence !== "none" && <RoutineOptionCheckbox label={t("routines.continuityLabel")} help={t("routines.continuityHelp")} checked={continuity} onChange={setContinuity} indented={advanced} />}
           {showSameConversation && <RoutineOptionCheckbox label={t("routines.sameConversationLabel")} help={t("routines.sameConversationHelp")} checked={sameConversation} onChange={setSameConversation} indented={advanced} />}
           {showLend && lendAllowed && <RoutineOptionCheckbox label={t("routines.editor.lentComputerLabel")} help={t("routines.editor.lentComputerHelp")} checked={lendComputer} onChange={setLendComputer} indented={advanced} />}
@@ -980,7 +969,8 @@ export function EventEditor({
                     {repeatDetails}
                     {runLimitControls}
                   </div>
-                  {resultsControl}
+                  {modelControl}
+                  {resultsControl}{pushLineControl}
                   {attachmentsRow}
                   {runOnRow}
                 </div>
@@ -1433,13 +1423,13 @@ export function RoutineEditor({
   routine,
   bots,
   lockedBotId, initialBotId,
-  defaultRunOn, plain,
+  defaultRunOn, plain, routinesOnly,
   onClose,
 }: {
   routine?: Routine;
   bots: Bot[];
   lockedBotId?: string; initialBotId?: string;
-  defaultRunOn?: RoutineRunOn; plain?: boolean;
+  defaultRunOn?: RoutineRunOn; plain?: boolean; routinesOnly?: boolean;
   onClose: () => void;
 }) {
   const at = routine?.schedule.type === "once"
@@ -1451,5 +1441,5 @@ export function RoutineEditor({
       : routine?.schedule.type === "cron"
         ? routine.nextRunAt ?? nextHour()
       : nextHour();
-  return <EventEditor seed={{ kind: "routine", at, durationMinutes: routine?.durationMinutes ?? 30, botIds: lockedBotId ? [lockedBotId] : routine ? [routine.botId] : initialBotId ? [initialBotId] : bots.length === 1 ? [bots[0]!.id] : [], routine }} bots={bots} lockedBotId={lockedBotId} defaultRunOn={defaultRunOn} plain={plain} onClose={onClose} onSavedCall={() => {}} />;
+  return <EventEditor seed={{ kind: "routine", at, durationMinutes: routine?.durationMinutes ?? 30, botIds: lockedBotId ? [lockedBotId] : routine ? [routine.botId] : initialBotId ? [initialBotId] : bots.length === 1 ? [bots[0]!.id] : [], routine }} bots={bots} lockedBotId={lockedBotId} defaultRunOn={defaultRunOn} plain={plain} routinesOnly={routinesOnly} onClose={onClose} onSavedCall={() => {}} />;
 }
