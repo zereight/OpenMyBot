@@ -299,15 +299,13 @@ describe("computerPrompt", () => {
     expect(SIGN_IN_PROMPT.indexOf("fill_login")).toBeLessThan(SIGN_IN_PROMPT.indexOf("call request_sign_in"));
   });
 
-  it("names a bot's saved logins by site and username only, a login kept to its host by that host, and nothing when it has none", () => {
+  it("counts a bot's saved logins instead of listing them, pointing at fill_login, and says nothing when it has none", () => {
     expect(savedLoginsPrompt([])).toBe("");
-    expect(savedLoginsPrompt([
-      { ...loginPlace("accounts.example.com"), username: "alice@example.com" },
-      { ...loginPlace("acme.okta.com", [], true), username: "ops" },
-      { ...loginPlace("localhost"), username: "" },
-    ])).toBe(" Your saved logins, for fill_login on these sites and their sign-in pages: example.com (alice@example.com), acme.okta.com (ops), localhost.");
-    const many = Array.from({ length: 45 }, (_, index) => ({ ...loginPlace(`site${index}.com`), username: "a" }));
-    expect(savedLoginsPrompt(many)).toMatch(/site39\.com \(a\) and 5 more\.$/u);
+    const one = savedLoginsPrompt([{ ...loginPlace("accounts.example.com"), username: "alice@example.com" }]);
+    expect(one).toBe(" You have a saved login. On a sign-in page, call fill_login before request_sign_in: it uses the login saved for that site, or names the sites you have logins for.");
+    const many = Array.from({ length: 45 }, (_, index) => ({ ...loginPlace(`site${index}.com`), username: `user${index}` }));
+    expect(savedLoginsPrompt(many)).toContain("You have 45 saved logins.");
+    expect(savedLoginsPrompt(many)).not.toMatch(/site\d+\.com|user\d+/u);
   });
 
   it("names the Vault's secrets a bot may use, once each, so it asks for them by name", () => {
