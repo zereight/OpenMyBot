@@ -660,6 +660,29 @@ describe("Pi MCP extension registration", () => {
     expect(await listed({ agents: 0, computer: 1 })).toEqual(["agents_coordinate_bots", ...computer.map(([name]) => `computer_${name}`)]);
   });
 
+  it("lists the agents server's everyday tools first whatever the share, and its other tools after them only while the share has room", async () => {
+    const script = fakeMcpScript(`
+      import { createInterface } from "node:readline";
+      const tools = JSON.parse(process.env.TOOLS);
+      createInterface({input:process.stdin}).on("line", line => {
+        const m = JSON.parse(line); if (m.id === undefined) return;
+        const result = m.method === "tools/list" ? {tools: tools.map(([name, size]) => ({name, description: "x".repeat(size), inputSchema:{type:"object"}}))} : {};
+        process.stdout.write(JSON.stringify({jsonrpc:"2.0",id:m.id,result}) + "\\n");
+      });
+    `);
+    const agents = [["create_bot", 3_000], ["session_search", 3_000], ["coordinate_bots", 3_000], ["list_team_setup", 3_000], ["attach_file", 3_000]];
+    const listed = async (contextWindow: number) => {
+      scopeConfig(undefined, { approvalMode: "full", menu: { limit: 120, contextWindow, rank: [], core: { agents: 0 } }, mcpServers: {
+        agents: { command: process.execPath, args: [script], env: { TOOLS: JSON.stringify(agents) } },
+      } });
+      const f = scopedApi(["read"]);
+      await extension(f.api);
+      try { return f.tools.map((tool) => tool.name); } finally { await f.handlers.get("session_shutdown")?.(); }
+    };
+    expect(await listed(8_000)).toEqual(["agents_session_search", "agents_coordinate_bots", "agents_attach_file", "mcp_search_tools", "mcp_describe_tool", "mcp_call_tool"]);
+    expect(await listed(400_000)).toEqual(["session_search", "coordinate_bots", "attach_file", "create_bot", "list_team_setup"].map((name) => `agents_${name}`));
+  });
+
   it("names a search's call after the tool it runs, so the bot's usage counts that tool", () => {
     useToolUsageFile(join(tempDir(), "usage.json"));
     expect(piToolTitle("mcp_call_tool", { name: "crm_create_deal", arguments: {} })).toBe("crm_create_deal");

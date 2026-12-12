@@ -272,9 +272,11 @@ describe("Chat MCP session", () => {
     const f = fixture("", full);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const plain = await f.mount();
+      const listingEveryTool = { contextWindow: 10_000_000 };
+      const plain = await mountChatTools({ custom: { audit: f.server } }, f.controller.signal, false, undefined, undefined, undefined, undefined, undefined, undefined, listingEveryTool);
+      sessions.push(plain);
       expect(plain.definitions[0]!.function.parameters).toEqual(full);
-      const session = await mountChatTools({ custom: { audit: f.server } }, f.controller.signal, false, undefined, undefined, toolSchemaProfile("moonshot"));
+      const session = await mountChatTools({ custom: { audit: f.server } }, f.controller.signal, false, undefined, undefined, toolSchemaProfile("moonshot"), undefined, undefined, undefined, listingEveryTool);
       sessions.push(session);
       const [definition] = session.definitions;
       expect(schemaBytes(definition!.function.parameters)).toBeLessThanOrEqual(12_000);
@@ -1653,7 +1655,7 @@ describe("Chat MCP tool limit, fairly shared", () => {
     return server;
   }
   /** Built-ins of 102 tools, four entries for one URL server, an Executor gateway and a memory server. */
-  async function customerTurn(toolLimit?: number | null) {
+  async function customerTurn(toolLimit?: number | null, contextWindow?: number) {
     const reason = await startFakeHttpMcp({ tools: whopLikeCatalog(12) });
     const executor = await startFakeHttpMcp({ tools: EXECUTOR_LIKE_TOOLS });
     const reasonEntry = { type: "http" as const, url: reason.url, headers: { authorization: "Bearer same-sign-in" } };
@@ -1670,7 +1672,7 @@ describe("Chat MCP tool limit, fairly shared", () => {
         browser: catalog(syntheticToolNames("agent_browser", 32)),
         agents: catalog(syntheticToolNames("agent", 42)),
         custom,
-      }, controller.signal, true, undefined, undefined, undefined, undefined, undefined, toolLimit);
+      }, controller.signal, true, undefined, undefined, undefined, undefined, undefined, toolLimit, contextWindow === undefined ? {} : { contextWindow });
       sessions.push(session);
       return { session, reason, controller, closeRemotes, names: session.definitions.map((tool) => tool.function.name) };
     } catch (error) { await closeRemotes(); throw error; }
@@ -1704,8 +1706,8 @@ describe("Chat MCP tool limit, fairly shared", () => {
     } finally { await closeRemotes(); }
   });
 
-  it("lists every tool directly for a provider that takes any number", async () => {
-    const { session, closeRemotes, names } = await customerTurn(null);
+  it("lists every tool directly for a provider that takes any number, while they fit the context share", async () => {
+    const { session, closeRemotes, names } = await customerTurn(null, 10_000_000);
     try {
       expect(session.budget).toEqual({ limit: null, listed: names.length, servers: [
         { name: "reason", tools: 12, direct: true }, { name: "executor-2", tools: 6, direct: true }, { name: "basicmemory", tools: 10, direct: true },

@@ -6,23 +6,31 @@ import { menuChars, planToolMenu, type MenuServer } from "./mcp-tool-menu.ts";
 const server = (name: string, tools: number, chars = 100, core?: number): MenuServer => ({ name, tools: Array.from({ length: tools }, () => chars), ...(core === undefined ? {} : { core }) });
 
 describe("the context-share trigger", () => {
-  it("allows a tenth of the window in characters, held to the listed-characters cap", () => {
-    expect(menuChars(8_000)).toBe(3_200);
-    expect(menuChars(128_000)).toBe(51_200);
-    expect(menuChars(1_000_000)).toBe(LISTED_CHARS_MAX);
+  it("allows three hundredths of the window in characters, held to the listed-characters cap", () => {
+    expect(menuChars(8_000)).toBe(960);
+    expect(menuChars(128_000)).toBe(15_360);
+    expect(menuChars(400_000)).toBe(48_000);
+    expect(menuChars(10_000_000)).toBe(LISTED_CHARS_MAX);
     expect(menuChars(undefined)).toBe(menuChars(128_000));
     expect(menuChars(Number.NaN)).toBe(menuChars(128_000));
   });
 
   it("lists everything while the tools fit the count and the share", () => {
-    const servers = [server("agents", 40, 1_000, 0), server("notes", 5, 1_000), server("crm", 10, 1_000)];
-    expect(planToolMenu(servers, { limit: 127, contextWindow: 128_000 })).toEqual({ listed: [40, 5, 10], searched: false });
+    const servers = [server("agents", 40, 300, 0), server("notes", 5, 300), server("crm", 10, 300)];
+    expect(planToolMenu(servers, { limit: 127, contextWindow: 400_000 })).toEqual({ listed: [40, 5, 10], searched: false });
     expect(planToolMenu(servers, { limit: null, contextWindow: 8_000 })).toEqual({ listed: [40, 0, 0], searched: true });
   });
 
-  it("does not count the core against the share, so a big core alone never sends the rest to search", () => {
+  it("does not count the must-have core against the share, so a big agents server alone never sends the rest to search", () => {
     const servers = [server("agents", 70, 1_100, 0), server("notes", 5)];
     expect(planToolMenu(servers, { limit: null, contextWindow: 128_000 })).toEqual({ listed: [70, 5], searched: false });
+  });
+
+  it("lists a core server above the must-have ranks as far as the share allows, ahead of the servers the bot used", () => {
+    const servers = [server("agents", 3, 100, 0), server("browser", 20, 1_000, 2), server("crm", 15, 1_000)];
+    expect(planToolMenu(servers, { limit: null, contextWindow: 400_000 }).listed).toEqual([3, 20, 15]);
+    expect(planToolMenu(servers, { limit: null, contextWindow: 256_000, rank: ["crm"] }).listed).toEqual([3, 20, 0]);
+    expect(planToolMenu(servers, { limit: null, contextWindow: 128_000 }).listed).toEqual([3, 15, 0]);
   });
 
   it("turns the search on for context share alone, on a provider with no count limit", () => {

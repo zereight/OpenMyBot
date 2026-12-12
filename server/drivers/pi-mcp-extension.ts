@@ -10,6 +10,7 @@ import { isGuardrailLogTarget, recordGuardrailObservations } from "../tool-guard
 import { ASK_USER_TOOL, formatQuestionAnswers, MAX_OPTIONS, MAX_QUESTIONS, parseAskQuestions } from "../../shared/ask-question.ts";
 import { CALL_TOOL, DESCRIBE_TOOL, SEARCH_TOOL, ToolDirectory, directoryCallTarget, isDirectoryTool, type DirectoryResult } from "../mcp-directory.ts";
 import { planToolMenu, type MenuOptions } from "../mcp-tool-menu.ts";
+import { splitAgentsTools } from "./agents-listed-tools.ts";
 import { REMOTE_MCP_STARTUP_MS } from "../mcp-http.ts";
 import { modelVisible, withUiExtension } from "../mcp-app-observer.ts";
 import { mcpContentToPiContent, type PiToolContent } from "../mcp-tool-content.ts";
@@ -795,11 +796,14 @@ export default async function (pi: PiExtensionApi): Promise<void> {
       if (!modelVisible(tool)) return false;
       return scope === undefined || (def.directory === true && isDirectoryTool(tool.name)) || allowsTool(scope, { kind: "mcp", server: serverName, name: tool.name });
     });
-    return [{ mount: { serverName, def, client: mount.client }, tools }];
+    const mounted = { serverName, def, client: mount.client };
+    if (serverName !== "agents" || def.scope === "custom") return [{ mount: mounted, tools }];
+    const { listed, rest } = splitAgentsTools(tools, (tool) => tool.name);
+    return [{ mount: mounted, tools: listed }, ...(rest.length ? [{ mount: mounted, tools: rest, deferred: true }] : [])];
   });
   const { menu: menuOptions } = config;
-  const menu = menuOptions ? planToolMenu(offered.map(({ mount, tools }) => ({ name: mount.serverName, tools: tools.map((tool) => JSON.stringify(tool).length),
-    core: mount.def.scope === "custom" ? undefined : menuOptions.core[mount.serverName] })), menuOptions) : undefined;
+  const menu = menuOptions ? planToolMenu(offered.map(({ mount, tools, deferred }) => ({ name: mount.serverName, tools: tools.map((tool) => JSON.stringify(tool).length),
+    core: mount.def.scope === "custom" || deferred ? undefined : menuOptions.core[mount.serverName] })), menuOptions) : undefined;
   const kept = new Set<StdioMcp>();
   const searched: Array<{ mount: Mounted; tool: McpTool }> = [];
 

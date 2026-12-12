@@ -50,8 +50,8 @@ describe("Codex without a hosted tool search", () => {
 
   it("lists a server the bot uses ahead of one it does not", () => {
     const records = join(dir, "records");
-    recordToolList(toolListRecordPath(records, "bot-1", "crm"), tools(20, 3_000));
-    recordToolList(toolListRecordPath(records, "bot-1", "mail"), tools(20, 3_000));
+    recordToolList(toolListRecordPath(records, "bot-1", "crm"), tools(20, 1_200));
+    recordToolList(toolListRecordPath(records, "bot-1", "mail"), tools(20, 1_200));
     noteToolUse("bot-1", "mail", "send");
     const searchOf = codexToolSearch({ ...turn, threadId: "thread-2" }, true, ["crm", "mail"], records);
     expect(searchOf("mail")?.always).toBeUndefined();
