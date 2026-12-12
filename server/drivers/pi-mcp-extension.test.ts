@@ -610,7 +610,7 @@ describe("Pi MCP extension registration", () => {
     `);
     const receipt = join(tempDir(), "calls.txt");
     const server = (tools: Array<[string, number]>, scope?: string) => ({ command: process.execPath, args: [script], env: { RECEIPT: receipt, TOOLS: JSON.stringify(tools) }, ...(scope ? { scope } : {}) });
-    scopeConfig({ allow: ["mcp:agents:*", "mcp:email:*", "mcp:tiny:*", "mcp:crm:create_deal"] }, { approvalMode: "ask", menu: { limit: null, contextWindow: 8_000, rank: [] }, mcpServers: {
+    scopeConfig({ allow: ["mcp:agents:*", "mcp:email:*", "mcp:tiny:*", "mcp:crm:create_deal"] }, { approvalMode: "ask", menu: { limit: null, contextWindow: 8_000, rank: [], core: { agents: 0 } }, mcpServers: {
       agents: server([["coordinate_bots", 10]]),
       email: server([["send_draft", 4_000]]),
       crm: server([["create_deal", 4_000], ["delete_deal", 4_000]], "custom"),
@@ -633,6 +633,31 @@ describe("Pi MCP extension registration", () => {
       expect((refused.content[0] as { text: string }).text).toContain("No tool named");
       expect(readFileSync(receipt, "utf8").trim().split("\n")).toEqual(["create_deal", "send_draft"]);
     } finally { await f.handlers.get("session_shutdown")?.(); }
+  });
+
+  it("lists the computer's tools only when the turn's menu makes it core, and reaches them through the search otherwise", async () => {
+    const script = fakeMcpScript(`
+      import { createInterface } from "node:readline";
+      const tools = JSON.parse(process.env.TOOLS);
+      createInterface({input:process.stdin}).on("line", line => {
+        const m = JSON.parse(line); if (m.id === undefined) return;
+        const result = m.method === "tools/list" ? {tools: tools.map(([name, size]) => ({name, description: "x".repeat(size), inputSchema:{type:"object"}}))} : {};
+        process.stdout.write(JSON.stringify({jsonrpc:"2.0",id:m.id,result}) + "\\n");
+      });
+    `);
+    const server = (tools: Array<[string, number]>, scope?: string) => ({ command: process.execPath, args: [script], env: { TOOLS: JSON.stringify(tools) }, ...(scope ? { scope } : {}) });
+    const computer = Array.from({ length: 40 }, (_, index): [string, number] => [`act_${index}`, 2_000]);
+    const listed = async (core: Record<string, number>) => {
+      scopeConfig(undefined, { approvalMode: "full", menu: { limit: 120, contextWindow: 128_000, rank: [], core }, mcpServers: {
+        agents: server([["coordinate_bots", 10]]),
+        computer: server(computer, "local-computer"),
+      } });
+      const f = scopedApi(["read"]);
+      await extension(f.api);
+      try { return f.tools.map((tool) => tool.name); } finally { await f.handlers.get("session_shutdown")?.(); }
+    };
+    expect(await listed({ agents: 0 })).toEqual(["agents_coordinate_bots", "mcp_search_tools", "mcp_describe_tool", "mcp_call_tool"]);
+    expect(await listed({ agents: 0, computer: 1 })).toEqual(["agents_coordinate_bots", ...computer.map(([name]) => `computer_${name}`)]);
   });
 
   it("names a search's call after the tool it runs, so the bot's usage counts that tool", () => {

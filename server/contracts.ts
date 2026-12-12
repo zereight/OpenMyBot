@@ -187,6 +187,8 @@ export interface SendTurnInput {
   mentionTurn?: boolean;
   /** The bot will likely browse, so a driver may load browser tools up front rather than behind tool search. */
   preloadBrowserTools?: boolean;
+  /** The turn works on a computer the person or the bot's settings named, so a driver lists its tools up front. */
+  preloadComputerTools?: boolean;
   /** Per-bot integrations the driver may hand to the agent as tools. */
   integrations?: {
     /** A harness-owned stdio bridge to Composio, so connection requests become trusted chat cards. */

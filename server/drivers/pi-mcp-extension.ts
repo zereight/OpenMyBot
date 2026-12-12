@@ -10,7 +10,6 @@ import { isGuardrailLogTarget, recordGuardrailObservations } from "../tool-guard
 import { ASK_USER_TOOL, formatQuestionAnswers, MAX_OPTIONS, MAX_QUESTIONS, parseAskQuestions } from "../../shared/ask-question.ts";
 import { CALL_TOOL, DESCRIBE_TOOL, SEARCH_TOOL, ToolDirectory, directoryCallTarget, isDirectoryTool, type DirectoryResult } from "../mcp-directory.ts";
 import { planToolMenu, type MenuOptions } from "../mcp-tool-menu.ts";
-import { OWN_APPS_SERVER } from "../../shared/own-apps.ts";
 import { REMOTE_MCP_STARTUP_MS } from "../mcp-http.ts";
 import { modelVisible, withUiExtension } from "../mcp-app-observer.ts";
 import { mcpContentToPiContent, type PiToolContent } from "../mcp-tool-content.ts";
@@ -29,9 +28,10 @@ interface McpServerDef {
 
 /** The server the tool search's own tools are named under. */
 const SEARCH_SERVER = "mcp";
-/** Built-ins always listed up front, lower first: the agents server, then the computer, then the browser and the connected
- * apps' own search and run tools. */
-const PI_CORE_SERVERS: Readonly<Record<string, number>> = { agents: 0, computer: 1, browser: 2, composio: 2, [OWN_APPS_SERVER]: 2 };
+export interface PiToolMenu extends MenuOptions {
+  /** Built-in servers listed up front, lower first; a custom server is never core. */
+  core: Readonly<Record<string, number>>;
+}
 
 interface McpConfig {
   mcpServers?: Record<string, McpServerDef>;
@@ -44,7 +44,7 @@ interface McpConfig {
   /** Register the ask_user tool: the driver sets it when the turn may ask. */
   askUser?: boolean;
   /** Lists the tools that fit up front and reaches the rest through one tool search; without it every tool is listed. */
-  menu?: MenuOptions;
+  menu?: PiToolMenu;
 }
 
 interface McpTool {
@@ -797,8 +797,9 @@ export default async function (pi: PiExtensionApi): Promise<void> {
     });
     return [{ mount: { serverName, def, client: mount.client }, tools }];
   });
-  const menu = config.menu ? planToolMenu(offered.map(({ mount, tools }) => ({ name: mount.serverName, tools: tools.map((tool) => JSON.stringify(tool).length),
-    core: mount.def.scope === "custom" ? undefined : PI_CORE_SERVERS[mount.serverName] })), config.menu) : undefined;
+  const { menu: menuOptions } = config;
+  const menu = menuOptions ? planToolMenu(offered.map(({ mount, tools }) => ({ name: mount.serverName, tools: tools.map((tool) => JSON.stringify(tool).length),
+    core: mount.def.scope === "custom" ? undefined : menuOptions.core[mount.serverName] })), menuOptions) : undefined;
   const kept = new Set<StdioMcp>();
   const searched: Array<{ mount: Mounted; tool: McpTool }> = [];
 
