@@ -50,10 +50,9 @@ function render(embedded: boolean, cards = false, hideHosted = false) {
   return renderToStaticMarkup(createElement(Capture));
 }
 
-/** useState order in McpServersPanel: the server whose sign-in is open, then its flow. */
 const SIGNING_IN = 6;
 const SIGN_IN_FLOW = 7;
-const SIGN_INS_LOCKED = 16;
+const SIGN_INS_LOCKED = 17;
 
 beforeEach(() => {
   vi.stubGlobal("window", {});

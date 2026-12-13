@@ -95,7 +95,7 @@ describe("ClaudeDriver turns (fake CLI)", () => {
     await fx.instance.adapter.sendTurn({ threadId: "t-auth-explicit", text: "hi" });
     await fx.recorder.until((e) => e.type === "turn.completed");
     const seen = JSON.parse(readFileSync(dump, "utf8"));
-    expect(seen.settings).toEqual({ claudeMdExcludes: personalMemory(), env: { ENABLE_TOOL_SEARCH: "true", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" }, skillOverrides: CLAUDE_BUNDLED_SKILL_LISTING });
+    expect(seen.settings).toEqual({ claudeMdExcludes: personalMemory(), env: { ENABLE_TOOL_SEARCH: "true", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" }, hooks: { PreToolUse: [expect.objectContaining({ matcher: "Bash|PowerShell|Monitor" })] }, disableAllHooks: false, skillOverrides: CLAUDE_BUNDLED_SKILL_LISTING });
     expect(seen.env.ANTHROPIC_API_KEY).toBe("workspace-key");
     expect(seen.env.ANTHROPIC_BASE_URL).toBeUndefined();
     expect(readClaudeAuthSettings({ HOME: fx.scratch, CLAUDE_CONFIG_DIR: join(fx.scratch, "other-account") })).toEqual({});

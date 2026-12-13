@@ -138,7 +138,11 @@ describe("sidebar bot threads", () => {
     expect(markup).not.toContain("Show all");
     const withArchived = renderToStaticMarkup(threadList({ ...bot, threadId: "mine", tasks: [...own, ...helpers, { threadId: "old", title: "Old", createdAt: 0, archivedAt: 5, busy: false, activity: "idle" as const }] }));
     expect(withArchived).not.toContain('data-sidebar-thread-row="old"');
-    expect(withArchived).toContain("Show all 2 threads");
+    expect(withArchived).toContain('data-sidebar-archived-threads=""');
+    expect(withArchived).not.toContain("Show all");
+    const withClosed = renderToStaticMarkup(threadList({ ...bot, threadId: "mine", tasks: [...own, ...helpers, { threadId: "old", title: "Old", createdAt: 0, closedBy: { botId: "pepper", name: "Pepper", at: 5 }, busy: false, activity: "idle" as const }] }));
+    expect(withClosed).not.toContain('data-sidebar-thread-row="old"');
+    expect(withClosed).toContain("Show all 2 threads");
   });
 
   it("exposes group history through the same nested thread rows and All threads picker", () => {

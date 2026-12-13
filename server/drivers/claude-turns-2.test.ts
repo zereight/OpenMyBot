@@ -551,7 +551,7 @@ describe("ClaudeDriver turns (fake CLI)", () => {
       await fx.recorder.until((e) => e.type === "turn.completed");
       const seen = JSON.parse(readFileSync(dump, "utf8"));
       expect(realpathSync(seen.cwd)).toBe(realpathSync(thread));
-      expect(seen.settings.hooks.PreToolUse).toEqual([guard]);
+      expect(seen.settings.hooks.PreToolUse).toEqual([guard, expect.objectContaining({ matcher: "Bash|PowerShell|Monitor" })]);
       expect(seen.settings.hooks.Stop).toEqual([{ hooks: [{ type: "command", command: "/opt/guards/notify.sh" }] }]);
       expect(Object.keys(seen.settings.hooks)).toEqual(expect.arrayContaining(Object.keys(claudeHookSettings("/helper.ts"))));
       expect(seen.settings.enabledPlugins).toEqual({ "guard@team": true });
@@ -609,7 +609,7 @@ describe("ClaudeDriver turns (fake CLI)", () => {
       await fx.recorder.until((e) => e.type === "turn.completed");
       const seen = JSON.parse(readFileSync(dump, "utf8"));
       expect(seen.settings).not.toHaveProperty("enabledPlugins");
-      expect(seen.settings).not.toHaveProperty("hooks");
+      expect(seen.settings.hooks).toEqual({ PreToolUse: [expect.objectContaining({ matcher: "Bash|PowerShell|Monitor" })] });
     });
 
     it("never reaches a guest's turn", async () => {
@@ -813,7 +813,7 @@ describe("ClaudeDriver turns (fake CLI)", () => {
     await fx.instance.adapter.sendTurn({ threadId: "t-auth-settings", text: "hi" });
     await fx.recorder.until((e) => e.type === "turn.completed");
     const seen = JSON.parse(readFileSync(dump, "utf8"));
-    expect(seen.settings).toEqual({ claudeMdExcludes: personalMemory(), apiKeyHelper: settings.apiKeyHelper, env: { ANTHROPIC_BASE_URL: settings.env.ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN: "synthetic-token", ENABLE_TOOL_SEARCH: "true", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" }, skillOverrides: CLAUDE_BUNDLED_SKILL_LISTING });
+    expect(seen.settings).toEqual({ claudeMdExcludes: personalMemory(), apiKeyHelper: settings.apiKeyHelper, env: { ANTHROPIC_BASE_URL: settings.env.ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN: "synthetic-token", ENABLE_TOOL_SEARCH: "true", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" }, hooks: { PreToolUse: [expect.objectContaining({ matcher: "Bash|PowerShell|Monitor" })] }, disableAllHooks: false, skillOverrides: CLAUDE_BUNDLED_SKILL_LISTING });
     expect(seen.argv[seen.argv.indexOf("--setting-sources") + 1]).toBe("project");
     expect(JSON.stringify(seen.argv)).not.toContain("synthetic");
     const settingsPath = seen.argv[seen.argv.indexOf("--settings") + 1];
@@ -837,7 +837,7 @@ describe("ClaudeDriver turns (fake CLI)", () => {
     await fx.recorder.until((e) => e.type === "turn.completed");
     const seen = JSON.parse(readFileSync(dump, "utf8"));
     expect(seen.argv[seen.argv.indexOf("--setting-sources") + 1]).toBe("project");
-    expect(seen.settings.hooks.PreToolUse).toEqual(userHooks.PreToolUse);
+    expect(seen.settings.hooks.PreToolUse).toEqual([expect.objectContaining({ matcher: "Bash|PowerShell|Monitor" }), ...userHooks.PreToolUse]);
     expect(Object.keys(seen.settings.hooks)).toEqual(expect.arrayContaining(Object.keys(claudeHookSettings("/helper.ts"))));
     expect(seen.settings.hooks.SessionStart).toEqual(expect.arrayContaining(userHooks.SessionStart));
     expect(seen.settings).not.toHaveProperty("permissions");
@@ -852,7 +852,7 @@ describe("ClaudeDriver turns (fake CLI)", () => {
     await fx.instance.adapter.sendTurn({ threadId: "t-user-hooks-off", text: "hi" });
     await fx.recorder.until((e) => e.type === "turn.completed");
     const seen = JSON.parse(readFileSync(dump, "utf8"));
-    expect(seen.settings).not.toHaveProperty("hooks");
+    expect(seen.settings.hooks).toEqual({ PreToolUse: [expect.objectContaining({ matcher: "Bash|PowerShell|Monitor" })] });
   });
 
   it("ignores a malformed user settings file while OMB_CLAUDE_USER_HOOKS=1", async () => {
@@ -865,7 +865,7 @@ describe("ClaudeDriver turns (fake CLI)", () => {
     await fx.instance.adapter.sendTurn({ threadId: "t-user-hooks-broken", text: "hi" });
     await fx.recorder.until((e) => e.type === "turn.completed");
     const seen = JSON.parse(readFileSync(dump, "utf8"));
-    expect(seen.settings).not.toHaveProperty("hooks");
+    expect(seen.settings.hooks).toEqual({ PreToolUse: [expect.objectContaining({ matcher: "Bash|PowerShell|Monitor" })] });
   });
 
   it("restarts a retained session when the selected account's auth changes", async () => {

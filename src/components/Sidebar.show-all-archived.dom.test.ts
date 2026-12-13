@@ -17,7 +17,7 @@ const bot: Bot = {
   color: "green", unread: false, messages: [], modelSelection: { instanceId: "fake", model: "test" },
   projects: [{ id: "taxes", name: "Taxes" }],
   tasks: [
-    ...Array.from({ length: 8 }, (_, index) => ({ threadId: `open-${index}`, title: `Open chat ${index}`, createdAt: 100 + index })),
+    ...Array.from({ length: 8 }, (_, index) => ({ threadId: `open-${index}`, title: `Open chat ${index}`, createdAt: 100 + index, ...(index === 0 ? { closedBy: { botId: "maus", name: "Maus", at: 105 } } : {}) })),
     { threadId: "old-loose", title: "Old loose chat", createdAt: 50, archivedAt: 60 },
     { threadId: "old-filed", title: "Old filed chat", createdAt: 40, projectId: "taxes", archivedAt: 60 },
   ],

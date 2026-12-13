@@ -106,8 +106,8 @@ describe("the session's tool budget over every server", () => {
     expect(share).toBeGreaterThanOrEqual(UNKNOWN_LIST_RESERVE);
     const lists = shown(planned);
     const left = leftOut(lists);
-    expect(left).toHaveLength(1);
-    expect(PROTECTED_TOOLS).not.toContain(left[0]);
+    expect(left).toHaveLength(2);
+    for (const name of left) expect(PROTECTED_TOOLS).not.toContain(name);
     expect(Object.fromEntries(Object.entries(lists).map(([server, tools]) => [server, tools.map((tool) => tool.name)])))
       .toEqual({ ...Object.fromEntries(Object.entries(OWN).map(([server, tools]) => [server, tools.map((tool) => tool.name)])), composio: LISTS.composio!.map((tool) => tool.name).filter((name) => !left.includes(name)) });
     expect(cliDrops(flat(lists), CLI_DROP_FLOOR)).toEqual([]);
@@ -119,8 +119,8 @@ describe("the session's tool budget over every server", () => {
     const { planned } = plan(session, recordsDir);
     const lists = shown(planned);
     const left = leftOut(lists);
-    expect(left).toHaveLength(1);
-    expect(flat(lists)).toHaveLength(Object.values(OWN).flat().length + LISTS.composio!.length - 1);
+    expect(left).toHaveLength(2);
+    expect(flat(lists)).toHaveLength(Object.values(OWN).flat().length + LISTS.composio!.length - 2);
     expect(cliDrops(flat(lists), CLI_DROP_FLOOR)).toEqual([]);
     for (const [server, tools] of Object.entries(lists)) {
       const before = (server in OWN ? OWN[server]! : LISTS[server]!).filter((tool) => !left.includes(tool.name));
@@ -145,7 +145,7 @@ describe("the session's tool budget over every server", () => {
       // (about 330 bytes even at its shortest) and propose_profile's picture took the room the last ones had.
       const relayed = lists.composio!.map((tool) => tool.name);
       expect(relayed).toEqual(LISTS.composio!.map((tool) => tool.name).filter((name) => relayed.includes(name)));
-      expect(LISTS.composio!.length - relayed.length).toBeLessThanOrEqual(2);
+      expect(LISTS.composio!.length - relayed.length).toBeLessThanOrEqual(3);
       expect(cliDrops(flat(lists), CLI_DROP_FLOOR)).toEqual([]);
       expect(logged[0]).toBe("[mcp] this session's MCP tools are over the 55000-byte tool budget, so workspace is served through a tool search");
     } finally {

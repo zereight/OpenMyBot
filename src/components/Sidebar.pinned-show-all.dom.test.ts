@@ -14,7 +14,7 @@ const { SidebarBotActivity } = await import("./SidebarBotActivity");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const loose = Array.from({ length: 9 }, (_, index) => ({ threadId: `loose-${index}`, title: `Loose chat ${index}`, createdAt: 100 + index, ...(index < 3 ? { archivedAt: 200 } : {}) }));
+const loose = Array.from({ length: 9 }, (_, index) => ({ threadId: `loose-${index}`, title: `Loose chat ${index}`, createdAt: 100 + index, ...(index < 3 ? { closedBy: { botId: "maus", name: "Maus", at: 200 } } : {}) }));
 const filed = [
   { threadId: "filed-pinned", title: "Filed pinned", createdAt: 1_000, projectId: "folder", pinned: true },
   { threadId: "filed-plain", title: "Filed plain", createdAt: 1_001, projectId: "folder" },
@@ -116,7 +116,7 @@ describe("a bot's ungrouped threads", () => {
   });
 
   it("bounds a long list while keeping show all, search and bulk selection available", async () => {
-    const withHidden: Bot = { ...crowded, tasks: [...crowded.tasks!, { threadId: "filed-old", title: "Filed old", createdAt: 50, projectId: "folder" }] };
+    const withHidden: Bot = { ...crowded, tasks: [...crowded.tasks!, { threadId: "filed-old", title: "Filed old", createdAt: 50, projectId: "folder", closedBy: { botId: "maus", name: "Maus", at: 50 } }] };
     await mount(withHidden);
     expect(looseRows()).toHaveLength(10);
     expect(looseRows()[0]?.getAttribute("data-sidebar-thread-row")).toBe("loose-12");
