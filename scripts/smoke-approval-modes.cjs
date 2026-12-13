@@ -164,7 +164,8 @@ app.whenReady().then(async () => {
   const future = (await api(`/api/bots/${whole.id}/tasks`, "POST", { title: "Future thread" })).body.task;
   assert.equal(future.approvalMode, "full");
   assert.equal((await api("/api/bots?messages=0")).body.bots.find(bot => bot.id === untouched.id).approvalMode, untouched.approvalMode);
-  const persisted = JSON.parse(readFileSync(join(home, "bots.json"), "utf8")).find(bot => bot.id === whole.id);
+  const { readRegistry } = await import("../server/testing/registry.ts");
+  const persisted = readRegistry(home).bots.find(bot => bot.id === whole.id);
   assert.ok(persisted.tasks.every(task => task.approvalMode === "full"));
   assert.equal(persisted.approvalGrant, undefined);
   const revoked = await coordinator.request(child, whole.id, "ask", { allThreads: true });
@@ -357,11 +358,13 @@ app.whenReady().then(async () => {
       const calls = JSON.parse(readFileSync(`${agyDump}.config.json`, "utf8"));
       assert.equal(calls.findLast((call) => call.params.configId === "mode")?.params.value, native);
       // The same level keeps the live session; a new level gives the
-      // integrations new credentials, so the conversation is resumed.
+      // integrations a new bearer, and Antigravity keeps the one a session
+      // was opened with, so the conversation is rebuilt from its history in a
+      // new session rather than resumed (freshSessionOnBearerChange).
       const rpc = JSON.parse(readFileSync(agyRpc, "utf8"));
-      assert.ok(rpc.includes(turn < 2 ? "session/new" : "session/resume"));
-      if (turn < 2) assert.ok(!rpc.includes("session/resume"));
-      console.log(JSON.stringify({ provider: "antigravity", model, mode, native, resumed: turn >= 2, autoApproved: mode === "full", humanApproved: mode !== "full" }));
+      assert.ok(rpc.includes("session/new"));
+      assert.ok(!rpc.includes("session/resume"));
+      console.log(JSON.stringify({ provider: "antigravity", model, mode, native, rebuilt: turn >= 2, autoApproved: mode === "full", humanApproved: mode !== "full" }));
     }
   }
   const questionBot = (await api("/api/bots", "POST", { modelSelection: { instanceId: "agy-question", model: "gemini-3.8-flash-high" } })).body.bot;

@@ -68,12 +68,19 @@ export async function listBotFiles(dataDir: string, botIds: readonly string[]): 
   const out: BotFile[] = [];
   const walk = async (relative: string): Promise<void> => {
     let names: string[];
-    try { names = (await readdir(join(dataDir, relative))).sort(); } catch { return; }
+    try { names = (await readdir(join(dataDir, relative))).sort(); } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw error;
+    }
     for (const name of names) {
       if (out.length >= MAX_BOT_FILES) return;
+      if (name === "node_modules") continue;
       const path = `${relative}/${name}`;
-      const info = await lstat(join(dataDir, path)).catch(() => null);
-      if (!info || name === "node_modules") continue;
+      const info = await lstat(join(dataDir, path)).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return null;
+        throw error;
+      });
+      if (!info) continue;
       if (info.isDirectory()) { if (walksInto(path)) await walk(path); continue; }
       if (info.isFile() && movedFilePath(path)) out.push({ path, size: info.size, sha256: await fileSha256(join(dataDir, path), info) });
     }
@@ -188,7 +195,14 @@ async function takePart(deps: MoveFilesDeps, req: IncomingMessage, query: z.infe
   if (!bytes) return { status: 413, body: { error: "the part runs past the file's size", received: held } };
   if (bytes.length || size === 0) {
     const handle = await open(partial, "a", 0o600);
-    try { await handle.write(bytes); } finally { await handle.close(); }
+    try {
+      let written = 0;
+      while (written < bytes.length) {
+        const { bytesWritten } = await handle.write(bytes, written, bytes.length - written);
+        if (bytesWritten <= 0) throw new Error("file write made no progress");
+        written += bytesWritten;
+      }
+    } finally { await handle.close(); }
   }
   const received = held + bytes.length;
   if (received < size) return { status: 200, body: { received } };

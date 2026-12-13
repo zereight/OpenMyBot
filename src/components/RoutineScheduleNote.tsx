@@ -1,6 +1,6 @@
 import { brandStatus } from "@/lib/brand";
 import { t } from "@/lib/i18n";
-import { useStore } from "@/state/store";
+import { useStoreSelector } from "@/state/store-select";
 import { localDesktopPage } from "./onboarding/WelcomeGate";
 
 export type SchedulePlace = { kind: "cloud" } | { kind: "server" } | { kind: "local"; next: "add-cloud" | "open-cloud" | null };
@@ -15,9 +15,9 @@ export function schedulePlace({ cloudHome, local, plan, ready, offersAllowed }: 
 }
 
 export function RoutineScheduleNote() {
-  const { state } = useStore();
+  const cloudHome = useStoreSelector((s) => s.config?.cloudHome === true);
   const local = localDesktopPage() && window.ogb?.remoteClient?.active !== true;
-  const place = schedulePlace({ cloudHome: state.config?.cloudHome === true, local, plan: null,
+  const place = schedulePlace({ cloudHome, local, plan: null,
     ready: false, offersAllowed: brandStatus().source !== "file" });
   const link = "text-left underline underline-offset-2 hover:text-ink";
   const openCloud = () => { if (window.confirm(t("routines.scheduleNote.leave"))) void window.ogb?.cloudAccount?.connectHome().catch(() => {}); };

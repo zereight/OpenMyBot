@@ -3,7 +3,7 @@ import type { CloudAccountState } from "../../electron/cloud-account.mjs";
 import { activeLocale, t } from "@/lib/i18n";
 import { engineSignedOut } from "@/lib/failed-turn";
 import { browserAvailable, builtInBrowserEnabled, type FeatureFlagConfig } from "@/lib/feature-flags";
-import { writeComputerPanelView } from "@/lib/computer-panel-view";
+import { askComputerPanelView } from "@/lib/computer-panel-focus";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { pageOnRemoteServer } from "@/lib/local-computer";
 import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
@@ -159,7 +159,7 @@ export function openPlaceAction(
     case "watch":
     case "open-computer-panel":
     case "turn-on-browser":
-      writeComputerPanelView(target.botId, id === "turn-on-browser" ? "browser" : "computer");
+      askComputerPanelView(target.botId, id === "turn-on-browser" ? "browser" : "computer");
       dispatch({ type: "toggleComputer", open: true });
       return true;
     default:

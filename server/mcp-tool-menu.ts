@@ -28,6 +28,11 @@ export interface MenuOptions {
   /** How many tools these servers may list in all, the search's own included; null when the provider takes any number. */
   limit: number | null;
   contextWindow?: number;
+  /** Tighter character ceiling for non-core listed tools, capped by `menuChars(contextWindow)`. */
+  maxChars?: number;
+  /** Non-core servers already listed on an earlier turn of this thread, kept in this exact order before `rank` so
+   * mid-thread usage changes never reorder or evict previously listed tools and invalidate the prompt cache. */
+  pinned?: readonly string[];
   /** Servers the bot used recently, most used first: listed ahead of the rest. */
   rank?: readonly string[];
 }
@@ -62,7 +67,10 @@ function fitting(tools: readonly number[], chars: number): number {
  * the bot used, most used first, then the smallest, each whole or not at all, while they fit the count and that room. */
 export function planToolMenu(servers: readonly MenuServer[], options: MenuOptions): ToolMenu {
   const countRoom = options.limit === null ? Infinity : Math.max(0, options.limit);
-  const shareRoom = menuChars(options.contextWindow);
+  const baseShare = menuChars(options.contextWindow);
+  const shareRoom = options.maxChars !== undefined && Number.isFinite(options.maxChars) && options.maxChars >= 0
+    ? Math.min(baseShare, Math.floor(options.maxChars))
+    : baseShare;
   const total = sum(servers.map((server) => server.tools.length));
   const must = (server: MenuServer) => server.core! <= MUST_LIST_CORE;
   const room = Math.max(shareRoom - sum(servers.filter(must).map((server) => sum(server.tools))), Math.floor(shareRoom * SHARE_FLOOR));
@@ -76,10 +84,12 @@ export function planToolMenu(servers: readonly MenuServer[], options: MenuOption
     count -= listed[index]!;
     if (!must(server)) chars -= sum(server.tools.slice(0, listed[index]));
   }
+  const pinned = new Map((options.pinned ?? []).map((name, position) => [name, position]));
   const rank = new Map((options.rank ?? []).map((name, position) => [name, position]));
-  const order = (entry: { server: MenuServer; index: number }) => rank.get(entry.server.name) ?? Infinity;
+  const pinnedOrder = (entry: { server: MenuServer; index: number }) => pinned.get(entry.server.name) ?? Infinity;
+  const rankOrder = (entry: { server: MenuServer; index: number }) => rank.get(entry.server.name) ?? Infinity;
   const rest = indexed.filter((entry) => entry.server.core === undefined)
-    .sort((a, b) => order(a) - order(b) || a.server.tools.length - b.server.tools.length || a.index - b.index);
+    .sort((a, b) => pinnedOrder(a) - pinnedOrder(b) || rankOrder(a) - rankOrder(b) || a.server.tools.length - b.server.tools.length || a.index - b.index);
   for (const { server, index } of rest) {
     const size = sum(server.tools);
     if (server.tools.length > count || size > chars) continue;

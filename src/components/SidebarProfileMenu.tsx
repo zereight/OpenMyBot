@@ -41,6 +41,8 @@ import { AboutDialog, SignOutConfirm } from "./lazy-views";
 import { CloudTile } from "./cloud-buy/parts";
 import type { WorkspacePlace } from "./DesktopWorkspaceSwitcher";
 import { railShown, usePlaces } from "@/lib/places";
+import { railTabsSupported } from "@/lib/chrome-rail";
+import { useDesktopCapabilities, windowFramed } from "./DesktopCapabilities";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { useAutomationsNeedYou } from "./SidebarFooterNav";
 import { useCloudFilesReady } from "@/lib/cloud-files";
@@ -48,13 +50,15 @@ import { SidebarPopoverMenu, type SidebarMenuItem } from "./SidebarPopoverMenu";
 import { api, type Action, type AppSettingsSection } from "@/state/store";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { serverCheckPhase, serverUpdateRow, type ServerUpdateCheck, type ServerUpdatePhase } from "@/lib/server-update";
-import type { CloudAccountBridge, CloudAccountState } from "../../electron/cloud-account.mjs";
+import type { CloudAccountBridge } from "../../electron/cloud-account.mjs";
 import { updaterMessage, useUpdaterState, type UpdaterState } from "@/lib/updater";
 import { productName } from "../lib/brand";
 import { cloudColor } from "@/lib/cloud-look";
 import { cn } from "@/lib/cn";
 import type { CloudPlanSnapshot } from "../../electron/cloud-account.mjs";
 import { activeLocale, t } from "@/lib/i18n";
+import { profileInitials, profileLabel } from "@/lib/profile-name";
+import { useCloudPhoneDestination } from "./devices/cloud-phone-destination";
 import { createTeamAction } from "@/lib/teams-whats-new";
 import { WHATS_NEW_SOURCES } from "@/lib/whats-new";
 import type { LocaleKey } from "@/locales";
@@ -67,29 +71,14 @@ import { useAnnouncements } from "./announcements/use-announcements";
 import { useOtherServerName } from "@/lib/other-server"; import { useFeature } from "@/lib/use-feature";
 import { profileForSession, readSessionState, type SessionState } from "@/lib/session";
 import {
-  cloudPhoneDestination,
   phonePairingSettingsAction,
   phonePairNowAction,
-  type CloudPhoneDestination,
   type PhoneDestination,
 } from "@/lib/phone-pairing";
 
-export function profileInitials(profile?: { name?: string; email?: string }): string {
-  const name = profile?.name?.trim();
-  if (name) {
-    const words = name.split(/\s+/);
-    return words
-      .slice(0, 2)
-      .map((w) => w[0]!.toUpperCase())
-      .join("");
-  }
-  const email = profile?.email?.trim();
-  return email ? email[0]!.toUpperCase() : "?";
-}
+export { profileInitials, profileLabel };
+export { useCloudPhoneDestination };
 
-export function profileLabel(profile?: { name?: string; email?: string }): string {
-  return profile?.name?.trim() || profile?.email?.trim() || t("sidebar.profile.you");
-}
 
 export type UpdatePhase =
   | UpdaterState["status"]
@@ -268,19 +257,6 @@ export function useServerUpdateItem(enabled: boolean): UpdateEntry | null {
       },
     },
   };
-}
-
-export function useCloudPhoneDestination(enabled: boolean): { cloud: CloudPhoneDestination; bridge?: CloudAccountBridge } {
-  const bridge = enabled && !window.ogb?.remoteClient?.active ? window.ogb?.cloudAccount : undefined;
-  const [account, setAccount] = useState<CloudAccountState | null>(null);
-  useEffect(() => {
-    if (!bridge) return;
-    let active = true, updated = false;
-    const unsubscribe = bridge.onState((next) => { updated = true; if (active) setAccount(next); });
-    void bridge.state().then((next) => { if (active && !updated) setAccount(next); }).catch(() => {});
-    return () => { active = false; unsubscribe(); };
-  }, [bridge]);
-  return bridge ? { cloud: cloudPhoneDestination(account), bridge } : { cloud: null };
 }
 
 export function selectPhoneDestination(destination: PhoneDestination, { bridge, dispatch }: { bridge?: Pick<CloudAccountBridge, "connectHomeForPhone">; dispatch: (action: Action) => void }): void {
@@ -635,10 +611,11 @@ export function usePlanEntry(_session: SessionState | null): PlanEntry | null {
 }
 
 /** Whether the window rail's foot holds Plan & billing, Announcements and Help, so the account menu leaves them out. Not
- * without a rail (a browser, or one the person hid), not on a phone's avatar (`circle`), and not on an app too old for
- * the foot, beside which a newer Cloud's page keeps them. */
-export function railFootBeside(besideRail: boolean, circle: boolean): boolean {
-  return besideRail && !circle && typeof window.ogb?.rail?.onAct === "function";
+ * without a rail (a browser, or one the person hid), not on a phone's avatar (`circle`), not while the places are tabs in
+ * the window's top bar (`tabs`), which have no foot, and not on an app too old for the foot, beside which a newer Cloud's
+ * page keeps them. */
+export function railFootBeside(besideRail: boolean, circle: boolean, tabs = false): boolean {
+  return besideRail && !circle && !tabs && typeof window.ogb?.rail?.onAct === "function";
 }
 
 /** `circle` is the phone's round avatar button at the top of the bot list. */
@@ -669,7 +646,7 @@ export function SidebarProfileMenu({ iconOnly = false, rail = false, circle = fa
   const name = profileLabel(profile);
   const remote = window.ogb?.remoteClient?.active === true;
   const besideRail = railShown(usePlaces());
-  const sidebarShortcuts = railFootBeside(besideRail, circle);
+  const sidebarShortcuts = railFootBeside(besideRail, circle, windowFramed(useDesktopCapabilities().capabilities) && railTabsSupported());
   const filesReady = useCloudFilesReady();
   const desktop = Boolean(window.ogb);
   const openSettings = (section: AppSettingsSection) => dispatch({ type: "toggleAppSettings", open: true, section });

@@ -1,7 +1,9 @@
 import { BookOpen, FolderOpen, Trash2, Users } from "lucide-react";
 import { t } from "@/lib/i18n";
+import { joinSkillScanWarnings } from "@/lib/skill-scan-warning";
 import { relayLink } from "@/lib/relay-server";
 import { skillImportLines } from "@/lib/skill-import";
+import { isPlaceId } from "@/lib/place-chat";
 import type { SkillFolderProblem, SkillImportSummary } from "../../../shared/skill-import";
 import type { LocaleKey } from "@/locales";
 import { useEffect, useRef, useState } from "react";
@@ -26,6 +28,8 @@ export interface ManagedSkill {
    * "native": loaded by the bot's engine from a skills folder of its own; changed only there.
    * "project": shipped in the folder the bot works in; used while the owner trusts project skills, changed only there. */
   origin?: "private" | "library" | "all-bots" | "imported" | "native" | "project";
+  /** Why a library skill is on this bot: assigned to it, given to every bot, or given to its department. */
+  via?: "assigned" | "everyBot" | "department";
   /** On all of the person's bots, a bot made later too; the switch is this bot's own. */
   allBots?: boolean;
   canUseOnAllBots?: boolean;
@@ -37,6 +41,7 @@ export interface ManagedSkill {
 
 /** On all of the person's bots, with this bot's own switch. */
 export const onAllBots = (skill: ManagedSkill): boolean => skill.allBots === true;
+export const fromDepartment = (skill: ManagedSkill): boolean => skill.via === "department";
 
 /** One of this bot's own skills, on, that this person may put on all of their bots (the server says so per skill). */
 export const canUseOnAllBots = (skill: ManagedSkill): boolean => skill.canUseOnAllBots === true;
@@ -144,6 +149,12 @@ export function useManagedSkills(bot: Bot) {
           method: "PATCH",
           body: JSON.stringify({ enabled: !skill.enabled }),
         });
+        await refresh();
+        return;
+      }
+      // A department passes the skill to all its bots: switching it off here opts this bot out, not the whole library.
+      if (fromDepartment(skill) && skill.enabled) {
+        await api(`/api/bots/${bot.id}/skills-library/${encodeURIComponent(skill.name)}`, { method: "DELETE" });
         await refresh();
         return;
       }
@@ -284,7 +295,7 @@ export function SkillReviewDialog({
         </div>
         {skill.warnings.length > 0 && (
           <div className="mt-2 rounded-lg bg-warning/10 px-3 py-2 text-[12px] text-warning">
-            {skill.warnings.join(" · ")}
+            {joinSkillScanWarnings(skill.warnings)}
           </div>
         )}
         <pre
@@ -381,6 +392,8 @@ export function SkillsSection({ bot }: { bot: Bot }) {
   const state = useStoreSelector((s) => ({ config: s.config }), sameFields);
   const featureEnabled = skillAuthoringEnabled(state.config);
   const libraryOn = skillsLibraryEnabled(state.config);
+  // A bot of another place: the person's other bots there are not the one open here.
+  const placed = isPlaceId(bot.id);
   const {
     skills, staged, loading, working, setWorking, error, setError, note, reviewing, setReviewing, refresh, toggle, enableReviewed, putOnAllBots,
     libraryPool, addFromLibrary, setAddFromLibrary, assignmentBusy, addToBot,
@@ -573,9 +586,9 @@ export function SkillsSection({ bot }: { bot: Bot }) {
                     {(libraryOn || onAllBots(skill) || skill.origin === "imported" || inFolder(skill)) && (
                       <span
                         className="ml-1.5 rounded bg-control px-1 py-px font-mono text-[10px] uppercase tracking-wide text-ink-secondary"
-                        title={onAllBots(skill) ? t("skills.allBots.tagHint") : skill.origin === "imported" ? t("skills.origin.importedHint") : skill.origin === "native" ? t("skills.origin.nativeHint") : skill.origin === "project" ? t("skills.origin.projectHint") : undefined}
+                        title={onAllBots(skill) ? t("skills.allBots.tagHint") : fromDepartment(skill) ? t("skills.origin.departmentHint", { department: bot.section ?? "" }) : skill.origin === "imported" ? t("skills.origin.importedHint") : skill.origin === "native" ? t("skills.origin.nativeHint") : skill.origin === "project" ? t("skills.origin.projectHint") : undefined}
                       >
-                        {onAllBots(skill) ? t("skills.allBots.tag") : skill.origin === "imported" ? t("skills.origin.imported") : skill.origin === "native" ? t("skills.origin.native") : skill.origin === "project" ? t("skills.origin.project") : skill.origin === "library" ? t("skills.origin.library") : t("skills.origin.private")}
+                        {onAllBots(skill) ? t("skills.allBots.tag") : fromDepartment(skill) ? t("skills.origin.department") : skill.origin === "imported" ? t("skills.origin.imported") : skill.origin === "native" ? t("skills.origin.native") : skill.origin === "project" ? t("skills.origin.project") : skill.origin === "library" ? t("skills.origin.library") : t("skills.origin.private")}
                       </span>
                     )}
                     <div className="mt-0.5 line-clamp-2 text-[12px] text-ink-secondary">{skill.description}</div>
@@ -589,7 +602,7 @@ export function SkillsSection({ bot }: { bot: Bot }) {
                       onClick={() => void toggle(skill)}
                     />
                   )}
-                  {canUseOnAllBots(skill) && (
+                  {!placed && canUseOnAllBots(skill) && (
                     <button
                       type="button"
                       aria-label={t("skills.allBots.useName", { name: skill.name })}
@@ -601,7 +614,7 @@ export function SkillsSection({ bot }: { bot: Bot }) {
                       <Users size={15} />
                     </button>
                   )}
-                  {!inFolder(skill) && (
+                  {!inFolder(skill) && !(placed && onAllBots(skill)) && (
                     <button
                       aria-label={t("skills.removeName", { name: skill.name })}
                       title={t("skills.remove")}
@@ -616,7 +629,7 @@ export function SkillsSection({ bot }: { bot: Bot }) {
                 <div className="mt-1 truncate text-[11px] text-ink-secondary" title={skill.source}>{t("skills.source", { source: skill.source })}</div>
                 {skill.sourceGone && <div className="mt-1 text-[11px] text-ink-secondary">{t("skills.imported.sourceGone")}</div>}
                 {skill.warnings.length > 0 && (
-                  <div className="mt-1 text-[11px] text-warning">{skill.warnings.join(" · ")}</div>
+                  <div className="mt-1 text-[11px] text-warning">{joinSkillScanWarnings(skill.warnings)}</div>
                 )}
               </div>
             ))}

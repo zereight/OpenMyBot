@@ -23,12 +23,11 @@ const PROFILES: Record<string, Record<string, string>> = {
 PROFILES.board = { ...PROFILES.fullest!, OMB_TEAM_BOARD: "1" };
 const DEFER = { [DEFER_TOOLS_ENV]: "1" };
 
-/** Bytes Claude Code sends up front for the agents server when the budget was last set; each may move at most 2%. */
 const UP_FRONT_BASELINE: Record<string, { whole: number; deferred: number }> = {
-  default: { whole: 3896, deferred: 1464 },
-  specialist: { whole: 1495, deferred: 1292 },
-  fullest: { whole: 3896, deferred: 1825 },
-  board: { whole: 3896, deferred: 1898 },
+  default: { whole: 3964, deferred: 1507 },
+  specialist: { whole: 1520, deferred: 1335 },
+  fullest: { whole: 3964, deferred: 1868 },
+  board: { whole: 3964, deferred: 1941 },
 };
 
 const listed = (env: Record<string, string>) => agentsToolList(env).listed as Array<{ name: string; description: string; inputSchema: unknown; _meta?: Record<string, unknown> }>;

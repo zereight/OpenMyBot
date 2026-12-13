@@ -13,7 +13,7 @@ import type { McpServerSpec } from "../contracts.ts";
 import type { McpServerApp } from "../mcp-server-app.ts";
 import { serverLine } from "../server-lines.ts";
 import { botBox, type BoxBroker } from "./box.ts";
-import { brokerUrl } from "./broker.ts";
+import { brokerUrl, type BrokerGrant } from "./broker.ts";
 
 export interface BrokerTurn { botId: string; threadId: string }
 
@@ -31,11 +31,21 @@ function revokeRemembered(key: string): void {
   remembered.delete(key);
 }
 
+function mcpGrantView(entry: unknown): unknown {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return entry;
+  const { resultBudget: _ignored, ...rest } = entry as Record<string, unknown>;
+  return rest;
+}
+
+/** Revokes remembered broker tokens for any URL MCP server whose config changed or was removed. */
+export function revokeChangedMcpGrants(before: Record<string, unknown> | undefined, after: Record<string, unknown> | undefined): void {
+  if (isDeepStrictEqual(before, after)) return;
+  for (const [key, known] of remembered) if (known.names.some((name) => !isDeepStrictEqual(mcpGrantView(before?.[name]), mcpGrantView(after?.[name])))) revokeRemembered(key);
+}
+
 // A server changed or removed in Settings stops being reachable with the headers it had.
 onConfigSaved((before, after) => {
-  const previous = before.mcpServers as Record<string, unknown> | undefined, current = after.mcpServers as Record<string, unknown> | undefined;
-  if (isDeepStrictEqual(previous, current)) return;
-  for (const [key, known] of remembered) if (known.names.some((name) => !isDeepStrictEqual(previous?.[name], current?.[name]))) revokeRemembered(key);
+  revokeChangedMcpGrants(before.mcpServers as Record<string, unknown> | undefined, after.mcpServers as Record<string, unknown> | undefined);
 });
 
 /** The grant name for a server: one URL server per name per conversation. */
@@ -58,12 +68,12 @@ export function brokerRemoteMcp(
   // A turn starting on this conversation keeps its earlier grants alive (a long-lived engine process reuses them).
   broker.touchThread(turn.threadId);
   const out: Record<string, McpServerSpec> = {};
-  const grants: Record<string, { upstream: string; headers: Record<string, string>; mcpServer: string; mcpApp?: McpServerApp }> = {};
+  const grants: Record<string, BrokerGrant> = {};
   const brokered: string[] = [];
   for (const [name, server] of Object.entries(custom)) {
     if (!("url" in server) || typeof server.url !== "string" || !NAME.test(name)) { out[name] = server; continue; }
     const app = Object.values(server.headers ?? {}).some((value) => value !== "") ? null : appFor?.(name, server.url);
-    grants[mcpGrantName(name)] = { upstream: server.url, headers: { ...server.headers }, mcpServer: name, ...(app ? { mcpApp: app } : {}) };
+    grants[mcpGrantName(name)] = { upstream: server.url, headers: { ...server.headers }, mcpServer: name, ...(app ? { mcpApp: app } : {}), ...(server.type === "sse" ? { mcpSse: true as const } : {}) };
     brokered.push(name);
   }
   const key = conversation(turn);

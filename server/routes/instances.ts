@@ -28,7 +28,9 @@ import {
   updateClaudeBedrock,
   withClaudeBedrockInfo,
 } from "../claude-bedrock.ts";
+import { busyProviderSelections as busySelections } from "../busy-providers.ts";
 import { updateClaudeCli } from "../claude-update.ts";
+import { appUpdateLock } from "../cli-updates.ts";
 import { instanceConfigs, persistableInstanceConfigs, saveConfig, withInstanceCli, type AppConfig } from "../config.ts";
 import { addEndpoint, addEndpointSchema, changeEndpointAddress, endpointBaseUrl, endpointModelsReadable, isAddedEndpoint, localServerAlreadyAdded, withEndpointUrls } from "../openai-compat-endpoints.ts";
 import { CustomHeaderValidationError, mergeCustomHeadersPatch } from "../drivers/openai-compat-headers.ts";
@@ -41,11 +43,13 @@ import { findCliCandidates, resetPathCache } from "../env-path.ts";
 import type { ProviderRegistry } from "../harness/registry.ts";
 import { productName } from "../brand.ts";
 import { checkEngine, type EngineCheck } from "../engine-check.ts";
+import { cliBoxMountRoots } from "../cli-probe.ts";
 import { botBox } from "../bot-box/box.ts";
 import { HOSTED_PROVIDER_SETTINGS_ERROR } from "../hosted-models.ts";
 import { completeFromBody, type ProviderAuthSessions } from "../provider-auth-sessions.ts";
 import { providerIconPatchSchema, withInstanceIcon } from "../provider-icon.ts";
 import { fromPairedDevice, isLoopbackHost, isProxied, ownerOrAdmin } from "../request-auth.ts";
+import { isLoopback, keySafeUrl } from "../provider-key-check.ts";
 import { claudeSignInForRequest } from "../claude-sign-in-viewer.ts";
 import { engineHomes } from "../engine-homes/engine-homes.ts";
 import type { SessionRegistry } from "../sessions.ts";
@@ -80,6 +84,9 @@ export interface InstanceRouteDeps {
   ownSignIns?: OwnSignInRouteDeps;
   /** The bots' sandbox is required here and did not start, so no engine can start a bot (bot-box/box.ts); replaced in tests. */
   boxRefusing?(): boolean;
+  /** The tool folders a custom CLI inside the data folder must sit under for a boxed turn to see it, or null when the
+   * path is not one the sandbox hides (cli-probe.ts); replaced in tests. */
+  cliBoxMountRoots?(cli: string): readonly string[] | null;
   /** The server's environment, for whether it is a Cloud home; process.env by default. */
   env?: NodeJS.ProcessEnv;
   /** Whether this server is a Team Cloud (engine-homes.ts); replaced in tests. */
@@ -98,6 +105,20 @@ function memberInstances(described: unknown): unknown[] {
   }));
 }
 
+/** What a paired device is told when it sends what only the computer sets. None starts "forbidden: a paired device may"
+ * or "no route:", which a phone reads as "update your computer". */
+const PAIRED_DEVICE_REFUSAL = {
+  settings: "Set on the computer: an engine's command path, folder, server address, key, headers, tools, models and reply wait. From your phone you can rename, hide, show or remove it.",
+  address: "Set on the computer: a server at a plain http address other than this computer. From your phone, use an https address, or http on localhost.",
+  configDir: "Set on the computer: a Claude account's configuration folder.",
+  headers: "Set on the computer: custom request headers.",
+  ollama: "Set on the computer: looking for Ollama anywhere but this computer. From your phone, use a localhost address.",
+} as const;
+
+/** A paired device sends its own key or token with the address it names, so that address may be https anywhere, or plain
+ * http only to this computer itself. */
+const phoneMayName = (url: string): boolean => keySafeUrl(url, "") !== null;
+
 export function createInstanceRoutes(deps: InstanceRouteDeps): RouteHandler {
   const {
     store, cfg, registry, sessions, providerAuthSessions, hostedModels, providerConfigBusy, providerInstancesChanging,
@@ -111,12 +132,22 @@ export function createInstanceRoutes(deps: InstanceRouteDeps): RouteHandler {
   const providerInUse = (instanceId: string): boolean => cfg.defaultModelSelection?.instanceId === instanceId || store.bots.some((bot) =>
     bot.modelSelection.instanceId === instanceId || bot.fallback?.some(candidate => candidate.instanceId === instanceId) || store.tasks(bot.id).some((task) => task.modelSelection?.instanceId === instanceId)) ||
     busyProviderSelections().some((selection) => selection.instanceId === instanceId);
-  const busyProviderSelections = () => store.bots.flatMap((bot) => {
-    const busyTasks = store.tasks(bot.id).filter((task) => threadBusy(bot.id, task.threadId));
-    const selections = busyTasks.map((task) => botForThread(bot.id, task.threadId)!.modelSelection);
-    if (activeGroupTurnForBot(bot.id) || (bot.busy && busyTasks.length === 0)) selections.push(bot.modelSelection);
-    return selections;
-  });
+  /** Why providerInUse refuses. A conversation keeps its own model after its bot's changes: name those, since Settings
+   * counts only the bots. */
+  const inUseRefusal = (instanceId: string, action: "removing" | "hiding"): string => {
+    const threads = store.bots.flatMap((bot) => store.tasks(bot.id)
+      .filter((task) => task.modelSelection?.instanceId === instanceId).map((task) => `"${task.title}" (${bot.name})`));
+    const byBots = cfg.defaultModelSelection?.instanceId === instanceId || store.bots.some((bot) =>
+      bot.modelSelection.instanceId === instanceId || bot.fallback?.some((candidate) => candidate.instanceId === instanceId));
+    if (byBots || !threads.length) {
+      return action === "removing"
+        ? "Choose another account for the bots and default model using this account before removing it."
+        : "Choose another model for the bots and default model using this provider before hiding it.";
+    }
+    const more = threads.length > 5 ? ` and ${threads.length - 5} more` : "";
+    return `These conversations are set to this ${action === "removing" ? "account" : "provider"}: ${threads.slice(0, 5).join(", ")}${more}. Pick another model in them first, then try ${action} it again.`;
+  };
+  const busyProviderSelections = () => busySelections({ store, threadBusy, botForThread, activeGroupTurnForBot }).map(({ selection }) => selection);
   /** After the app installed its own copy of an engine whose CLI found a copy that does not start: point the engine at the
    * app's copy, as Set CLI would. Not while provider settings are changing or a bot is using the engine. */
   const useAppCopy = async (instanceId: string, cli: string): Promise<boolean> => {
@@ -161,6 +192,7 @@ export function createInstanceRoutes(deps: InstanceRouteDeps): RouteHandler {
       const asked = url.searchParams.get("url")?.trim();
       const address = asked ? endpointBaseUrl(asked) : null;
       if (asked && !address) return json(res, 400, { error: "Enter an http or https address, such as http://127.0.0.1:11434." });
+      if (address && fromPairedDevice(req, auth) && !isLoopback(new URL(address).hostname)) return json(res, 403, { error: PAIRED_DEVICE_REFUSAL.ollama });
       return json(res, 200, { status: address ? await probeOllama(address) : await findOllama() });
     }
     // How many engines could start a bot now, never which: the check an update makes that the new version still can
@@ -225,6 +257,10 @@ export function createInstanceRoutes(deps: InstanceRouteDeps): RouteHandler {
       if (!String(req.headers["content-type"] ?? "").toLowerCase().startsWith("application/json")) return json(res, 415, { error: "content-type must be application/json" });
       const parsed = addEndpointSchema.safeParse(await readBody(req, 8192));
       if (!parsed.success) return json(res, 400, { error: "Enter a display name (up to 80 characters), a base URL and an API key." });
+      if (fromPairedDevice(req, auth)) {
+        if (parsed.data.customHeaders !== undefined) return json(res, 403, { error: PAIRED_DEVICE_REFUSAL.headers });
+        if (!phoneMayName(parsed.data.url)) return json(res, 403, { error: PAIRED_DEVICE_REFUSAL.address });
+      }
       if (providerConfigBusy.get()) return json(res, 409, { error: "provider settings are already being updated" });
       providerConfigBusy.set(true);
       try {
@@ -252,6 +288,7 @@ export function createInstanceRoutes(deps: InstanceRouteDeps): RouteHandler {
       const codex = path.endsWith("/codex-endpoint");
       const parsed = (codex ? codexEndpointSchema : claudeEndpointSchema).safeParse(await readBody(req, 16384));
       if (!parsed.success) return json(res, 400, { error: codex ? parsed.error.issues[0]?.message ?? "Check the endpoint settings." : "Enter a name, an http(s) base URL, an API key." });
+      if (fromPairedDevice(req, auth) && !phoneMayName(parsed.data.baseUrl)) return json(res, 403, { error: PAIRED_DEVICE_REFUSAL.address });
       if (providerConfigBusy.get()) return json(res, 409, { error: "provider settings are already being updated" });
       providerConfigBusy.set(true);
       try {
@@ -284,6 +321,10 @@ export function createInstanceRoutes(deps: InstanceRouteDeps): RouteHandler {
         const { instances } = (codex ? updateCodexEndpoint : updateClaudeEndpoint)(cfg, instanceId, parsed.data);
         const previous = persistableInstanceConfigs(cfg)[instanceId];
         const addressChanged = agentEndpointAddress(previous) !== agentEndpointAddress(instances[instanceId]);
+        // A new address comes with a new token (updateClaudeEndpoint and updateCodexEndpoint refuse it without one).
+        if (addressChanged && fromPairedDevice(req, auth) && !phoneMayName(agentEndpointAddress(instances[instanceId]))) {
+          return json(res, 403, { error: PAIRED_DEVICE_REFUSAL.address });
+        }
         if (!parsed.data.model && !hasExplicitModel(previous) && (parsed.data.token !== undefined || addressChanged)) await discoverAgentEndpointModels(instances[instanceId]);
         await persistProviderInstance(instanceId, instances);
         return json(res, 200, { instances: await describeInstances() });
@@ -347,6 +388,7 @@ export function createInstanceRoutes(deps: InstanceRouteDeps): RouteHandler {
       }
       const parsed = createClaudeAccountSchema.safeParse(await readBody(req, 8192));
       if (!parsed.success) return json(res, 400, { error: "Enter an account name (up to 80 characters) and an optional configuration directory." });
+      if (parsed.data.configDir !== undefined && fromPairedDevice(req, auth)) return json(res, 403, { error: PAIRED_DEVICE_REFUSAL.configDir });
       if (providerConfigBusy.get()) return json(res, 409, { error: "provider settings are already being updated" });
       providerConfigBusy.set(true);
       try {
@@ -523,6 +565,7 @@ export function createInstanceRoutes(deps: InstanceRouteDeps): RouteHandler {
       if (claudeUpdatesInFlight.has(target.cli)) {
         return json(res, 409, { error: "this Claude installation is already updating" });
       }
+      if (appUpdateLock.held()) return json(res, 409, { error: "Another AI app is updating. Try again when it finishes." });
       const active = busyProviderSelections().some((selection) => registry.cliTarget(selection.instanceId)?.cli === target.cli);
       if (active) {
         return json(res, 409, { error: "wait for running Claude tasks to finish before updating" });
@@ -530,7 +573,8 @@ export function createInstanceRoutes(deps: InstanceRouteDeps): RouteHandler {
 
       claudeUpdatesInFlight.add(target.cli);
       try {
-        const result = await updateClaudeCli(target.cli, cliProbeEnvironment());
+        const cli = target.cli;
+        const result = await appUpdateLock.run(() => updateClaudeCli(cli, cliProbeEnvironment()));
         resetPathCache();
         return json(res, 200, { ok: true, version: result.version });
       } catch (error) {
@@ -553,7 +597,13 @@ export function createInstanceRoutes(deps: InstanceRouteDeps): RouteHandler {
       const parsed = instanceSettingsSchema.safeParse(await readBody(req, 16384));
       if (!parsed.success) return json(res, 400, { ...userError("serverError.instance.settingsInvalid") });
       const body = parsed.data;
+      if (fromPairedDevice(req, auth) && Object.keys(body).some((field) => field !== "displayName" && field !== "hidden")) {
+        return json(res, 403, { error: PAIRED_DEVICE_REFUSAL.settings });
+      }
       const instanceId = instancePatch[1];
+      const cli = typeof body.cli === "string" ? body.cli.trim() : "";
+      const mountRoots = cli ? (deps.cliBoxMountRoots ?? cliBoxMountRoots)(cli) : null;
+      if (mountRoots) return json(res, 400, { ...userError("serverError.instance.cliOutsideBoxMounts", { cli, roots: mountRoots.join(", ") }) });
       if (providerConfigBusy.get()) return json(res, 409, { error: "provider settings are already being updated" });
       if (busyProviderSelections().some((selection) => selection.instanceId === instanceId)) {
         return json(res, 409, { error: "Wait for bots using this account to finish before changing its settings." });
@@ -572,7 +622,7 @@ export function createInstanceRoutes(deps: InstanceRouteDeps): RouteHandler {
           return json(res, 400, { error: "Account settings are available for Claude, ChatGPT and Google Gemini (Antigravity) accounts only." });
         }
         if (body.hidden === true && providerInUse(instanceId)) {
-          return json(res, 409, { error: "Choose another model for the bots and default model using this provider before hiding it." });
+          return json(res, 409, { error: inUseRefusal(instanceId, "hiding") });
         }
         if (body.hidden !== undefined) {
           if (body.hidden) entry.hidden = true;
@@ -666,7 +716,7 @@ export function createInstanceRoutes(deps: InstanceRouteDeps): RouteHandler {
           return json(res, 400, { error: "Only added accounts and custom endpoints can be removed here." });
         }
         if (providerInUse(instanceId)) {
-          return json(res, 409, { error: "Choose another account for the bots and default model using this account before removing it." });
+          return json(res, 409, { error: inUseRefusal(instanceId, "removing") });
         }
         // OpenMyBot keeps a ChatGPT account's sign-in in its own data folder: removing the account clears it. An added
         // Antigravity account's sign-in, on either runtime, is in its profile, which is removed below.

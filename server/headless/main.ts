@@ -33,12 +33,15 @@ openmausbot doctor --claude [--data-dir DIR]
   (hooks, permission rules and env that the turn drops for a wrong shape, or a rule that allows every shell
   command) and the ~/.claude/skills you share with bots. It prints paths, key names and counts, never values.
   Exit 0; a warning does not fail it.
-openmausbot doctor --data [--fix] [--data-dir DIR]
+openmausbot doctor --data [--fix] [--recover CHOICE] [--data-dir DIR]
   Check this computer's data folder without the server: the data format, the folder's lease, folders, bots.json and
   groups.json, saves that did not finish, engine-run records, messages.db, the thread rows (registry.db), private files'
   modes and config.json.
   --fix applies the repairs that cannot lose data, only while no server uses the folder; whatever a repair changes is
   copied to DIR/doctor-backups/<time>/ first. Anything else is reported with what to do.
+  --recover CHOICE (registry-keep-rows, registry-put-back, registry-restore-copy, registry-before-rows, registry-take-inline) applies one
+  choice for a start that stopped on its conversations database, and nothing else; the server's last log line names
+  the ones that can work. What it replaces is moved aside in the folder, never deleted.
   Exit 0 fine (after --fix: fine now), 8 a problem is left.`,
   login: `openmausbot login [SERVER] [--scope chat] [--name NAME]
   Sign this terminal in, once. On this computer MausBot shows a card with a short code: check it matches the one printed

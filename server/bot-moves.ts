@@ -232,10 +232,11 @@ export function createBotMoves(deps: BotMovesDeps) {
     /** Why no move between the person's places begins here now, or null: someone else can sign in. */
     refusal: (): string | null => (deps.takesMove?.() ? null : NOT_ONE_OWNER),
     /** Why a bot from that place is not made here by a move (POST /api/bots `arriving`), or null. My Cloud takes one
-     * from a computer whoever else has a link to it, as it always did, and none from a server yet. */
+     * from a computer whoever else has a link to it, as it always did, and one from a server only while nobody else can
+     * sign in to it. */
     arrivalRefusal(teamId: string): string | null {
       if (teamId === selfTeam) return "A bot does not move to the place it is in.";
-      if (selfKind === "cloud") return serverTeam(teamId) ? "My Cloud does not take a bot from a server yet." : null;
+      if (selfKind === "cloud") return serverTeam(teamId) ? moves.refusal() : null;
       return moves.refusal();
     },
     /** The bot stops here for the move: no turns, its automations off and its waits cancelled. Busy while it answers; a
@@ -324,12 +325,13 @@ export function createBotMoves(deps: BotMovesDeps) {
       set(botId, undefined, { hidden: held.archived ?? false });
       return { arrived: facts };
     },
-    /** My Cloud ended: a bot that moved there is here again as it was when it went, its automations left off. */
-    back(botId: string): { released: true } | { refused: string } {
+    /** My Cloud ended: a bot that moved there is here again as it was when it went, its automations left off. Only a line
+     * that names the place that ended (`team`): one that went on elsewhere since lives there. */
+    back(botId: string, team: Team): { released: true } | { refused: string } {
       const bot = deps.store.bot(botId);
       const held = movedOf(bot);
       if (!bot || !held) return { released: true };
-      if (!personalTeam(held.team.id)) return { refused: botMoveRefusal(bot)! };
+      if (!personalTeam(held.team.id) || held.team.id !== team.id) return { refused: botMoveRefusal(bot)! };
       // A try to bring it back that stopped left the newer side's fields on its line: command servers it did not use here
       // before stay off.
       if (guarded) switchOffServers(bot, newCommandServers(bot, held.had));

@@ -71,7 +71,8 @@ describe("a server of the person's own as a place a bot moves to and from", () =
     expect(laptop.moves.moved("scout", TEAMS.server)).toMatchObject({ movedTo: { team: TEAMS.server, state: "moved" } });
     expect([laptop.removed, laptop.routines[0]!.enabled], "kept, off").toEqual([[], false]);
     expect(botMoveRefusal(scoutOf(laptop) as never)).toBe("Scout lives in Garage server now.");
-    expect(laptop.moves.back("scout")).toEqual({ released: true });
+    expect(laptop.moves.back("scout", TEAMS.cloud)).toMatchObject({ refused: expect.any(String) });
+    expect(laptop.moves.back("scout", TEAMS.server)).toEqual({ released: true });
     expect(live(laptop)).toBe(true);
   });
 
@@ -121,7 +122,7 @@ describe("a server of the person's own as a place a bot moves to and from", () =
     expect(live(garage)).toBe(true);
   });
 
-  it("takes part in a move only while nobody else can sign in, read at every ask; My Cloud takes a computer's bot as before and no server's yet", () => {
+  it("takes part in a move only while nobody else can sign in, read at every ask; My Cloud takes a computer's bot as before, and a server's only while it is the person's alone", () => {
     for (const kind of ["computer", "server"] as const) {
       const here = place(kind, { takesMove: false });
       expect([here.moves.refusal(), here.moves.arrivalRefusal(TEAMS.cloud.id), here.moves.arrivalRefusal(kind === "server" ? TEAMS.computer.id : TEAMS.server.id)]).toEqual([NOT_ONE_OWNER, NOT_ONE_OWNER, NOT_ONE_OWNER]);
@@ -129,7 +130,9 @@ describe("a server of the person's own as a place a bot moves to and from", () =
       expect([here.moves.refusal(), here.moves.arrivalRefusal(TEAMS.cloud.id)]).toEqual([null, null]);
     }
     const cloud = place("cloud", { takesMove: false });
-    expect([cloud.moves.arrivalRefusal(TEAMS.computer.id), cloud.moves.arrivalRefusal(TEAMS.server.id), cloud.moves.refusal()]).toEqual([null, "My Cloud does not take a bot from a server yet.", NOT_ONE_OWNER]);
+    expect([cloud.moves.arrivalRefusal(TEAMS.computer.id), cloud.moves.arrivalRefusal(TEAMS.server.id), cloud.moves.refusal()]).toEqual([null, NOT_ONE_OWNER, NOT_ONE_OWNER]);
+    cloud.open.takesMove = true;
+    expect([cloud.moves.arrivalRefusal(TEAMS.computer.id), cloud.moves.arrivalRefusal(TEAMS.server.id), cloud.moves.refusal()]).toEqual([null, null, null]);
     const bare = createBotMoves({ store: { bot: () => null, patchBot: () => null }, routines: () => null, webhooks: () => null, appEvents: () => null, waits: () => null, busy: () => false });
     expect(bare.refusal(), "a place that was never told it is one person's takes none").toBe(NOT_ONE_OWNER);
   });

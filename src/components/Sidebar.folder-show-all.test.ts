@@ -19,10 +19,10 @@ const render = (value: Bot, query = "") => renderToStaticMarkup(createElement(Bo
   ...botRowProps(initialState, vi.fn(), value, { density: "comfortable", query, onMenu: vi.fn() }), selected: true,
 }));
 
-describe("an open folder whose threads are all archived", () => {
+describe("an open folder whose threads are all closed", () => {
   const older = [
-    { threadId: "filed-1", title: "Filed chat 1", createdAt: 1, projectId: "folder", archivedAt: 3 },
-    { threadId: "filed-2", title: "Filed chat 2", createdAt: 2, projectId: "folder", archivedAt: 3 },
+    { threadId: "filed-1", title: "Filed chat 1", createdAt: 1, projectId: "folder", closedBy: { botId: "maus", name: "Maus", at: 3 } },
+    { threadId: "filed-2", title: "Filed chat 2", createdAt: 2, projectId: "folder", closedBy: { botId: "maus", name: "Maus", at: 3 } },
   ];
 
   it("offers Show all inside the folder instead of showing nothing", () => {
