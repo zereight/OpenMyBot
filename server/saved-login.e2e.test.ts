@@ -134,7 +134,8 @@ it.skipIf(process.platform === "win32")("saves a login from the sign-in card wit
     await expect.poll(() => evidence().length, { timeout: 20_000 }).toBe(2);
     const resumed = evidence()[1];
     expect(JSON.stringify(resumed.prompt)).toContain("the person saved a login for example.com and login.microsoftonline.com. Open its login page in your browser and call fill_login there: it fills the form and submits it.");
-    expect(resumed.system).toContain(`Your saved logins, for fill_login on these sites and their sign-in pages: example.com (${USERNAME}).`);
+    expect(resumed.system).toContain("You have a saved login. On a sign-in page, call fill_login before request_sign_in");
+    expect(resumed.system).not.toContain(USERNAME);
     const [filled] = answered(1, "fill_login");
     expect(filled.isError).toBeFalsy();
     expect(filled.content[0].text).toBe(`Filled the username and the password for ${USERNAME} on login.microsoftonline.com and submitted it; the page is now https://example.com/invoices (“Invoices”). Check you are signed in.`);
@@ -219,7 +220,7 @@ it.skipIf(process.platform === "win32")("fills a login kept to one bot on its gu
     await runControlOmb(["send", "--bot", capacity.id, "--task", capacity.threadId, "--text", "Sign in to example.com.", "--url", browser.base]);
     await expect.poll(() => evidence().length, { timeout: 20_000 }).toBe(1);
     expect(answered(0, "fill_login")[0].isError).toBeFalsy();
-    expect(evidence()[0].system).toContain(`example.com (${USERNAME})`);
+    expect(evidence()[0].system).toContain("You have a saved login.");
     expect(page.sent).toEqual([]);
     expect(JSON.stringify(evidence())).not.toContain(PASSWORD);
   } finally {

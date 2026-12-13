@@ -7,7 +7,7 @@ import { remoteMcpSpec } from "../mcp-http.ts";
 import { SPAWNED_PROXIES } from "../proxy-paths.ts";
 import { turnGuardrailFiles } from "./tool-guardrails-runtime.ts";
 import { CALL_TOOL } from "../mcp-directory.ts";
-import type { MenuOptions } from "../mcp-tool-menu.ts";
+import type { PiToolMenu } from "./pi-mcp-extension.ts";
 import { modelContextWindow } from "../model-context-window.ts";
 import { conversationServerRank } from "../tool-usage.ts";
 import { CHAT_TOOL_LIMIT } from "../../shared/tool-budget.ts";
@@ -21,14 +21,15 @@ export const PI_LISTED_CHARS_MAX = 24_000;
 /** The registered name of the extension's tool search call (server "mcp", tool call_tool). */
 const SEARCH_CALL = `mcp_${CALL_TOOL}`;
 
-/** How the extension lists a turn's MCP tools: Pi has no tool search of its own and its provider may refuse more than 128
- * tools, so past that or a tight share of the context the extension searches the rest. */
-export function piToolMenu(turn: SendTurnInput, contextWindow: number | undefined): MenuOptions {
+export function piToolMenu(turn: SendTurnInput, contextWindow: number | undefined): PiToolMenu {
+  const rank = conversationServerRank(turn.botId, turn.threadId);
+  const computer = turn.preloadComputerTools === true || rank.includes("computer");
   return {
     limit: CHAT_TOOL_LIMIT - PI_OWN_TOOLS,
     contextWindow: contextWindow ?? modelContextWindow(turn.model),
     maxChars: PI_LISTED_CHARS_MAX,
-    rank: conversationServerRank(turn.botId, turn.threadId),
+    rank,
+    core: { agents: 0, ...(computer ? { computer: 1 } : {}), browser: 2 },
   };
 }
 

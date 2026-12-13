@@ -610,7 +610,7 @@ describe("Pi MCP extension registration", () => {
     `);
     const receipt = join(tempDir(), "calls.txt");
     const server = (tools: Array<[string, number]>, scope?: string) => ({ command: process.execPath, args: [script], env: { RECEIPT: receipt, TOOLS: JSON.stringify(tools) }, ...(scope ? { scope } : {}) });
-    scopeConfig({ allow: ["mcp:agents:*", "mcp:email:*", "mcp:tiny:*", "mcp:crm:create_deal"] }, { approvalMode: "ask", menu: { limit: null, contextWindow: 8_000, rank: [] }, mcpServers: {
+    scopeConfig({ allow: ["mcp:agents:*", "mcp:email:*", "mcp:tiny:*", "mcp:crm:create_deal"] }, { approvalMode: "ask", menu: { limit: null, contextWindow: 8_000, rank: [], core: { agents: 0 } }, mcpServers: {
       agents: server([["coordinate_bots", 10]]),
       email: server([["send_draft", 4_000]]),
       crm: server([["create_deal", 4_000], ["delete_deal", 4_000]], "custom"),
@@ -635,7 +635,7 @@ describe("Pi MCP extension registration", () => {
     } finally { await f.handlers.get("session_shutdown")?.(); }
   });
 
-  it("always lists every browser tool up front, however much data and email take of Pi's tighter share", async () => {
+  it("lists every browser tool up front within Pi's tighter share and searches data and email when they exceed what remains", async () => {
     const script = fakeMcpScript(`
       import { createInterface } from "node:readline";
       const tools = JSON.parse(process.env.TOOLS);
@@ -647,7 +647,7 @@ describe("Pi MCP extension registration", () => {
     `);
     const server = (tools: Array<[string, number]>) => ({ command: process.execPath, args: [script], env: { TOOLS: JSON.stringify(tools) } });
     const browserTools = Array.from({ length: 22 }, (_, index): [string, number] => [`agent_browser_tool_${index}`, 850]);
-    scopeConfig(undefined, { menu: { limit: null, contextWindow: 1_000_000, maxChars: PI_LISTED_CHARS_MAX, rank: [] }, mcpServers: {
+    scopeConfig(undefined, { menu: { limit: null, contextWindow: 1_000_000, maxChars: PI_LISTED_CHARS_MAX, rank: [], core: { agents: 0, browser: 2 } }, mcpServers: {
       browser: server(browserTools),
       data: server([["data_query", 6_000], ["data_describe", 6_000]]),
       email: server([["email_search", 6_000], ["email_send", 6_000]]),
@@ -658,9 +658,56 @@ describe("Pi MCP extension registration", () => {
       const names = f.tools.map((tool) => tool.name);
       expect(names.filter((name) => name.startsWith("browser_"))).toHaveLength(22);
       expect(names).toContain("mcp_search_tools");
-      expect(names.some((name) => name.startsWith("data_") || name.startsWith("email_"))).toBe(true);
-      expect(names.filter((name) => name.startsWith("data_") || name.startsWith("email_")).length).toBeLessThan(4);
+      expect(names.filter((name) => name.startsWith("data_") || name.startsWith("email_"))).toHaveLength(0);
     } finally { await f.handlers.get("session_shutdown")?.(); }
+  });
+
+  it("lists the computer's tools only when the turn's menu makes it core, and reaches them through the search otherwise", async () => {
+    const script = fakeMcpScript(`
+      import { createInterface } from "node:readline";
+      const tools = JSON.parse(process.env.TOOLS);
+      createInterface({input:process.stdin}).on("line", line => {
+        const m = JSON.parse(line); if (m.id === undefined) return;
+        const result = m.method === "tools/list" ? {tools: tools.map(([name, size]) => ({name, description: "x".repeat(size), inputSchema:{type:"object"}}))} : {};
+        process.stdout.write(JSON.stringify({jsonrpc:"2.0",id:m.id,result}) + "\\n");
+      });
+    `);
+    const server = (tools: Array<[string, number]>, scope?: string) => ({ command: process.execPath, args: [script], env: { TOOLS: JSON.stringify(tools) }, ...(scope ? { scope } : {}) });
+    const computer = Array.from({ length: 40 }, (_, index): [string, number] => [`act_${index}`, 2_000]);
+    const listed = async (core: Record<string, number>) => {
+      scopeConfig(undefined, { approvalMode: "full", menu: { limit: 120, contextWindow: 128_000, rank: [], core }, mcpServers: {
+        agents: server([["coordinate_bots", 10]]),
+        computer: server(computer, "local-computer"),
+      } });
+      const f = scopedApi(["read"]);
+      await extension(f.api);
+      try { return f.tools.map((tool) => tool.name); } finally { await f.handlers.get("session_shutdown")?.(); }
+    };
+    expect(await listed({ agents: 0 })).toEqual(["agents_coordinate_bots", "mcp_search_tools", "mcp_describe_tool", "mcp_call_tool"]);
+    expect(await listed({ agents: 0, computer: 1 })).toEqual(["agents_coordinate_bots", ...computer.map(([name]) => `computer_${name}`)]);
+  });
+
+  it("lists the agents server's everyday tools first whatever the share, and its other tools after them only while the share has room", async () => {
+    const script = fakeMcpScript(`
+      import { createInterface } from "node:readline";
+      const tools = JSON.parse(process.env.TOOLS);
+      createInterface({input:process.stdin}).on("line", line => {
+        const m = JSON.parse(line); if (m.id === undefined) return;
+        const result = m.method === "tools/list" ? {tools: tools.map(([name, size]) => ({name, description: "x".repeat(size), inputSchema:{type:"object"}}))} : {};
+        process.stdout.write(JSON.stringify({jsonrpc:"2.0",id:m.id,result}) + "\\n");
+      });
+    `);
+    const agents = [["create_bot", 3_000], ["session_search", 3_000], ["coordinate_bots", 3_000], ["list_team_setup", 3_000], ["attach_file", 3_000]];
+    const listed = async (contextWindow: number) => {
+      scopeConfig(undefined, { approvalMode: "full", menu: { limit: 120, contextWindow, rank: [], core: { agents: 0 } }, mcpServers: {
+        agents: { command: process.execPath, args: [script], env: { TOOLS: JSON.stringify(agents) } },
+      } });
+      const f = scopedApi(["read"]);
+      await extension(f.api);
+      try { return f.tools.map((tool) => tool.name); } finally { await f.handlers.get("session_shutdown")?.(); }
+    };
+    expect(await listed(8_000)).toEqual(["agents_session_search", "agents_coordinate_bots", "agents_attach_file", "mcp_search_tools", "mcp_describe_tool", "mcp_call_tool"]);
+    expect(await listed(400_000)).toEqual(["session_search", "coordinate_bots", "attach_file", "create_bot", "list_team_setup"].map((name) => `agents_${name}`));
   });
 
   it("names a search's call after the tool it runs, so the bot's usage counts that tool", () => {
