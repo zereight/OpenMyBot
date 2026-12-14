@@ -36,6 +36,7 @@ import { openStartPlace } from "../../electron/start-place.mjs";
 import { createHomeWindow, installHomeWindowIpc, HOME_SCREEN_PATH } from "../../electron/home-window.mjs";
 import { createStartupScreen } from "../../electron/startup-screen.mjs";
 import { packageUrlFromDeepLink } from "../../electron/package-link.mjs";
+import { safeSend } from "../../electron/renderer-recovery.mjs";
 import { WELCOME_VERSION } from "../../electron/onboarding-record.mjs";
 import { freePortBlock } from "../../server/testing/ports.ts";
 import { SPOTLIGHTS } from "../../src/lib/first-conversation.ts";
@@ -617,14 +618,13 @@ export async function launchHomeWorld(fx: CloudSendFixture, { chrome, versionEve
   win.webContents.on("did-fail-load", (_event: unknown, _code: number, _description: string, url: string) => homeRef!.failed(url));
   cleanup.unshift(() => homeRef!.close());
 
-  // main.mjs's own delivery of a link the OS opened: queued, then sent to the page that is home.
   const start = MAIN.indexOf("/** To this computer's page, or to My Cloud's once it is home");
   const end = MAIN.indexOf('app.on("open-url"', start);
   const linkContext = vm.createContext({
-    homeWindow: home, rendererOrigin: () => localOrigin, activeRemote: () => null, environmentsState: { environments: [], activeId: "local" },
+    homeWindow: { cloudOrigin: () => homeRef!.cloudOrigin() }, rendererOrigin: () => localOrigin, activeRemote: () => null, environmentsState: { environments: [], activeId: "local" },
     showHome: () => homeRef!.show(), workspaceMenuAction: (action: () => unknown) => action(), switchEnvironment: () => {}, LOCAL_ID: "local",
-    mainWindow: win, desktopTray: null, startupScreen: null, BrowserWindow: { getAllWindows: () => [win] }, activateExistingWindow: () => true,
-    chatLinkFrom, packageUrlFromDeepLink, pendingChatLink: null, pendingPackageInstallUrl: null, URL,
+    mainWindow: win, desktopTray: null, startupScreen: null, appWindows: () => [win], activateExistingWindow: () => true,
+    chatLinkFrom, packageUrlFromDeepLink, safeSend, pendingChatLink: null, pendingPackageInstallUrl: null, URL,
   });
   vm.runInContext(`${MAIN.slice(start, end)}; this.queueChatLink = queueChatLink; this.deliverChatLink = deliverChatLink;`, linkContext);
   win.webContents.on("did-stop-loading", () => linkContext.deliverChatLink(win));
