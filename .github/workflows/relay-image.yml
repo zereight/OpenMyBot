@@ -103,7 +103,7 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=omb-relay-rust
-          cache-to: type=gha,scope=omb-relay-rust,mode=max
+          cache-to: type=gha,scope=omb-relay-rust,mode=max,ignore-error=true
       - name: Rust relay image digest
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
