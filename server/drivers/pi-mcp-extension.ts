@@ -16,6 +16,7 @@ import { modelVisible, withUiExtension } from "../mcp-app-observer.ts";
 import { mcpContentToPiContent, type PiToolContent } from "../mcp-tool-content.ts";
 import { AGENTS_TOOL_TIMEOUT_SECONDS } from "./agents-tool-limit.ts";
 import { tryCreateDirectPiMcp, type PiMcpClient } from "./pi-direct-mcp.ts";
+import { parsePiImagePruneConfig, pruneOlderTurnImages, resolvePiImagePruneConfig } from "./pi-image-prune.ts";
 
 interface McpServerDef {
   command: string;
@@ -45,6 +46,7 @@ interface McpConfig {
   askUser?: boolean;
   /** Lists the tools that fit up front and reaches the rest through one tool search; without it every tool is listed. */
   menu?: PiToolMenu;
+  imagePrune?: unknown;
 }
 
 interface McpTool {
@@ -635,6 +637,9 @@ export default async function (pi: PiExtensionApi): Promise<void> {
   const protectedPaths = Array.isArray(config.protectedPaths) && config.protectedPaths.every((entry): entry is string => typeof entry === "string")
     ? config.protectedPaths : [];
   const guardrailLog = isGuardrailLogTarget(config.guardrailLog) ? config.guardrailLog : undefined;
+  const imagePrune = config.imagePrune === undefined
+    ? resolvePiImagePruneConfig(process.env)
+    : parsePiImagePruneConfig(config.imagePrune);
   if (scope !== undefined && (typeof pi.getActiveTools !== "function" || typeof pi.setActiveTools !== "function")) throw new Error("Pi tool selection enforcement APIs are unavailable");
 
   const used = new Set<string>();
@@ -668,6 +673,15 @@ export default async function (pi: PiExtensionApi): Promise<void> {
       return { block: true, reason: `Shell timeout must be in seconds, greater than 0 and at most ${SHELL_MAX_TIMEOUT_SECONDS}. Use 90 for 90 seconds, not 90000. Run longer services in the background and check them with bounded commands.` };
     }
   });
+
+  if (imagePrune) {
+    pi.on("context_with_system", (event) => {
+      const messages = event?.messages;
+      if (!Array.isArray(messages)) return;
+      const pruned = pruneOlderTurnImages(messages, imagePrune);
+      if (pruned !== messages) return { messages: pruned };
+    });
+  }
 
   if (scope !== undefined) {
     const intersect = () => {

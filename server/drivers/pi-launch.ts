@@ -16,6 +16,7 @@ import { guardrailLogTarget, guardrailProtectedPaths } from "./tool-guardrails-r
 import { keyedStable } from "./prompt-split.ts";
 import { piAgentDir } from "./pi-agent-dir.ts";
 import { buildMcpServers, piToolMenu } from "./pi-mcp-servers.ts";
+import { resolvePiImagePruneConfig } from "./pi-image-prune.ts";
 import { ensurePiInjectModel, PI_DRIVER_KIND, piEnvironment, piThinkingLevel } from "./pi-models.ts";
 import { PiProcess } from "./pi-process.ts";
 import { piSessionDir, piSessionPath, piTurnArgs } from "./pi-session.ts";
@@ -84,7 +85,8 @@ export function planPiLaunch({ cli, instanceId, env, turn, toolScope, toolGuardr
     ...(turn.effort ? ["--thinking", piThinkingLevel(turn.effort)] : []),
     "-e", SPAWNED_PROXIES.piMcpExtension];
   const menu = piToolMenu(turn, contextWindow);
-  const mcpConfig = { mcpServers: mcpServers ?? {}, toolScope, ...(toolGuardrails?.length ? { toolGuardrails, protectedPaths: guardrailProtectedPaths(), guardrailLog: guardrailLogTarget(turn.botId) } : {}), approvalMode: turn.approvalMode, askUser, menu };
+  const imagePrune = resolvePiImagePruneConfig(env);
+  const mcpConfig = { mcpServers: mcpServers ?? {}, toolScope, ...(toolGuardrails?.length ? { toolGuardrails, protectedPaths: guardrailProtectedPaths(), guardrailLog: guardrailLogTarget(turn.botId) } : {}), approvalMode: turn.approvalMode, askUser, menu, imagePrune };
   const stable = typeof turn.systemStable === "string" && typeof turn.systemVolatile === "string" ? turn.systemStable : null;
   const childEnv = piEnvironment(env);
   // The bot's server ranking moves as it uses its servers: a kept process keeps the menu it started with.
