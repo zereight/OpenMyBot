@@ -914,3 +914,47 @@ describe("Pi ask_user tool", () => {
   });
 });
 
+describe("Pi older-turn image pruning hook", () => {
+  const loadHooks = async (config: Record<string, unknown>) => {
+    const configPath = join(tempDir(), "mcp.json");
+    writeFileSync(configPath, JSON.stringify({ mcpServers: {}, ...config }), "utf8");
+    process.env.OMB_MCP_CONFIG = configPath;
+    const handlers = new Map<string, ShutdownHandler[]>();
+    await extension({
+      registerTool() {},
+      on(event, handler) {
+        const list = handlers.get(event) ?? [];
+        list.push(handler);
+        handlers.set(event, list);
+      },
+    });
+    return handlers;
+  };
+
+  it("registers context_with_system (not context) and prunes older turn images while preserving leading system message", async () => {
+    const handlers = await loadHooks({ imagePrune: { keepRecentTurns: 1, stride: 1 } });
+    expect(handlers.has("context")).toBe(false);
+    const contextHandlers = handlers.get("context_with_system");
+    expect(contextHandlers).toHaveLength(1);
+
+    const messages = [
+      { role: "system", content: "standing prompt" },
+      { role: "user", content: [{ type: "text", text: "old" }, { type: "image", data: "QUJD", mimeType: "image/png" }] },
+      { role: "assistant", content: [{ type: "text", text: "reply" }] },
+      { role: "user", content: [{ type: "text", text: "recent" }, { type: "image", data: "WFlZ", mimeType: "image/png" }] },
+    ];
+    const result = contextHandlers![0]!({ messages }) as { messages: typeof messages } | undefined;
+    expect(result?.messages[0]).toBe(messages[0]);
+    expect(result?.messages[1]?.content).toEqual([
+      { type: "text", text: "old" },
+      { type: "text", text: "(earlier image omitted to save tokens; re-read if needed)" },
+    ]);
+    expect(result?.messages[3]).toBe(messages[3]);
+  });
+
+  it("skips registering context_with_system when imagePrune is disabled", async () => {
+    const handlers = await loadHooks({ imagePrune: null });
+    expect(handlers.has("context_with_system")).toBe(false);
+  });
+});
+
