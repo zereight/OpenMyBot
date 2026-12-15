@@ -939,6 +939,154 @@ describe("every other setting applies at once with Undo, Full access or not", ()
     expect(uiUndo).toEqual({ claimed: true, state: "undone" });
     expect(store.bot(bot.id)?.toolGuardrails).toBeUndefined();
   });
+
+  it("sets and reads per-bot toolScope, allows narrowing with Undo, refuses widening as owner-only, and validates schema and engine support", async () => {
+    const fx = fixture();
+    (fx.engines[0] as { driverKind?: string }).driverKind = "piAgent";
+
+    const found = JSON.parse(String((await fx.host.handle({ action: "find", query: "toolScope" }, fx.turn)).body.text)) as Array<{ id: string }>;
+    expect(found.map((hit) => hit.id)).toContain("bots.toolScope");
+
+    const emptyGet = JSON.parse(String((await fx.host.handle({ action: "get", id: "bots.toolScope" }, fx.turn)).body.text)) as { value: string };
+    expect(emptyGet.value).toBe("not set");
+
+    const initialScope = { allow: ["native:*", "mcp:docs:*"] };
+    const applied = await fx.set("bots.toolScope", JSON.stringify({ botId: "kiwi", toolScope: initialScope }));
+    expect(applied.status).toBe(200);
+    expect(String(applied.body.text)).toContain("The user can undo it from the card in the conversation.");
+    expect(fx.cards()[0]!.card.subtitle).toBe(`Kiwi: narrow tool selection (${JSON.stringify(initialScope)})`);
+    expect(fx.bots[0]!.toolScope).toEqual(initialScope);
+
+    const got = JSON.parse(String((await fx.host.handle({ action: "get", id: "bots.toolScope" }, fx.turn)).body.text)) as { value: string };
+    expect(got.value).toContain("Kiwi (kiwi):");
+    expect(got.value).toContain("mcp:docs:*");
+
+    expect(await fx.undo()).toEqual({ claimed: true, state: "undone" });
+    expect(fx.bots[0]!.toolScope).toBeNull();
+
+    expect((await fx.set("bots.toolScope", JSON.stringify({ botId: "kiwi", toolScope: initialScope }))).status).toBe(200);
+    const narrowedScope = { allow: ["native:read", "mcp:docs:*"], deny: ["mcp:docs:delete"] };
+    const narrowed = await fx.set("bots.toolScope", JSON.stringify({ botId: "kiwi", toolScope: narrowedScope }));
+    expect(narrowed.status).toBe(200);
+    expect(fx.bots[0]!.toolScope).toEqual(narrowedScope);
+
+    const patchesBeforeRefusals = fx.botPatches.length;
+    const cardsBeforeRefusals = fx.cards().length;
+    const wideningPayloads = [
+      { botId: "kiwi", toolScope: null },
+      { botId: "kiwi", toolScope: {} },
+      { botId: "kiwi", toolScope: { allow: ["native:*", "mcp:docs:*"], deny: ["mcp:docs:delete"] } },
+      { botId: "kiwi", toolScope: { allow: ["native:read", "mcp:docs:*"] } },
+      { botId: "kiwi", toolScope: { deny: ["mcp:docs:delete"] } },
+    ];
+    for (const payload of wideningPayloads) {
+      const refused = await fx.set("bots.toolScope", JSON.stringify(payload));
+      expect(refused).toMatchObject({
+        status: 409,
+        body: {
+          error: "Widening or clearing Kiwi's tool selection is changed only by the person, in a bot's own Settings (click the bot's name at the top of its chat). Tell them where in one line; do not try another way.",
+        },
+      });
+    }
+    expect(fx.botPatches).toHaveLength(patchesBeforeRefusals);
+    expect(fx.cards()).toHaveLength(cardsBeforeRefusals);
+
+    expect((await fx.set("bots.toolScope", JSON.stringify({ botId: "kiwi" }))).status).toBe(400);
+    expect((await fx.set("bots.toolScope", JSON.stringify({ botId: "kiwi", toolScope: "all" }))).status).toBe(400);
+    const badSelector = await fx.set("bots.toolScope", JSON.stringify({ botId: "kiwi", toolScope: { allow: ["nope"] } }));
+    expect(badSelector.status).toBe(400);
+    expect(String(badSelector.body.error)).toContain("Tool selection must contain only valid allow and deny lists.");
+    expect((await fx.set("bots.toolScope", JSON.stringify({ botId: "kiwi", toolScope: { allow: ["native:read"], extra: true } }))).status).toBe(400);
+    expect((await fx.set("bots.toolScope", JSON.stringify({ botId: "kiwi", toolScope: null, apiKey: OPENAI_KEY }))).status).toBe(400);
+    expect((await fx.set("bots.toolScope", JSON.stringify({ botId: "missing", toolScope: { deny: ["native:shell"] } }))).status).toBe(409);
+
+    (fx.engines[0] as { driverKind?: string }).driverKind = "claudeAgent";
+    const unsupportedNative = await fx.set("bots.toolScope", JSON.stringify({ botId: "clive", toolScope: { allow: ["native:read"] } }));
+    expect(unsupportedNative.status).toBe(409);
+    expect(String(unsupportedNative.body.error)).toContain("native tool selection is not supported");
+    expect(fx.bots[1]!.toolScope).toBeUndefined();
+
+    const mcpOnlyOnClaude = await fx.set("bots.toolScope", JSON.stringify({ botId: "clive", toolScope: { deny: ["mcp:docs:delete"] } }));
+    expect(mcpOnlyOnClaude.status).toBe(200);
+    expect(fx.bots[1]!.toolScope).toEqual({ deny: ["mcp:docs:delete"] });
+
+    const kiwiCardId = String(fx.cards().at(-2)!.card.requestId);
+    fx.bots[0]!.toolScope = { allow: ["native:read"] };
+    expect(await fx.host.undo({ threadId: fx.turn.threadId, requestId: kiwiCardId })).toEqual({
+      claimed: true, state: "invalid", error: UNDO_STALE, status: 409, stale: true,
+    });
+  });
+
+  it("enforces bot-patch toolScope widening checks through routeBackedRegistry while letting UI Undo restore toolScope", async () => {
+    rmSync(DATA_DIR, { recursive: true, force: true });
+    const dataDir = mkdtempSync(join(tmpdir(), "app-settings-scope-route-"));
+    dirs.push(dataDir);
+    const piModel: ModelSelection = { instanceId: "pi-own", model: "claude-sonnet-5" };
+    const store = new Store(() => piModel);
+    const bot = store.createBot({ name: "Scout" });
+    const otherBot = store.createBot({ name: "Worker" });
+    const botPatch = createBotPatchRoutes({
+      store,
+      cfg: {} as AppConfig,
+      requestedTaskBot: () => null,
+      activeVpsThreads: new Set<string>(),
+      wireBot: (record: BotRecord) => record as unknown as WireBot,
+      broadcast: () => {},
+      audienceChanged: () => {},
+      assertTeamComputerChangeIdle: () => {},
+      routines: () => null,
+      levelOf: () => "chat",
+      mainThreadTasks: () => [],
+      activeGroupTurnForBot: () => null,
+    } as unknown as BotPatchRouteDeps);
+    const unused: RouteHandler = async () => PASS;
+    const entries = routeBackedRegistry({
+      cfg: () => ({} as AppConfig),
+      store,
+      routes: { config: unused, botOrder: unused, botPatch, sections: unused, instances: unused, starterAwake: unused, skills: unused },
+      providers: {
+        instances: () => [{ instanceId: "pi-own", driverKind: "piAgent", enabled: true, displayName: "Pi" } as never],
+        lastSnapshot: () => ({ state: "available" } as never),
+      },
+      credentials: () => ({}),
+      window: { read: () => undefined, write: () => null },
+      paused: () => [],
+    });
+    const host = createAppSettings({
+      store,
+      dataDir,
+      entries,
+      turnOwner: () => "owner",
+      guestDriven: () => false,
+      requestCredential: async () => ({ status: 200, body: {} }),
+      connectorThread: () => null,
+      language: () => undefined,
+    });
+    const turn = { botId: bot.id, threadId: bot.threadId, generation: "gen-scope-route-1" };
+    const scope = { allow: ["native:read", "mcp:docs:*"], deny: ["mcp:docs:delete"] };
+
+    store.patchBot(otherBot.id, { busy: true });
+    const applied = await host.handle({ action: "set", id: "bots.toolScope", value: JSON.stringify({ botId: bot.id, toolScope: scope }) }, turn);
+    expect(applied.status).toBe(200);
+    expect(store.bot(bot.id)?.toolScope).toEqual(scope);
+
+    const refused = await host.handle({ action: "set", id: "bots.toolScope", value: JSON.stringify({ botId: bot.id, toolScope: null }) }, turn);
+    expect(refused.status).toBe(409);
+    expect(String(refused.body.error)).toContain("is changed only by the person, in a bot's own Settings");
+    expect(store.bot(bot.id)?.toolScope).toEqual(scope);
+
+    const cardRequestId = store.messagesFor(bot.threadId).find((message) => message.card?.appSettingRequest)?.card?.requestId;
+    expect(cardRequestId).toBeTruthy();
+
+    const originlessLoopback: RequestAuth = { kind: "loopback", scopes: ["admin", "client"] };
+    const blockedUndo = await host.undo({ threadId: bot.threadId, requestId: cardRequestId!, caller: { auth: originlessLoopback } });
+    expect(blockedUndo).toMatchObject({ claimed: true, state: "invalid", status: 409 });
+    expect(store.bot(bot.id)?.toolScope).toEqual(scope);
+
+    const uiUndo = await host.undo({ threadId: bot.threadId, requestId: cardRequestId!, caller: { auth: originlessLoopback, origin: "http://localhost:5173" } });
+    expect(uiUndo).toEqual({ claimed: true, state: "undone" });
+    expect(store.bot(bot.id)?.toolScope).toBeUndefined();
+  });
 });
 
 describe("bulk bot settings (botIds)", () => {

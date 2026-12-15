@@ -8,6 +8,8 @@ import { BOT_BODY_IDS, botBodyId, botBodySchema } from "../../shared/bot-body.ts
 import { BOT_PROFILE_LIMITS } from "../../shared/bot-profile.ts";
 import { TOOL_GROUP_LABELS, TOOL_GROUPS, type ToolGroup } from "../../shared/tool-groups.ts";
 import { parseToolGuardrails, toolGuardrailExampleFailures, toolGuardrailsWidens, type ToolGuardrailRule } from "../../shared/tool-guardrails.ts";
+import { parseToolScope, toolScopeWidens, type ToolScope } from "../../shared/tool-scope.ts";
+import { assertToolScopeSupported } from "../../shared/tool-scope-support.ts";
 import { EFFORT_LEVELS, MAUS_COLOR_NAMES } from "../../shared/wire.ts";
 import type { BotRecord } from "../store.ts";
 import { personOnly, withoutKeys, type BatchWriteResult, type RegistryDeps, type SettingEntry, type WritableSpec, type WriteCaller } from "./registry.ts";
@@ -78,6 +80,18 @@ const toolGuardrailsValue = z.union([z.array(z.unknown()), z.null()])
     if (raw === null) return [];
     const parsed = parseToolGuardrails(raw);
     return parsed.ok ? (parsed.rules ?? []) : [];
+  });
+const toolScopeValue = z.union([z.record(z.string(), z.unknown()), z.null()])
+  .superRefine((raw, ctx) => {
+    if (raw === null) return;
+    const parsed = parseToolScope(raw);
+    if (!parsed.ok) ctx.addIssue({ code: "custom", message: parsed.error });
+  })
+  .transform((raw): ToolScope | null => {
+    if (raw === null) return null;
+    const parsed = parseToolScope(raw);
+    if (!parsed.ok || !parsed.scope) return null;
+    return parsed.scope.allow === undefined && parsed.scope.deny === undefined ? null : parsed.scope;
   });
 const formatBots = (bots: readonly BotRecord[]) => (
   bots.length <= 3
@@ -348,6 +362,44 @@ export function botEntries(deps: Pick<RegistryDeps, "bots" | "engines" | "patchB
       },
       was: (one, { botId }) => ({ botId, toolGuardrails: structuredClone(one.toolGuardrails ?? []) }),
       patch: (_one, { toolGuardrails }) => ({ toolGuardrails }),
+    }),
+    perBot({
+      id: "bots.toolScope", label: "Bot tool selection", where: "bot-settings",
+      help: "Per-bot tool allow/deny selection (selectors like native:*, native:read, mcp:server:*, mcp:server:tool). Narrowing a bot's tool selection is applied at once with Undo; widening or clearing an existing selection is changed only by the person.",
+      synonyms: ["tool scope", "toolScope", "tool selection", "allow tools", "deny tools", "restrict tools", "tokens", "smaller requests"],
+      value: forSingleBot({ toolScope: toolScopeValue }),
+      allowed: '{"botId","toolScope":{"allow"?:[...],"deny"?:[...]}|null} (narrowing is allowed; widening or clearing an existing selection is owner-only)',
+      read: () => deps.bots()
+        .filter((one) => one.toolScope !== undefined && one.toolScope !== null)
+        .map((one) => `${one.name} (${one.id}): ${JSON.stringify(one.toolScope)}`)
+        .join("; "),
+      effect: (one, { toolScope }) => {
+        const current = one.toolScope ?? undefined;
+        const next = toolScope ?? undefined;
+        if (toolScopeWidens(current, next)) {
+          return { refusal: personOnly(`Widening or clearing ${one.name}'s tool selection`, "bot-settings") };
+        }
+        const driverKind = deps.engines().find((engine) => engine.instanceId === one.modelSelection.instanceId)?.driverKind;
+        if (driverKind) {
+          try {
+            assertToolScopeSupported(driverKind, next);
+          } catch (error) {
+            return { refusal: error instanceof Error ? error.message : String(error) };
+          }
+        }
+        const summary = next
+          ? `narrow tool selection (${JSON.stringify(next)})`
+          : "keep unrestricted tool selection";
+        return { change: `${one.name}: ${summary}` };
+      },
+      was: (one, { botId }) => ({ botId, toolScope: one.toolScope ? structuredClone(one.toolScope) : null }),
+      undoTag: (before) => {
+        if (!before || typeof before !== "object" || !("botId" in before)) return "";
+        const id = String((before as { botId: unknown }).botId);
+        const one = bot(id);
+        return JSON.stringify([id, one?.toolScope ?? null]);
+      },
+      patch: (_one, { toolScope }) => ({ toolScope }),
     }),
   ];
 }
