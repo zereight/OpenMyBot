@@ -10,7 +10,7 @@ import { findCliCandidates } from "../env-path.ts";
 import { spawnCli } from "../procs.ts";
 import { SPAWNED_PROXIES } from "../proxy-paths.ts";
 import type { SendTurnInput } from "../contracts.ts";
-import type { ToolScope } from "../../shared/tool-scope.ts";
+import { allowsTool, type ToolScope } from "../../shared/tool-scope.ts";
 import type { ToolGuardrailRule } from "../../shared/tool-guardrails.ts";
 import { guardrailLogTarget, guardrailProtectedPaths } from "./tool-guardrails-runtime.ts";
 import { keyedStable } from "./prompt-split.ts";
@@ -22,6 +22,52 @@ import { PiProcess } from "./pi-process.ts";
 import { piSessionDir, piSessionPath, piTurnArgs } from "./pi-session.ts";
 
 const digest = (value: unknown): string => createHash("sha256").update(typeof value === "string" ? value : JSON.stringify(value) ?? "").digest("hex");
+
+const PI_BUILTIN_MCP_RESOURCE_TOOLS = [
+  "list_mcp_resources",
+  "list_mcp_resource_templates",
+  "read_mcp_resource",
+] as const;
+
+const PI_BUILTIN_NATIVE_TOOLS = [
+  "read",
+  "bash",
+  "powershell",
+  "edit",
+  "write",
+  "grep",
+  "find",
+  "ls",
+  "codemode",
+  "tool_search",
+  ...PI_BUILTIN_MCP_RESOURCE_TOOLS,
+] as const;
+
+function allowsPiBuiltinMcp(scope: ToolScope): boolean {
+  if (scope.deny?.includes("native:*")) return false;
+  if (scope.allow === undefined || scope.allow.includes("native:*")) return true;
+  if (PI_BUILTIN_MCP_RESOURCE_TOOLS.some((name) => allowsTool(scope, { kind: "native", name }))) return true;
+  return scope.allow.some((selector) =>
+    selector.startsWith("native:mcp__") && allowsTool(scope, { kind: "native", name: selector.slice(7) }),
+  );
+}
+
+export function piToolScopeArgs(toolScope: ToolScope | undefined): string[] {
+  if (toolScope === undefined) return [];
+  const args: string[] = [];
+  if (!allowsPiBuiltinMcp(toolScope)) args.push("--no-mcp");
+  const excluded = new Set<string>();
+  for (const name of PI_BUILTIN_NATIVE_TOOLS) {
+    if (!allowsTool(toolScope, { kind: "native", name })) excluded.add(name);
+  }
+  for (const selector of toolScope.deny ?? []) {
+    if (!selector.startsWith("native:")) continue;
+    const name = selector.slice(7);
+    if (name !== "*" && name.length > 0 && !name.includes(",")) excluded.add(name);
+  }
+  if (excluded.size > 0) args.push("--exclude-tools", [...excluded].join(","));
+  return args;
+}
 
 /** Which copy of the CLI a launch runs: an update in place replaces the file. */
 function cliIdentity(cli: string, path: string | undefined): string {
@@ -83,6 +129,7 @@ export function planPiLaunch({ cli, instanceId, env, turn, toolScope, toolGuardr
   const baseArgs = [...piTurnArgs(sessionDir, turn.botId, env),
     ...(chosen ? ["--provider", chosen.provider, "--model", chosen.modelId] : []),
     ...(turn.effort ? ["--thinking", piThinkingLevel(turn.effort)] : []),
+    ...piToolScopeArgs(toolScope),
     "-e", SPAWNED_PROXIES.piMcpExtension];
   const menu = piToolMenu(turn, contextWindow);
   const imagePrune = resolvePiImagePruneConfig(env);
