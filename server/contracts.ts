@@ -125,6 +125,12 @@ export type InstanceConfigMap = Record<InstanceId, InstanceConfig>;
 export type RequestOutcome = "allowed-once" | "rejected" | "answered" | "unavailable";
 
 // Sessions start implicitly on the first turn; resumeCursor carries the provider-native continuation (e.g. a Claude session id).
+export interface VolatileSection {
+  id: string;
+  label?: string;
+  text: string;
+}
+
 export interface SendTurnInput {
   threadId: ThreadId;
   /** Drivers namespace process-level resources (broker socket, CLI session) by botId too: threadIds may coincide across bots. */
@@ -181,6 +187,7 @@ export interface SendTurnInput {
    * carry the volatile half in the newest user message so the cached prefix stays byte-identical. */
   systemStable?: string;
   systemVolatile?: string;
+  systemVolatileSections?: ReadonlyArray<VolatileSection>;
   /** The team roster as it appears in systemStable. It changes whenever a bot is added, renamed or removed, so a per-thread
    * process keys on systemStable without it and a warm one gets a changed roster as a note (prompt-split.ts). */
   systemRoster?: string;

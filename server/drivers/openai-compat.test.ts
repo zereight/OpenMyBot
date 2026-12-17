@@ -973,7 +973,7 @@ describe("OpenAICompatDriver", () => {
       });
       const recorder = recordEvents(inst.adapter);
       let turns = 0;
-      const send = async (input: { text: string; volatile: string; transcript: Array<{ role: "user" | "assistant"; text: string }>; threadId?: string; mentionTurn?: boolean; recalled?: string }) => {
+      const send = async (input: { text: string; volatile: string; volatileSections?: Array<{ id: string; label?: string; text: string }>; transcript: Array<{ role: "user" | "assistant"; text: string }>; threadId?: string; mentionTurn?: boolean; recalled?: string }) => {
         const threadId = input.threadId ?? "thread-replay";
         const settled = ++turns;
         await inst.adapter.sendTurn({
@@ -982,6 +982,7 @@ describe("OpenAICompatDriver", () => {
           system: `Standing rules.\n\n${input.volatile}`,
           systemStable: "Standing rules.",
           systemVolatile: input.volatile,
+          ...(input.volatileSections ? { systemVolatileSections: input.volatileSections } : {}),
           transcript: input.transcript,
           ...(input.mentionTurn ? { mentionTurn: true } : {}),
           ...(input.recalled ? { recalled: input.recalled } : {}),
@@ -1007,6 +1008,26 @@ describe("OpenAICompatDriver", () => {
         { role: "assistant", content: "hi" },
         { role: "user", content: clock("01") + "next" },
       ]);
+      await done();
+    });
+
+    it("injects only the changed volatile section when systemVolatileSections is provided", async () => {
+      const { send, done } = await fixture();
+      const bigMemory = "Your memory:\n" + "fact ".repeat(3_200);
+      const s1 = [{ id: "memory", text: bigMemory }, { id: "availability", text: "Busy: BotA" }];
+      const s2 = [{ id: "memory", text: bigMemory }, { id: "availability", text: "Busy: none" }];
+      const first = await send({ text: clock("00") + "hello", volatile: s1.map((s) => s.text).join("\n"), volatileSections: s1, transcript: [] });
+      const second = await send({
+        text: clock("01") + "next",
+        volatile: s2.map((s) => s.text).join("\n"),
+        volatileSections: s2,
+        transcript: [{ role: "user", text: "hello" }, { role: "assistant", text: "hi" }],
+      });
+      expect(second.slice(0, first.length)).toEqual(first);
+      const secondUser = second.at(-1)!.content as string;
+      expect(secondUser).toContain("Busy: none");
+      expect(secondUser).not.toContain("Your memory:");
+      expect(secondUser.length).toBeLessThan(350);
       await done();
     });
 

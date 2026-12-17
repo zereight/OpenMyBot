@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
+  VOLATILE_CONTEXT_CLEARED_NOTE,
+  VOLATILE_CONTEXT_DIFF_NOTE_PREFIX,
+  VOLATILE_CONTEXT_NOTE_PREFIX,
   deletePromptSplitReceipt,
   promptHalves,
   promptSplitFingerprints,
@@ -8,7 +11,9 @@ import {
   splitSessionNote,
   splitSessionPrompt,
   volatileContextNote,
+  volatileSectionHashes,
   withContextNote,
+  withVolatileDiffNote,
   writePromptSplitReceipt,
 } from "./prompt-split.ts";
 import type { PromptSplitReceipt } from "./prompt-split.ts";
@@ -196,4 +201,112 @@ it("tells a session that holds the stable half that the volatile half was cleare
   const previous = promptSplitFingerprints("stable one", "the open task");
   expect(splitSessionNote("stable two", "", previous).note).toContain("have been cleared");
   expect(splitSessionNote("stable two", "", promptSplitFingerprints("stable one", "")).note).toBe("");
+});
+
+describe("section-level volatile diff", () => {
+  const bigMemory = "Your memory:\n" + "fact ".repeat(3_200);
+  const availV1 = "Team availability: BotA (working right now)";
+  const availV2 = "Team availability: everyone is available";
+  const sectionsOf = (items: Array<{ id: string; text: string }>) => ({
+    sections: items,
+    volatile: items.map((s) => s.text).join("\n"),
+  });
+
+  it("injects only availability when memory (16KB) is unchanged, and injects memory when memory changes", () => {
+    const turn1 = sectionsOf([{ id: "memory", text: bigMemory }, { id: "availability", text: availV1 }]);
+    const first = splitSessionNote("stable rules.", turn1.volatile, null, false, 8, turn1.sections);
+    expect(first.note).toContain(bigMemory.trim());
+    expect(first.note).toContain(availV1);
+    expect(first.receipt.volatileSections).toEqual(volatileSectionHashes(turn1.sections));
+
+    const unchanged = splitSessionNote("stable rules.", turn1.volatile, first.receipt, false, 8, turn1.sections);
+    expect(unchanged.note).toBe("");
+
+    const turn2 = sectionsOf([{ id: "memory", text: bigMemory }, { id: "availability", text: availV2 }]);
+    const availOnly = splitSessionNote("stable rules.", turn2.volatile, unchanged.receipt, false, 8, turn2.sections);
+    expect(availOnly.note).toContain(VOLATILE_CONTEXT_DIFF_NOTE_PREFIX);
+    expect(availOnly.note).toContain(availV2);
+    expect(availOnly.note).not.toContain("Your memory:");
+    expect(availOnly.note.length).toBeLessThan(300);
+
+    const updatedMemory = bigMemory + "\nnew preference: dark mode";
+    const turn3 = sectionsOf([{ id: "memory", text: updatedMemory }, { id: "availability", text: availV2 }]);
+    const memChanged = splitSessionNote("stable rules.", turn3.volatile, availOnly.receipt, false, 8, turn3.sections);
+    expect(memChanged.note).toContain(VOLATILE_CONTEXT_DIFF_NOTE_PREFIX);
+    expect(memChanged.note).toContain("new preference: dark mode");
+    expect(memChanged.note).not.toContain(availV2);
+  });
+
+  it("reports cleared sections and emits full cleared note when all sections disappear", () => {
+    const turn1 = sectionsOf([
+      { id: "memory", text: bigMemory },
+      { id: "long-waits", text: "Waiting on user confirmation." },
+    ]);
+    const first = splitSessionNote("stable rules.", turn1.volatile, null, false, 8, turn1.sections);
+
+    const turn2 = sectionsOf([{ id: "memory", text: bigMemory }]);
+    const partialClear = splitSessionNote("stable rules.", turn2.volatile, first.receipt, false, 8, turn2.sections);
+    expect(partialClear.note).toContain(VOLATILE_CONTEXT_DIFF_NOTE_PREFIX);
+    expect(partialClear.note).toContain("Cleared sections (no longer active): Waiting on the person (long-waits).");
+    expect(partialClear.note).not.toContain("Your memory:");
+
+    const allClear = splitSessionNote("stable rules.", "", partialClear.receipt, false, 8, []);
+    expect(allClear.note).toBe(VOLATILE_CONTEXT_CLEARED_NOTE);
+  });
+
+  it("falls back to full volatile on first turn, stable change, reAnchor, perTurnVolatile, legacy receipt, or empty initial state", () => {
+    const turn1 = sectionsOf([{ id: "memory", text: bigMemory }, { id: "availability", text: availV1 }]);
+    const turn2 = sectionsOf([{ id: "memory", text: bigMemory }, { id: "availability", text: availV2 }]);
+
+    const first = splitSessionNote("stable v1", turn1.volatile, null, false, 2, turn1.sections);
+    expect(first.note).toContain(VOLATILE_CONTEXT_NOTE_PREFIX);
+    expect(first.note).toContain(bigMemory.trim());
+
+    const stableChanged = splitSessionNote("stable v2", turn2.volatile, first.receipt, false, 2, turn2.sections);
+    expect(stableChanged.note).toContain(VOLATILE_CONTEXT_NOTE_PREFIX);
+    expect(stableChanged.note).toContain(bigMemory.trim());
+
+    const perTurn = splitSessionNote("stable v2", turn2.volatile, stableChanged.receipt, true, 2, turn2.sections);
+    expect(perTurn.note).toContain(VOLATILE_CONTEXT_NOTE_PREFIX);
+    expect(perTurn.note).toContain(bigMemory.trim());
+
+    const diff1 = splitSessionNote("stable v2", turn1.volatile, perTurn.receipt, false, 2, turn1.sections);
+    expect(diff1.note).toContain(VOLATILE_CONTEXT_DIFF_NOTE_PREFIX);
+    const reAnchored = splitSessionNote("stable v2", turn2.volatile, diff1.receipt, false, 2, turn2.sections);
+    expect(reAnchored.note).toContain(VOLATILE_CONTEXT_NOTE_PREFIX);
+    expect(reAnchored.note).toContain(bigMemory.trim());
+    expect(reAnchored.receipt.turnsSinceFull).toBe(0);
+
+    const legacy = promptSplitFingerprints("stable v2", turn1.volatile);
+    const fromLegacy = splitSessionNote("stable v2", turn2.volatile, legacy, false, 8, turn2.sections);
+    expect(fromLegacy.note).toContain(VOLATILE_CONTEXT_NOTE_PREFIX);
+    expect(fromLegacy.note).toContain(bigMemory.trim());
+
+    const emptyFirst = splitSessionNote("stable v2", "", null, false, 8, []);
+    const appeared = splitSessionNote("stable v2", turn1.volatile, emptyFirst.receipt, false, 8, turn1.sections);
+    expect(appeared.note).toContain(VOLATILE_CONTEXT_NOTE_PREFIX);
+    expect(appeared.note).not.toContain(VOLATILE_CONTEXT_DIFF_NOTE_PREFIX);
+  });
+
+  it("persists and validates volatileSections in receipts on disk", () => {
+    const scope = "test-sections-" + randomUUID();
+    const key = "k1";
+    const sections = [{ id: "memory", text: "likes tea" }, { id: "toString", text: "safe key" }];
+    const receipt = promptSplitFingerprints("stable", "likes tea\nsafe key", sections);
+    writePromptSplitReceipt(scope, key, receipt);
+    expect(readPromptSplitReceipt(scope, key)?.volatileSections).toEqual(receipt.volatileSections);
+
+    writePromptSplitReceipt(scope, key, { ...receipt, volatileSections: { memory: "not-a-sha256" } });
+    expect(readPromptSplitReceipt(scope, key)?.volatileSections).toBeUndefined();
+    deletePromptSplitReceipt(scope, key);
+  });
+
+  it("wraps Claude diff notes in system-reminder and omits unchanged sections", () => {
+    const prev = volatileSectionHashes([{ id: "memory", text: bigMemory }, { id: "availability", text: availV1 }]);
+    const diffed = withVolatileDiffNote("hello", prev, [{ id: "memory", text: bigMemory }, { id: "availability", text: availV2 }], `${bigMemory}\n${availV2}`);
+    expect(diffed).toContain("<system-reminder>");
+    expect(diffed).toContain(availV2);
+    expect(diffed).not.toContain("Your memory:");
+    expect(diffed.endsWith("hello")).toBe(true);
+  });
 });

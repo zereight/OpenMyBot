@@ -20,7 +20,7 @@ export function piTurnMessage(turn: SendTurnInput, sessionFile: string | null, r
   if (halves.stable === null) return { message: turn.system ? `${turn.system}\n\n${turn.text}` : turn.text, pending: null };
   const key = sessionFile ? JSON.stringify([turn.threadId, sessionFile]) : null;
   const { note, receipt } = splitSessionNote(halves.stable, halves.volatile, key ? readPromptSplitReceipt("pi", key) : null,
-    Boolean(turn.mentionTurn), PI_PROMPT_RE_ANCHOR_TURNS);
+    Boolean(turn.mentionTurn), PI_PROMPT_RE_ANCHOR_TURNS, turn.systemVolatileSections);
   const message = withRosterNote(withContextNote(note, turn.text), turn.systemRoster ?? "", roster);
   return { message, pending: key ? { key, receipt } : null };
 }

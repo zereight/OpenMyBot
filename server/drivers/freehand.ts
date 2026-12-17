@@ -19,7 +19,7 @@ import { redactSecretsInText } from "../redact.ts";
 import { commandSummary, toolDetailPreview } from "../tool-summary.ts";
 import type { EffortLevel } from "../../shared/wire.ts";
 import { NATIVE_GUARDRAILS_UNSUPPORTED } from "../../shared/tool-guardrails.ts";
-import { promptHalves, volatileContextNote, withContextNote } from "./prompt-split.ts";
+import { promptHalves, selectVolatileNote, volatileSectionHashes, withContextNote } from "./prompt-split.ts";
 import { toolGuardShellCommand, turnGuardrailFiles } from "./tool-guardrails-runtime.ts";
 import { turnStdioMcpServers } from "./turn-mcp.ts";
 import { freehandSignedIn, freehandThreadHome, userFreehandHome, userFreehandModel, writeFreehandHome } from "./freehand-home.ts";
@@ -64,6 +64,7 @@ interface ThreadState {
   threadId: string;
   sessionId?: string;
   volatile?: string;
+  volatileSections?: Record<string, string>;
   active?: ActiveTurn;
 }
 
@@ -258,8 +259,8 @@ export const FreehandDriver: ProviderDriver<FreehandConfig> = {
         const halves = promptHalves(turn);
         const cursor = !turn.sessionReset && typeof turn.resumeCursor === "string" ? turn.resumeCursor : undefined;
         const volatile = halves.stable === null ? "" : halves.volatile;
-        const sendVolatile = halves.stable !== null && (!cursor || state.volatile !== volatile);
-        const text = sendVolatile ? withContextNote(volatileContextNote(volatile, Boolean(cursor && state.volatile)), turn.text) : turn.text;
+        const volatileNote = halves.stable === null ? "" : selectVolatileNote({ volatile, sections: turn.systemVolatileSections, previousVolatile: cursor ? state.volatile : undefined, previousSections: cursor ? state.volatileSections : undefined, mentionTurn: turn.mentionTurn, forceFull: !cursor });
+        const text = volatileNote ? withContextNote(volatileNote, turn.text) : turn.text;
         const home = freehandThreadHome({ instanceId, botId: turn.botId, threadId: turn.threadId });
         const mcpServers = Object.fromEntries(turnStdioMcpServers(turn).map((server) =>
           [server.name, { command: server.command, args: server.args, env: server.env }]));
@@ -279,6 +280,7 @@ export const FreehandDriver: ProviderDriver<FreehandConfig> = {
         const active: ActiveTurn = { turnId: newId(), child, finished: false, interrupted: false };
         state.active = active;
         state.volatile = volatile;
+        state.volatileSections = halves.stable !== null && turn.systemVolatileSections !== undefined ? volatileSectionHashes(turn.systemVolatileSections) : undefined;
         emit({ type: "turn.started", threadId: turn.threadId, turnId: active.turnId });
         watch(state, active, turn);
         child.stdin.end(text);

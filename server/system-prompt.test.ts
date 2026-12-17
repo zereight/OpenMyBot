@@ -191,7 +191,21 @@ describe("buildSystemPrompt", () => {
   it("has an empty volatile half when nothing mid-conversation is present", () => {
     const built = buildSystemPrompt("You are Kiwi.", "", [{ id: "recall", label: "Recall", text: " Search." }]);
     expect(built.volatile).toBe("");
+    expect(built.volatileSections).toEqual([]);
     expect(built.stable).toBe(built.text);
+  });
+
+  it("exposes structured volatileSections matching the volatile string", () => {
+    const built = buildSystemPrompt("You are Kiwi.", "", [
+      { id: "recall", label: "Recall", text: " Search." },
+      { id: "memory", label: "Memory", text: "\nYour memory:\nlikes tea" },
+      { id: "availability", label: "Team availability", text: "\nBusy: BotA" },
+    ]);
+    expect(built.volatileSections).toEqual([
+      { id: "memory", label: "Memory", text: "\nYour memory:\nlikes tea" },
+      { id: "availability", label: "Team availability", text: "\nBusy: BotA" },
+    ]);
+    expect(built.volatileSections.map((section) => section.text).join("")).toBe(built.volatile);
   });
 
   it("is the persona and how every bot replies when there is no soul and no parts", () => {

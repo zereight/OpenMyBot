@@ -150,6 +150,48 @@ describe("ClaudeDriver turns (fake CLI)", () => {
     expect(sent[1].message.content.endsWith("two")).toBe(true);
   });
 
+  it("sends only the changed volatile section on a warm session when systemVolatileSections is supplied", async () => {
+    await fx.create();
+    const dump = join(fx.scratch, "volatile-diff.json");
+    const prompts = join(fx.scratch, "volatile-diff-prompts.jsonl");
+    process.env.FAKE_CLAUDE_DUMP = dump;
+    process.env.FAKE_CLAUDE_PROMPTS = prompts;
+    const bigMemory = "Your memory:\n" + "fact ".repeat(3_200);
+    const makeTurn = (text: string, avail: string) => {
+      const sections = [
+        { id: "memory", label: "Memory", text: bigMemory },
+        { id: "availability", label: "Team availability", text: avail },
+      ];
+      const volatile = sections.map((s) => s.text).join("\n");
+      return {
+        threadId: "t-volatile-diff",
+        text,
+        system: `You are Testy.\n\n${volatile}`,
+        systemStable: "You are Testy.",
+        systemVolatile: volatile,
+        systemVolatileSections: sections,
+      };
+    };
+
+    await fx.instance.adapter.sendTurn(makeTurn("one", "Team availability: BotA (working)"));
+    await fx.recorder.until((e) => e.type === "turn.completed");
+    const firstPid = JSON.parse(readFileSync(dump, "utf8")).pid;
+
+    fx.recorder.events.length = 0;
+    await fx.instance.adapter.sendTurn(makeTurn("two", "Team availability: everyone is available"));
+    await fx.recorder.until((e) => e.type === "turn.completed");
+
+    expect(JSON.parse(readFileSync(dump, "utf8")).pid).toBe(firstPid);
+    const sent = readFileSync(prompts, "utf8").trim().split("\n").map((line) => JSON.parse(line).message.content as string);
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toContain("Your memory:");
+    expect(sent[1]).toContain("<system-reminder>");
+    expect(sent[1]).toContain("everyone is available");
+    expect(sent[1]).not.toContain("Your memory:");
+    expect(sent[1]!.length).toBeLessThan(350);
+    expect(sent[1]!.endsWith("two")).toBe(true);
+  });
+
   it("keeps a warm session when only the team roster changed (a bot added), and tells it the new roster once", async () => {
     await fx.create();
     const dump = join(fx.scratch, "roster.json");

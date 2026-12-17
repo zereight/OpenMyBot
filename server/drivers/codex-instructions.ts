@@ -1,11 +1,11 @@
-// Codex owns history; this receipt only remembers which bot rules and which
-// volatile context digest the native thread last carried.
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DATA_DIR } from "../config.ts";
 import { writeFileAtomic } from "../atomic.ts";
+import type { VolatileSection } from "../contracts.ts";
 import type { CodexApprovalParams } from "./codex-approval-config.ts";
+import { diffVolatileSectionsNote, parseVolatileSectionHashes, volatileContextNote, volatileSectionHashes } from "./prompt-split.ts";
 
 export const CODEX_LINUX_SANDBOX_NOTE =
   "Shell commands here run in Codex's Linux sandbox: root-owned files appear owned by nobody (uid 65534) and the network may be blocked, so ssh and git over SSH can fail with \"Bad owner or permissions on /etc/ssh/...\". That is usually the sandbox, not a host fault: run them through an approved escalation outside the sandbox before calling it one.";
@@ -32,6 +32,7 @@ const EMPTY_DIGEST = digest("");
 export interface CodexInstructionReceipt {
   instructions: string;
   volatile?: string;
+  volatileSections?: Record<string, string>;
   roster?: string;
   launchedInstructions?: string;
   launchedRoster?: string;
@@ -49,11 +50,13 @@ export interface SyncCodexInstructionsOptions {
   /** True when this turn passed `developerInstructions` to `thread/start` or `thread/resume` (updating what survives compaction). */
   configUpdated?: boolean;
   reAnchorAfterTurns?: number;
+  volatileSections?: ReadonlyArray<VolatileSection>;
 }
 
 export interface SyncCodexInstructionsResult {
   deliverVolatile: boolean;
   hadVolatile: boolean;
+  volatileNote?: string;
   deliverRoster: boolean;
   hadRoster: boolean;
   commitVolatile: (() => void) | null;
@@ -83,6 +86,14 @@ function bumpCompactionEpoch(path: string): void {
   }
 }
 
+function sameSectionHashes(a: Record<string, string> | undefined, b: Record<string, string> | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const keysA = Object.keys(a);
+  if (keysA.length !== Object.keys(b).length) return false;
+  return keysA.every((key) => Object.hasOwn(b, key) && a[key] === b[key]);
+}
+
 function parseReceipt(raw: string | undefined): CodexInstructionReceipt | null {
   if (!raw) return null;
   const trimmed = raw.trim();
@@ -92,9 +103,11 @@ function parseReceipt(raw: string | undefined): CodexInstructionReceipt | null {
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       const record = parsed as Record<string, unknown>;
       if (typeof record.instructions === "string" && isFingerprint(record.instructions)) {
+        const volatileSections = parseVolatileSectionHashes(record.volatileSections);
         return {
           instructions: record.instructions,
           ...(typeof record.volatile === "string" && isFingerprint(record.volatile) ? { volatile: record.volatile } : {}),
+          ...(volatileSections !== undefined ? { volatileSections } : {}),
           ...(typeof record.roster === "string" && isFingerprint(record.roster) ? { roster: record.roster } : {}),
           ...(typeof record.launchedInstructions === "string" && isFingerprint(record.launchedInstructions) ? { launchedInstructions: record.launchedInstructions } : {}),
           ...(typeof record.launchedRoster === "string" && isFingerprint(record.launchedRoster) ? { launchedRoster: record.launchedRoster } : {}),
@@ -187,6 +200,8 @@ export async function syncCodexInstructions(
   const fullFingerprint = digest(instructions);
   const rosterFingerprint = digest(roster);
   const reAnchorAfterTurns = options?.reAnchorAfterTurns ?? 0;
+  const volatileSections = options?.volatileSections;
+  const volatileSectionHashesValue = volatileSections !== undefined ? volatileSectionHashes(volatileSections) : undefined;
   const volatileFingerprint = digest(volatile);
   const previous = readReceipt(path);
   const injected = previous?.injected ?? 0;
@@ -230,8 +245,16 @@ export async function syncCodexInstructions(
   const turnsSinceVolatile = typeof previous?.turnsSinceVolatile === "number" ? previous.turnsSinceVolatile : 0;
   const cooldown = previous?.volatileCooldownTurns ?? 0;
   const cooldownActive = resumed && !mentionTurn && hasVolatile && cooldown > 0;
-  const reAnchor = reAnchorAfterTurns > 0 && resumed && hasVolatile && previous?.volatile === volatileFingerprint && turnsSinceVolatile >= reAnchorAfterTurns;
-  const deliverVolatile = !cooldownActive && (!resumed || previous?.volatile !== volatileFingerprint || mentionTurn || reAnchor);
+  const reAnchor = reAnchorAfterTurns > 0 && resumed && hasVolatile && turnsSinceVolatile >= reAnchorAfterTurns;
+  const fullVolatileDelivery = !resumed || instructionsChanged || mentionTurn || reAnchor;
+  const rawDeliverVolatile = !cooldownActive && (fullVolatileDelivery || previous?.volatile !== volatileFingerprint);
+  const isDiffDelivery = rawDeliverVolatile && !fullVolatileDelivery && previous?.volatileSections !== undefined && volatileSections !== undefined;
+  const volatileNote = !rawDeliverVolatile
+    ? ""
+    : isDiffDelivery
+      ? diffVolatileSectionsNote(previous.volatileSections!, volatileSections!, volatile)
+      : volatileContextNote(volatile, hadVolatile);
+  const deliverVolatile = rawDeliverVolatile && (!isDiffDelivery || Boolean(volatileNote));
   const launchedInstructions = configUpdated
     ? fingerprint
     : previous?.launchedInstructions ?? (previous ? (legacyUnchanged ? fingerprint : previous.instructions) : undefined);
@@ -241,7 +264,6 @@ export async function syncCodexInstructions(
   const launchedLength = configUpdated ? instructions.length : previous?.launchedLength;
   const nextInjected = !resumed ? instructions.length : instructionsChanged ? injected + replacement.length : injected;
   const acknowledgedRoster = rosterDeliveredInDeveloper ? (trackingRoster ? rosterFingerprint : undefined) : previous?.roster;
-  // A fresh thread carries its block through thread/start instead of inject_items, so it counts toward the same total.
   const acknowledged: CodexInstructionReceipt = {
     instructions: fingerprint,
     injected: nextInjected,
@@ -255,23 +277,24 @@ export async function syncCodexInstructions(
     launchedRoster !== previous?.launchedRoster ||
     launchedLength !== previous?.launchedLength;
   if (!resumed || instructionsChanged || legacyUnchanged || launchedChanged) {
-    // Pending in-turn volatile and roster digests stay uncommitted until turn/start accepts, so a rejected turn redelivers.
     const persisted: CodexInstructionReceipt = {
       ...acknowledged,
       ...(resumed && !instructionsChanged && previous?.volatile !== undefined ? { volatile: previous.volatile } : {}),
+      ...(resumed && !instructionsChanged && previous?.volatileSections !== undefined ? { volatileSections: previous.volatileSections } : {}),
     };
     mkdirSync(directory, { recursive: true });
     writeFileAtomic(path, JSON.stringify(persisted), { mode: 0o600 });
   }
   const finalRoster = trackingRoster ? rosterFingerprint : undefined;
   const trackReAnchor = reAnchorAfterTurns > 0 && hasVolatile;
-  const nextTurnsSinceVolatile = deliverVolatile ? 0 : turnsSinceVolatile + 1;
+  const nextTurnsSinceVolatile = deliverVolatile && !isDiffDelivery ? 0 : turnsSinceVolatile + 1;
   const preservedStreak = deliverVolatile ? (previous?.compactionStreak ?? 0) : 0;
   const streak = previous?.compactionStreak ?? 0, remaining = cooldown - 1;
   const schedule: Partial<CodexInstructionReceipt> = cooldownActive
     ? { ...(streak > 0 ? { compactionStreak: streak } : {}), ...(remaining > 0 ? { volatileCooldownTurns: remaining } : {}) }
     : {
         volatile: volatileFingerprint,
+        ...(volatileSectionHashesValue !== undefined ? { volatileSections: volatileSectionHashesValue } : {}),
         ...(trackReAnchor ? { turnsSinceVolatile: nextTurnsSinceVolatile } : {}),
         ...(preservedStreak > 0 ? { compactionStreak: preservedStreak } : {}),
       };
@@ -280,6 +303,7 @@ export async function syncCodexInstructions(
     instructionsChanged ||
     legacyUnchanged ||
     previous?.volatile !== volatileFingerprint ||
+    !sameSectionHashes(previous?.volatileSections, volatileSectionHashesValue) ||
     finalRoster !== previous?.roster ||
     cooldownActive ||
     (trackReAnchor && previous?.turnsSinceVolatile !== nextTurnsSinceVolatile) ||
@@ -298,5 +322,5 @@ export async function syncCodexInstructions(
         mkdirSync(directory, { recursive: true });
         writeFileAtomic(path, JSON.stringify(committed), { mode: 0o600 });
       };
-  return { deliverVolatile, hadVolatile, deliverRoster, hadRoster, commitVolatile, resetSession: false };
+  return { deliverVolatile, hadVolatile, ...(volatileNote ? { volatileNote } : {}), deliverRoster, hadRoster, commitVolatile, resetSession: false };
 }
