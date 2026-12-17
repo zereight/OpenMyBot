@@ -26,7 +26,7 @@ import { redactSecretsInText } from "../redact.ts";
 import { rebuiltSessionNotice } from "../resume-recovery.ts";
 import { commandSummary, toolDetailPreview } from "../tool-summary.ts";
 import { NATIVE_GUARDRAILS_UNSUPPORTED } from "../../shared/tool-guardrails.ts";
-import { promptHalves, volatileContextNote, withContextNote } from "./prompt-split.ts";
+import { promptHalves, selectVolatileNote, volatileSectionHashes, withContextNote } from "./prompt-split.ts";
 import { toolGuardShellCommand, turnGuardrailFiles } from "./tool-guardrails-runtime.ts";
 
 const DRIVER_KIND = "miniSweAgent";
@@ -141,6 +141,7 @@ interface ThreadState {
   threadId: string;
   sessionId?: string;
   volatile?: string;
+  volatileSections?: Record<string, string>;
   active?: ActiveTurn;
 }
 
@@ -314,8 +315,8 @@ export const MiniSweAgentDriver: ProviderDriver<MiniConfig> = {
         const session = sessionFor(turn);
         const halves = promptHalves(turn);
         const volatile = halves.stable === null ? "" : halves.volatile;
-        const sendVolatile = halves.stable !== null && (!session.resume || state.volatile !== volatile);
-        const task = sendVolatile ? withContextNote(volatileContextNote(volatile, Boolean(session.resume && state.volatile)), session.text) : session.text;
+        const volatileNote = halves.stable === null ? "" : selectVolatileNote({ volatile, sections: turn.systemVolatileSections, previousVolatile: session.resume ? state.volatile : undefined, previousSections: session.resume ? state.volatileSections : undefined, mentionTurn: turn.mentionTurn, forceFull: !session.resume });
+        const task = volatileNote ? withContextNote(volatileNote, session.text) : session.text;
         const guard = guardrails.nativeRulesPath
           ? `ELECTRON_RUN_AS_NODE=1 ${toolGuardShellCommand(SPAWNED_PROXIES.freehandGuard, guardrails.nativeRulesPath, process.platform, process.execPath)}`
           : null;
@@ -339,6 +340,7 @@ export const MiniSweAgentDriver: ProviderDriver<MiniConfig> = {
         const active: ActiveTurn = { turnId: newId(), child, finished: false, interrupted: false };
         state.active = active;
         state.volatile = volatile;
+        state.volatileSections = halves.stable !== null && turn.systemVolatileSections !== undefined ? volatileSectionHashes(turn.systemVolatileSections) : undefined;
         state.sessionId = session.sessionId;
         emit({ type: "turn.started", threadId: turn.threadId, turnId: active.turnId });
         if (!session.resume) {

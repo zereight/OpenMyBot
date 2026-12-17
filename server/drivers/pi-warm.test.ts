@@ -169,4 +169,40 @@ describe("PiDriver kept processes (fake CLI)", () => {
     expect(await instance.adapter.prestart!.start({ threadId, text: "", integrations: { browser: { command: "node", args: ["browser.js"], env: {} } } }, 30_000)).toBe(false);
     expect(launches()).toHaveLength(0);
   });
+
+  it("sends only the changed volatile section on a warm turn when memory is unchanged", async () => {
+    const threadId = "volatile-diff-" + randomUUID();
+    const bigMemory = "Your memory:\n" + "fact ".repeat(3_200);
+    const makeTurn = (text: string, avail: string, memory = bigMemory, resumeCursor?: string) => {
+      const sections = [
+        { id: "memory", label: "Memory", text: memory },
+        { id: "availability", label: "Team availability", text: avail },
+      ];
+      const volatile = sections.map((s) => s.text).join("\n");
+      return {
+        threadId,
+        text,
+        ...(resumeCursor ? { resumeCursor } : {}),
+        system: `Standing rules.\n\n${volatile}`,
+        systemStable: "Standing rules.",
+        systemVolatile: volatile,
+        systemVolatileSections: sections,
+      };
+    };
+
+    const first = await turn(makeTurn("first", "Team availability: BotA (working)"));
+    const second = await turn(makeTurn("second", "Team availability: everyone is available", bigMemory, first.cursor));
+    const third = await turn(makeTurn("third", "Team availability: everyone is available", bigMemory + "\nnew note", second.cursor));
+
+    expect(launches()).toHaveLength(1);
+    const sent = prompts();
+    expect(sent[0]).toContain("Your memory:");
+    expect(sent[0]).toContain("BotA (working)");
+    expect(sent[1]).toContain("everyone is available");
+    expect(sent[1]).not.toContain("Your memory:");
+    expect(sent[1]!.length).toBeLessThan(350);
+    expect(sent[2]).toContain("new note");
+    expect(sent[2]).not.toContain("everyone is available");
+    expect(third.done).toMatchObject({ ok: true });
+  });
 });

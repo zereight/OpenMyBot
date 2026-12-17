@@ -37,9 +37,9 @@ export function turnPrompt(
   const previous = readPromptSplitReceipt(scope, receiptKey);
   const perTurnVolatile = Boolean(turn.mentionTurn);
   if (system !== undefined) {
-    const { note, receipt } = splitSessionNote(halves.stable, halves.volatile, previous, perTurnVolatile, reAnchorAfterTurns);
+    const { note, receipt } = splitSessionNote(halves.stable, halves.volatile, previous, perTurnVolatile, reAnchorAfterTurns, turn.systemVolatileSections);
     return { input: { ...promptTurn, system: "" }, note, split: { key: receiptKey, receipt, previous } };
   }
-  const composed = splitSessionPrompt(halves.stable, halves.volatile, previous, promptTurn.system, promptTurn.text, perTurnVolatile, reAnchorAfterTurns);
+  const composed = splitSessionPrompt(halves.stable, halves.volatile, previous, promptTurn.system, promptTurn.text, perTurnVolatile, reAnchorAfterTurns, turn.systemVolatileSections);
   return { input: { ...promptTurn, system: "", text: composed.text }, note: "", split: { key: receiptKey, receipt: composed.receipt, previous } };
 }

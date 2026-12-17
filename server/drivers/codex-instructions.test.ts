@@ -436,4 +436,52 @@ describe("Codex instruction receipts", () => {
     expect(persisted.injected).toBe(`${rules}${rosterV1}`.length);
     expect(persisted.volatile).toBeUndefined();
   });
+
+  it("delivers only changed volatile sections on resumed turns and still fires full re-anchor after reAnchorAfterTurns", async () => {
+    const key = randomUUID();
+    const request = vi.fn().mockResolvedValue({});
+    const bigMemory = "Your memory:\n" + "fact ".repeat(3_200);
+    const makeSections = (avail: string) => [
+      { id: "memory", label: "Memory", text: bigMemory },
+      { id: "availability", label: "Team availability", text: avail },
+    ];
+    const reAnchorAfter = 3;
+
+    const first = await syncCodexInstructions(key, "native", "rules", `${bigMemory}\navail-0`, false, request, false, true, {
+      reAnchorAfterTurns: reAnchorAfter,
+      volatileSections: makeSections("avail-0"),
+    });
+    expect(first.deliverVolatile).toBe(true);
+    expect(first.volatileNote).toContain(bigMemory.trim());
+    first.commitVolatile?.();
+
+    for (let turn = 1; turn <= reAnchorAfter; turn++) {
+      const avail = `avail-${turn}`;
+      const diffTurn = await syncCodexInstructions(key, "native", "rules", `${bigMemory}\n${avail}`, true, request, false, true, {
+        reAnchorAfterTurns: reAnchorAfter,
+        volatileSections: makeSections(avail),
+      });
+      expect(diffTurn.deliverVolatile).toBe(true);
+      expect(diffTurn.volatileNote).toContain(avail);
+      expect(diffTurn.volatileNote).not.toContain("Your memory:");
+      diffTurn.commitVolatile?.();
+    }
+
+    const reAnchored = await syncCodexInstructions(key, "native", "rules", `${bigMemory}\navail-reanchor`, true, request, false, true, {
+      reAnchorAfterTurns: reAnchorAfter,
+      volatileSections: makeSections("avail-reanchor"),
+    });
+    expect(reAnchored.deliverVolatile).toBe(true);
+    expect(reAnchored.volatileNote).toContain(bigMemory.trim());
+    expect(reAnchored.volatileNote).toContain("avail-reanchor");
+    reAnchored.commitVolatile?.();
+
+    noteCodexCompaction(key, "native");
+    const afterCompact = await syncCodexInstructions(key, "native", "rules", `${bigMemory}\navail-after-compact`, true, request, false, true, {
+      reAnchorAfterTurns: reAnchorAfter,
+      volatileSections: makeSections("avail-after-compact"),
+    });
+    expect(afterCompact.deliverVolatile).toBe(true);
+    expect(afterCompact.volatileNote).toContain(bigMemory.trim());
+  });
 });
