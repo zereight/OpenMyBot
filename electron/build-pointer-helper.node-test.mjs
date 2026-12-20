@@ -45,7 +45,7 @@ test("toolEnv strips Swift toolchain overrides while keeping DEVELOPER_DIR", () 
 
 test("pointerHelperStale detects missing, outdated, and up-to-date bundles", () => {
   const dir = mkdtempSync(join(tmpdir(), "pointer-helper-stale-"));
-  const bundle = join(dir, "OpenMyBot Pointer.app");
+  const bundle = join(dir, "OpenMausBot Pointer.app");
   const binary = join(bundle, "Contents", "MacOS", "pointer-helper");
   try {
     assert.equal(pointerHelperStale(bundle), true);
@@ -65,7 +65,7 @@ test("buildPointerHelper uses Xcode's toolchain even when PATH shims and SWIFT_E
   const dir = mkdtempSync(join(tmpdir(), "build-pointer-helper-"));
   const bin = join(dir, "bin");
   const scratchPath = join(dir, "scratch");
-  const bundle = join(dir, "OpenMyBot Pointer.app");
+  const bundle = join(dir, "OpenMausBot Pointer.app");
   const marker = join(dir, "fake-tool-ran");
   mkdirSync(bin);
   for (const name of ["swift", "swiftc", "lipo", "codesign"]) {

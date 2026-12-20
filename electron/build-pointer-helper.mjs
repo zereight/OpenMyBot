@@ -14,7 +14,7 @@ const XCRUN = "/usr/bin/xcrun";
 const LIPO = "/usr/bin/lipo";
 const CODESIGN = "/usr/bin/codesign";
 
-export const pointerHelperBundle = path.join(electronDir, "resources", "OpenMyBot Pointer.app");
+export const pointerHelperBundle = path.join(electronDir, "resources", "OpenMausBot Pointer.app");
 export const pointerHelperBinary = path.join(pointerHelperBundle, "Contents", "MacOS", "pointer-helper");
 
 export function toolEnv(sourceEnv = process.env) {

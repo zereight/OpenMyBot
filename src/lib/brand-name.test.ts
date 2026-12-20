@@ -37,6 +37,7 @@ describe("brand name", () => {
       "[QA](OpenMausBot://thread/qa-245)",
       "https://C-Opaque.OpenMausBot.Test/",
       "electron/resources/OpenMausBot Speech.app",
+      "electron/resources/OpenMausBot Pointer.app",
       'path.join(app, "Contents", "MacOS", "OpenMausBot")',
       'repo: "OpenMausBot"',
       '"electron.app.OpenMausBot"',
@@ -58,6 +59,9 @@ describe("brand name", () => {
       ["electron/desktop-server-auth.cjs", "X-OpenMausBot-Desktop-Owner"],
       ["electron-builder.yml", "productName: OpenMausBot"],
       ["electron-builder.yml", "appId: com.openmausbot.app"],
+      ["electron-builder.yml", "to: OpenMausBot Pointer.app"],
+      ["electron/build-pointer-helper.mjs", '"OpenMausBot Pointer.app"'],
+      ["electron/point-main.mjs", '"OpenMausBot Pointer.app"'],
       ["Dockerfile", "ln -s openmybot /usr/local/bin/openmausbot"],
       ["NOTICE", "OpenMausBot"],
     ];
