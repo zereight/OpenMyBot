@@ -28,6 +28,7 @@ import { BotApiCard } from "../bot-settings/BotApiCard";
 import { CheckWorkSetting } from "../bot-settings/CheckWorkSetting";
 import { PackageProvenance } from "../bot-settings/PackageProvenance";
 import { REPLY_STYLE_LABELS } from "../bot-settings/ReplyStyleField";
+import { ToolGuardrailsCard } from "../bot-settings/ToolGuardrailsCard";
 import { useChoosesVisibility, VisibilitySection } from "../bot-settings/VisibilitySection";
 import { useShowsBotVault, VaultSettings } from "../VaultSettings";
 import { useBotApps } from "../bot-settings/useBotApps";
@@ -250,6 +251,7 @@ export function SettingsPage({ bot, derived, renderPage, popup = null, onPopup }
             {choosesVisibility && (
               <PopupSection data-popup-section="visibility" title={t("botSettings.visibility.title")}><VisibilitySection bot={bot} /></PopupSection>
             )}
+            {!placed && <ToolGuardrailsCard key={bot.id} bot={bot} />}
           </>,
         };
       case "check-work":

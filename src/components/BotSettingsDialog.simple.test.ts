@@ -7,6 +7,7 @@ import type { MemoryDoc } from "@/lib/memory";
 import type { Bot, BotSettingsSection, InstanceInfo } from "@/state/store";
 import { AVATAR_FOCUS_CENTER, AVATAR_ZOOM_MIN } from "../../shared/bot-avatar";
 import { EVERYDAY_BODY_IDS } from "../../shared/bot-body";
+import { placeId } from "../../shared/place-ids";
 import type { ManagedSkill } from "./bot-settings/SkillsSection";
 import type { McpServerSummary } from "@/lib/mcp-servers";
 import type { BotApps } from "./bot-settings/useBotApps";
@@ -177,6 +178,7 @@ const { PopupSection, SettingPopup } = await import("./bot-panel/SettingPopup");
 const { ConfirmDialog } = await import("./ConfirmDialog");
 const { CheckWorkSetting } = await import("./bot-settings/CheckWorkSetting");
 const { BotApiCard } = await import("./bot-settings/BotApiCard");
+const { ToolGuardrailsCard } = await import("./bot-settings/ToolGuardrailsCard");
 
 afterAll(() => vi.unstubAllGlobals());
 
@@ -1068,6 +1070,13 @@ describe("the Bot settings page", () => {
     expect(html).toContain(">Bash(git status)<");
     click(find(rendered, "data-panel-action", "always-allow:Bash(git status)"));
     expect(patch).toHaveBeenLastCalledWith({ alwaysAllow: ["mcp__linear__list_issues"] });
+  });
+
+  it("lists the bot's guardrails in the Access pop-up, and leaves them out for a bot in another place", () => {
+    expect(ofType(opened(makeBot(), "access"), ToolGuardrailsCard)!.props).toMatchObject({ bot: expect.objectContaining({ id: "scout" }) });
+    const elsewhere = opened(makeBot({ id: placeId("scout") }), "access");
+    expect(popupOf(elsewhere)!.title).toBe("Access");
+    expect(ofType(elsewhere, ToolGuardrailsCard)).toBeUndefined();
   });
 
   it("chooses the reply style from two pills, the hint in each one's tooltip", () => {
