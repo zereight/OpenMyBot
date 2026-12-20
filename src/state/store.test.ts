@@ -1693,6 +1693,20 @@ describe("tool selection announcements", () => {
   });
 });
 
+describe("tool guardrail announcements", () => {
+  it.each(["botPatched", "taskSwitched", "botPatchedSwitch"] as const)("clears removed guardrails when the server omits toolGuardrails via %s", kind => {
+    const bot: Bot = { id: "guarded", threadId: "old", name: "Guardrail fixture", title: "", description: "",
+      notifications: false, color: "green", unread: false, modelSelection: { instanceId: "pi", model: "local" },
+      toolGuardrails: [{ id: "no-push", tools: ["native:shell"], message: "No push." }], messages: [] };
+    const { toolGuardrails: _rules, ...announcement } = bot;
+    const next = reducer({ ...initialState, bots: [bot] }, {
+      type: kind === "taskSwitched" ? "taskSwitched" : "botPatched",
+      bot: { ...announcement, threadId: kind === "botPatchedSwitch" ? "new" : bot.threadId },
+    });
+    expect(next.bots[0]?.toolGuardrails).toBeUndefined();
+  });
+});
+
 describe("team access announcements", () => {
   it.each(["botPatched", "taskSwitched", "botPatchedSwitch"] as const)("clears additional teams after a demote via %s", kind => {
     const bot: Bot = { id: "chief", threadId: "old", name: "Chief fixture", title: "", description: "",
