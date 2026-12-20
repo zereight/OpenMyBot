@@ -509,6 +509,14 @@ describe("Simple mode's account menu", () => {
     expect(toolMenuItems({ activeView: "chat", automationsNeedYou: false, onAutomations: noop, onTeamMap: noop, archived: { count: 0, open } }).map((item) => item.key)).toEqual(["automations", "team-map"]);
   });
 
+  it("has Workflows among Simple mode's tools, right after Automations, lit while its page is open", () => {
+    const openWorkflows = vi.fn();
+    const items = toolMenuItems({ activeView: "workflows", automationsNeedYou: false, onAutomations: noop, onWorkflows: openWorkflows, onTeamMap: noop });
+    expect(items.map((item) => [item.key, item.label, item.active])).toEqual([["automations", "Automations", false], ["workflows", "Workflows", true], ["team-map", "Team map", false]]);
+    items[1]!.onSelect();
+    expect(openWorkflows).toHaveBeenCalledOnce();
+  });
+
   it("has Published apps among the tools, after Files and before Archived bots, lit while its page is open", () => {
     const openApps = vi.fn();
     const items = toolMenuItems({ activeView: "published-apps", automationsNeedYou: false, onAutomations: noop, onTeamMap: noop, onFiles: noop, onPublishedApps: openApps, archived: { count: 1, open: noop } });
