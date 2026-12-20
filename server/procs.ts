@@ -26,6 +26,7 @@ import type { HomedSpawn } from "./engine-homes/layout.ts";
 import { resolveCliSpawn, type ResolvedSpawn } from "./env-path.ts";
 import { spawnBotWork } from "./oom-score.ts";
 import { noticeFailure } from "./chat-notices.ts";
+import { taskkillTree } from "./proc-descendants.ts";
 import { processBudget } from "./process-room.ts";
 import { shortageCode } from "./process-shortage.ts";
 import { inconclusiveMark } from "./harness/probe-hold.ts";
@@ -678,42 +679,7 @@ async function stopCliTree(child: ChildProcess, pid: number, timeoutMs: number):
     return wait(1_000);
   }
 
-  if (exited()) return true;
-
-  return new Promise((resolve) => {
-    let timer: NodeJS.Timeout;
-    let finished = false;
-    const done = (stopped: boolean) => {
-      if (finished) return;
-      finished = true;
-      clearTimeout(timer);
-      child.off("close", closed);
-      child.off("exit", closed);
-      resolve(stopped);
-    };
-    const closed = () => done(true);
-    child.once("close", closed);
-    timer = setTimeout(() => done(false), timeoutMs);
-    timer.unref?.();
-
-    execFile("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true }, (err) => {
-      if (finished) return;
-      if (!err) {
-        // taskkill can finish before Node sees the exit, and callers may rename the executable at once: wait for both, not for inherited pipes.
-        if (exited()) done(true);
-        else child.once("exit", closed);
-        return;
-      }
-      try {
-        child.kill();
-      } catch {
-      }
-      // taskkill /T also fails when one process in the tree could not be stopped; that one may still hold the pipes the CLI
-      // inherited, so "close" never comes. The CLI itself exiting is what counts.
-      if (exited()) done(true);
-      else child.once("exit", closed);
-    });
-  });
+  return taskkillTree(child, timeoutMs);
 }
 
 function exitOrDelay(child: ChildProcess, ms: number): Promise<void> {
