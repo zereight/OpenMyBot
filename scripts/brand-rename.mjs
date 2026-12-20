@@ -54,7 +54,7 @@ export const KEEP = [
   /OpenMausBot phone credential/,
   /OpenMausBot:\/\//,
   /OpenMausBot\.(?:com|[Tt]est|invalid|local)\b/,
-  /OpenMausBot (?:Speech|Recorder)/,
+  /OpenMausBot (?:Speech|Recorder|Pointer)/,
   /electron\.app\.OpenMausBot/,
   /OpenMausBot at login/,
   // the update feed's repository name

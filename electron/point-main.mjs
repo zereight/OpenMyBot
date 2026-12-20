@@ -79,7 +79,7 @@ export function pointerSupported(version) {
 export function pointerHelperPath({ packaged, resourcesPath, build }) {
   if (packaged) {
     return () => {
-      const binary = path.join(resourcesPath ?? "", "OpenMyBot Pointer.app", "Contents", "MacOS", "pointer-helper");
+      const binary = path.join(resourcesPath ?? "", "OpenMausBot Pointer.app", "Contents", "MacOS", "pointer-helper");
       return resourcesPath && existsSync(binary) ? binary : null;
     };
   }
