@@ -12,7 +12,8 @@ import { createPageSchema } from "./testing/oversized-tool-schema.ts";
 import { schemaBytes, TOOL_SCHEMA_PROFILE_ENV } from "./tool-schema-profile.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const GATE = join(HERE, "mcp-gate.ts");
+const RUST_GATE = process.env.OMB_GATE_BIN;
+const GATE = RUST_GATE ? [RUST_GATE] : [process.execPath, "--experimental-strip-types", "--no-warnings", join(HERE, "mcp-gate.ts")];
 
 /** Answers tools/call with whatever its script says and echoes anything else, to prove pass-through. */
 const UPSTREAM = `
@@ -86,7 +87,7 @@ describe("mcp-gate", () => {
     writeFileSync(script, JSON.stringify(reply));
     const upstreamJs = join(scratch, "upstream.cjs");
     writeFileSync(upstreamJs, source);
-    gate = spawn(process.execPath, ["--experimental-strip-types", "--no-warnings", GATE, ...args], {
+    gate = spawn(GATE[0]!, [...GATE.slice(1), ...args], {
       stdio: ["pipe", "pipe", "pipe"],
       env: {
         ...process.env,
@@ -381,7 +382,7 @@ describe("mcp-gate", () => {
     writeFileSync(script, JSON.stringify({ content: [{ type: "text", text: "ok" }] }));
     const upstreamJs = join(scratch, "upstream.cjs");
     writeFileSync(upstreamJs, UPSTREAM);
-    gate = spawn(process.execPath, ["--experimental-strip-types", "--no-warnings", GATE], {
+    gate = spawn(GATE[0]!, GATE.slice(1), {
       stdio: ["pipe", "pipe", "pipe"],
       env: {
         ...process.env,
