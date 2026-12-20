@@ -1,6 +1,6 @@
 // Decides which idle threads the daily sweep may archive, and starts it. The sweep itself lives in thread-auto-archive.ts.
 import { threadAutoArchiveDays } from "../config.ts";
-import { startAutoArchive, toAutoArchiveThread, notHeld, type AutoArchiveHeld, type AutoArchiveThread } from "../thread-auto-archive.ts";
+import { startAutoArchive, toAutoArchiveThread, type AutoArchiveThread } from "../thread-auto-archive.ts";
 
 export interface AutoArchiveHostDeps {
   cloud: () => boolean;
@@ -21,21 +21,18 @@ export interface AutoArchiveHostDeps {
   archive: (botId: string, threadId: string, now: number) => void;
 }
 
-function held(deps: AutoArchiveHostDeps, botId: string, threadId: string): AutoArchiveHeld {
-  return {
-    ...notHeld,
-    busy: deps.busy(botId, threadId),
-    waitingOnYou: deps.waitingOnYou(threadId),
-    queued: deps.queued(botId, threadId),
-    parked: deps.parked(threadId),
-    awaitingTeammate: deps.awaitingTeammate(threadId),
-    openDirectHandoff: deps.openDirectHandoff(threadId),
-    openPersonCard: deps.openPersonCard(threadId),
-    hasWait: deps.hasWait(botId, threadId),
-    routineRun: deps.routineRun(threadId),
-    routineResults: deps.routineResults(threadId),
-    mainThread: deps.mainThread(botId) === threadId,
-  };
+function held(deps: AutoArchiveHostDeps, botId: string, threadId: string): boolean {
+  return deps.mainThread(botId) === threadId
+    || deps.busy(botId, threadId)
+    || deps.waitingOnYou(threadId)
+    || deps.queued(botId, threadId)
+    || deps.parked(threadId)
+    || deps.awaitingTeammate(threadId)
+    || deps.openDirectHandoff(threadId)
+    || deps.hasWait(botId, threadId)
+    || deps.routineRun(threadId)
+    || deps.routineResults(threadId)
+    || deps.openPersonCard(threadId);
 }
 
 export function startThreadAutoArchive(deps: AutoArchiveHostDeps): void {
