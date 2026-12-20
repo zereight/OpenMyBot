@@ -40,6 +40,8 @@ pnpm check:electron # syntax-check the plain JS Electron entrypoints
 
 pnpm package:mac   # DMG + ZIP; requires Swift/Xcode tools
 pnpm package:linux # Linux x64 .deb + .rpm + AppImage; no Swift required
+pnpm release:local build   # macOS: pull main, package the app into release/local-stage/
+pnpm release:local install # macOS: swap it in for release/<mac-arm64|mac>/OpenMausBot.app (quit the app first)
 ```
 
 To reproduce a failing CI test job, follow [Vitest shards](docs/ci.md#vitest-shards).
