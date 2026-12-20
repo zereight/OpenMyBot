@@ -1,0 +1,170 @@
+mod links;
+mod server;
+mod sign_in;
+
+use std::{path::PathBuf, process::Command};
+
+use signal_hook::{
+    consts::{SIGINT, SIGTERM},
+    iterator::Signals,
+};
+use tao::{
+    dpi::LogicalSize,
+    event::{Event, WindowEvent},
+    event_loop::{ControlFlow, EventLoopBuilder},
+    window::WindowBuilder,
+};
+use wry::{NewWindowResponse, WebViewBuilder};
+
+use server::Server;
+
+const USAGE: &str =
+    "usage: omb-shell --server <dist-server/index.js> --ui <dist> [--port 8799] [--node node]";
+
+enum Wake {
+    ServerExited(Option<i32>),
+    Quit,
+}
+
+struct Args {
+    server: PathBuf,
+    ui: PathBuf,
+    port: u16,
+    node: PathBuf,
+}
+
+fn args() -> Result<Args, String> {
+    let (mut server, mut ui, mut port, mut node) = (None, None, 8799, PathBuf::from("node"));
+    let mut given = std::env::args().skip(1);
+    while let Some(flag) = given.next() {
+        let value = given
+            .next()
+            .ok_or_else(|| format!("{flag} needs a value\n{USAGE}"))?;
+        match flag.as_str() {
+            "--server" => server = Some(PathBuf::from(value)),
+            "--ui" => ui = Some(PathBuf::from(value)),
+            "--port" => {
+                port = value
+                    .parse()
+                    .map_err(|_| format!("--port takes a port number, not {value}"))?
+            }
+            "--node" => node = PathBuf::from(value),
+            _ => return Err(format!("unknown option {flag}\n{USAGE}")),
+        }
+    }
+    let present = |path: Option<PathBuf>, flag: &str| {
+        let path = path.ok_or_else(|| format!("{flag} is required\n{USAGE}"))?;
+        std::fs::canonicalize(&path).map_err(|error| format!("{flag} {}: {error}", path.display()))
+    };
+    Ok(Args {
+        server: present(server, "--server")?,
+        ui: present(ui, "--ui")?,
+        port,
+        node,
+    })
+}
+
+fn fail(message: String) -> ! {
+    eprintln!("omb-shell: {message}");
+    std::process::exit(1)
+}
+
+fn main() {
+    let args = args().unwrap_or_else(|message| fail(message));
+    let event_loop = EventLoopBuilder::<Wake>::with_user_event().build();
+
+    let wake = event_loop.create_proxy();
+    let server = Server::start(&args.node, &args.server, &args.ui, args.port, move |code| {
+        let _ = wake.send_event(Wake::ServerExited(code));
+    })
+    .unwrap_or_else(|error| fail(format!("could not start {}: {error}", args.node.display())));
+    let stop_and_fail = |message: String| -> ! {
+        server.stop();
+        fail(message)
+    };
+
+    let wake = event_loop.create_proxy();
+    let mut signals =
+        Signals::new([SIGINT, SIGTERM]).unwrap_or_else(|error| stop_and_fail(error.to_string()));
+    std::thread::spawn(move || {
+        if signals.forever().next().is_some() {
+            let _ = wake.send_event(Wake::Quit);
+        }
+    });
+
+    server
+        .wait_until_listening()
+        .unwrap_or_else(|message| stop_and_fail(message));
+
+    let window = WindowBuilder::new()
+        .with_title("OpenMyBot")
+        .with_inner_size(LogicalSize::new(1440.0, 900.0))
+        .build(&event_loop)
+        .unwrap_or_else(|error| stop_and_fail(error.to_string()));
+    let builder = WebViewBuilder::new().with_new_window_req_handler(|url, _| {
+        match links::external_web_url(&url) {
+            Some(url) => {
+                if let Err(error) = Command::new("/usr/bin/open").arg(&url).spawn() {
+                    eprintln!("omb-shell: could not open {url}: {error}");
+                }
+            }
+            None => eprintln!("omb-shell: refused to open a link that is not a web address"),
+        }
+        NewWindowResponse::Deny
+    });
+    #[cfg(feature = "probe")]
+    let builder = probe(builder);
+    let webview = builder
+        .build(&window)
+        .unwrap_or_else(|error| stop_and_fail(error.to_string()));
+
+    let origin = server.origin();
+    let held = sign_in::held_for_server(
+        webview
+            .cookies()
+            .unwrap_or_else(|error| stop_and_fail(error.to_string())),
+    );
+    let cookie =
+        sign_in::session_cookie(&origin, &held).unwrap_or_else(|message| stop_and_fail(message));
+    webview
+        .set_cookie(&cookie)
+        .and_then(|()| webview.load_url(&origin))
+        .unwrap_or_else(|error| stop_and_fail(error.to_string()));
+
+    let mut exit_code = 0;
+    event_loop.run(move |event, _, control_flow| {
+        let _ = (&window, &webview);
+        *control_flow = ControlFlow::Wait;
+        match event {
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                ..
+            }
+            | Event::UserEvent(Wake::Quit) => {
+                *control_flow = ControlFlow::Exit;
+            }
+            Event::UserEvent(Wake::ServerExited(code)) => {
+                eprintln!("omb-shell: the server exited ({code:?})");
+                exit_code = 1;
+                *control_flow = ControlFlow::Exit;
+            }
+            Event::LoopDestroyed => {
+                server.stop();
+                std::process::exit(exit_code);
+            }
+            _ => {}
+        }
+    });
+}
+
+#[cfg(feature = "probe")]
+fn probe(builder: WebViewBuilder<'_>) -> WebViewBuilder<'_> {
+    let Ok(path) = std::env::var("OMB_SHELL_PROBE") else {
+        return builder;
+    };
+    let script = std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| fail(format!("OMB_SHELL_PROBE {path}: {error}")));
+    builder
+        .with_initialization_script(script)
+        .with_ipc_handler(|request| println!("{}", request.body()))
+}

@@ -1,0 +1,23 @@
+[package]
+name = "omb-shell"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+probe = []
+
+[dependencies]
+libc = "0.2"
+serde_json = "1"
+signal-hook = "0.3"
+tao = "0.34"
+ureq = { version = "2", default-features = false }
+url = "2"
+wry = "0.53"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"
