@@ -206,10 +206,27 @@ fn upstream_spec(raw: Option<&String>) -> Upstream {
         fail("OMB_GATE_UPSTREAM is not valid JSON")
     };
     if let Some(remote) = parsed.get("remote") {
-        return match remote_spec(remote) {
-            Some(spec) => Upstream::Remote(Box::new(spec)),
-            None => fail("OMB_GATE_UPSTREAM names an invalid remote server"),
+        let Some(mut spec) = remote_spec(remote) else {
+            fail("OMB_GATE_UPSTREAM names an invalid remote server")
         };
+        // Settings a later step gave this gate's own environment, which a child process would have inherited.
+        for (header, variable) in parsed
+            .get("envHeaders")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+        {
+            let value = variable
+                .as_str()
+                .and_then(|variable| std::env::var(variable).ok())
+                .filter(|value| !value.is_empty());
+            if let Some(value) = value {
+                spec = spec.with_header(header, &value).unwrap_or_else(|| {
+                    fail("OMB_GATE_UPSTREAM names a header this gate cannot send")
+                });
+            }
+        }
+        return Upstream::Remote(Box::new(spec));
     }
     let command = parsed.get("command").and_then(Value::as_str).unwrap_or("");
     if command.is_empty() {
@@ -1569,8 +1586,9 @@ fn start() {
                 )
             })
             .collect();
-        if let Upstream::Command(command) = &spec {
-            env.extend(command.env.iter().cloned());
+        match &spec {
+            Upstream::Command(command) => env.extend(command.env.iter().cloned()),
+            Upstream::Remote(remote) => env.extend(remote.headers.iter().cloned()),
         }
         if let Some(upstream) = gate_env.get("OMB_GATE_UPSTREAM") {
             env.insert("OMB_GATE_UPSTREAM".into(), upstream.clone());

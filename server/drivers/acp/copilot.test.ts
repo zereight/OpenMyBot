@@ -2,13 +2,14 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSy
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { ensureDirs, instanceConfigs } from "../../config.ts";
 import type { ProviderInstance } from "../../contracts.ts";
 import { recordEvents, type EventRecorder } from "../../testing/events.ts";
 import { removeTempDir } from "../../testing/cleanup.ts";
 import { BUILT_IN_DRIVERS } from "../builtIn.ts";
+import { startOwnMcpEndpoint } from "../../testing/own-mcp-endpoint.ts";
 import { MCP_GATE, SPAWNED_PROXIES } from "../../proxy-paths.ts";
 import { startFakeHttpMcp } from "../../testing/fake-http-mcp-server.ts";
 import {
@@ -306,8 +307,10 @@ describe("GitHub Copilot ACP driver", () => {
   it("isolates native MCP configuration by thread and refreshes scoped tools and credentials on resume", async () => {
     const launches = join(scratch, "launches.txt");
     const { instance, recorder } = await create({ FAKE_ACP_MODE: "mcp-tools", FAKE_ACP_LAUNCH_COUNT_FILE: launches });
+    const endpoint = await startOwnMcpEndpoint();
+    onTestFinished(() => endpoint.close());
     const agents = (token: string) => ({ agents: { command: process.execPath, args: [SPAWNED_PROXIES.agents],
-      env: { OMB_HARNESS_URL: "http://127.0.0.1:1", OMB_COMMS_TOKEN: token, OMB_BOT_ID: "fixture" } } });
+      env: { OMB_HARNESS_URL: endpoint.url, OMB_COMMS_TOKEN: token, OMB_BOT_ID: "fixture" } } });
     const run = async (threadId: string, token: string, allow: string[], resumeCursor?: string) => {
       const { turnId } = await instance.adapter.sendTurn({
         threadId, text: "List tools", model: "auto", resumeCursor, integrations: agents(token), toolScope: { allow },

@@ -232,6 +232,21 @@ pub struct RemoteSpec {
     wire_headers: Vec<Header>,
 }
 
+impl RemoteSpec {
+    /// This server with one more header, in place of any it had under that name; `None` when HTTP forbids the header.
+    pub fn with_header(mut self, name: &str, value: &str) -> Option<Self> {
+        set_header(
+            &mut self.wire_headers,
+            &header_name(name)?,
+            header_value(value)?,
+        );
+        self.headers
+            .retain(|(existing, _)| !existing.eq_ignore_ascii_case(name));
+        self.headers.push((name.to_owned(), value.to_owned()));
+        Some(self)
+    }
+}
+
 /// The private proxy configuration, when it names a server this client may call.
 pub fn remote_spec(value: &Value) -> Option<RemoteSpec> {
     let record = value.as_object()?;

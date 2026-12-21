@@ -5,6 +5,9 @@ import { parseToolScope, type ToolScope } from "../shared/tool-scope.ts";
 import { DATA_DIR } from "./config.ts";
 import type { SendTurnInput } from "./contracts.ts";
 import { unbridgedServer } from "./drivers/agents-bridge.ts";
+import { ownMcpOverHttp } from "./drivers/own-mcp-url.ts";
+import { TOOL_SHARE_HEADER } from "./routes/own-mcp-http-path.ts";
+import { TOOL_LIMIT_ENV, TOOL_LIMIT_HEADER } from "./tool-count-limit.ts";
 import { GATE_APPS_ENV, type AppMount } from "./mcp-app-observer.ts";
 import { DEFAULT_RESULT_BUDGET, QUERY_TOOL_NAME } from "./mcp-trim.ts";
 import { remoteMcpSpec } from "./mcp-http.ts";
@@ -203,7 +206,14 @@ export function gateServer(input: {
   // Security: a selection matches the name in the call, so behind one the agents server is never bridged,
   // whatever the turn decided earlier.
   const command = spec && (restricted && name === "agents" ? unbridgedServer(spec) : spec);
-  const upstream = command ? { command: command.command, args: command.args ?? [], env: command.env ?? {} } : { remote };
+  // One of OpenMyBot's own servers is reached at its endpoint on this server, with no Node process behind the gate; the
+  // command stays in the record for what reads it to tell whose server this is. OMB_OWN_MCP_STDIO=1 opts out.
+  const own = command && process.env.OMB_OWN_MCP_STDIO !== "1"
+    ? ownMcpOverHttp({ command: command.command, args: command.args ?? [], env: command.env ?? {} }) : null;
+  const upstream = command
+    ? { command: command.command, args: command.args ?? [], env: command.env ?? {},
+      ...(own ? { remote: { type: "http", url: own.url, headers: own.headers }, envHeaders: { [TOOL_LIMIT_HEADER]: TOOL_LIMIT_ENV, [TOOL_SHARE_HEADER]: TOOL_SCHEMA_PROFILE_ENV } } : {}) }
+    : { remote };
   const env = {
     OMB_GATE_NAME: name,
     OMB_GATE_UPSTREAM: JSON.stringify(upstream),

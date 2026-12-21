@@ -995,3 +995,53 @@ fn a_redirect_is_followed_and_credentials_stay_on_their_origin() {
         21
     );
 }
+
+#[test]
+fn the_gate_sends_settings_from_its_own_environment_as_the_headers_its_upstream_names() {
+    use std::process::{Command, Stdio};
+    let server = Server::start(|seen| match seen.method() {
+        "initialize" => initialized(&seen.body["id"]),
+        _ => Answer::Fixed(202, vec![], String::new()),
+    });
+    let upstream = json!({
+        "command": "never-started", "args": [], "env": {},
+        "remote": { "type": "http", "url": server.url("/mcp"), "headers": { "authorization": "Bearer turn", "x-limit": "9" } },
+        "envHeaders": { "x-limit": "FIXTURE_LIMIT", "x-share": "FIXTURE_SHARE", "x-unset": "FIXTURE_UNSET" },
+    });
+    let mut gate = Command::new(env!("CARGO_BIN_EXE_omb-gate"))
+        .env_clear()
+        .env("OMB_GATE_NAME", "agents")
+        .env("OMB_GATE_BUDGET", "0")
+        .env("OMB_GATE_UPSTREAM", upstream.to_string())
+        .env("FIXTURE_LIMIT", "40")
+        .env("FIXTURE_SHARE", "share:1200")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut input = gate.stdin.take().unwrap();
+    writeln!(
+        input,
+        "{}",
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} })
+    )
+    .unwrap();
+    let mut line = String::new();
+    BufReader::new(gate.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    assert!(line.contains("\"serverInfo\""), "{line}");
+    drop(input);
+    assert_eq!(gate.wait().unwrap().code(), Some(0));
+    let first = &server.seen()[0];
+    assert_eq!(
+        (
+            first.header("authorization"),
+            first.header("x-limit"),
+            first.header("x-share"),
+            first.header("x-unset")
+        ),
+        (Some("Bearer turn"), Some("40"), Some("share:1200"), None)
+    );
+}

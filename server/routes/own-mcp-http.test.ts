@@ -122,6 +122,11 @@ describe("OpenMyBot's own MCP servers over HTTP", () => {
         .result.tools.map((tool) => tool.name);
     const whole = await agents({ OMB_BOT_ID: "w2", OMB_THREAD_ID: "t2" });
     expect(await agents({ OMB_BOT_ID: "w2", OMB_THREAD_ID: "t2", [TOOL_LIMIT_ENV]: "3" })).toEqual(whole.slice(0, 3));
+    // a gate in front names the limit it was given later in a header of its own, which wins over the mount's
+    const behindGate = ((await (await post("agents", { jsonrpc: "2.0", id: 7, method: "tools/list" },
+      { ...agentsHeaders({ OMB_BOT_ID: "w2", OMB_THREAD_ID: "t2", [TOOL_LIMIT_ENV]: "3" }), [TOOL_LIMIT_HEADER]: "2" })).json()) as { result: { tools: Array<{ name: string }> } })
+      .result.tools.map((tool) => tool.name);
+    expect(behindGate).toEqual(whole.slice(0, 2));
   });
 
   it("fits each server's list into its share of the session's tool budget, leaving a tool out only when even its shortest is over", async () => {

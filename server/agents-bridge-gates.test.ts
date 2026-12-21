@@ -9,7 +9,7 @@
 import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { ToolScope } from "../shared/tool-scope.ts";
 import type { SendTurnInput } from "./contracts.ts";
 import { TOOL_BRIDGE_ENV } from "./drivers/agents-bridge.ts";
@@ -20,16 +20,20 @@ import { gateServer } from "./mcp-gate-config.ts";
 import { MCP_GATE } from "./proxy-paths.ts";
 import { waitForExit } from "./testing/cleanup.ts";
 import { childEnv } from "./testing/omb-env.ts";
+import { startOwnMcpEndpoint } from "./testing/own-mcp-endpoint.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 type Server = { command: string; args: string[]; env: Record<string, string> };
-/** A turn's agents integration as the harness builds it, asked to bridge.
- * Its harness is nowhere: nothing below gets as far as one. */
+/** A turn's agents integration as the harness builds it, asked to bridge. Its harness answers the MCP endpoint a gate
+ * reaches the agents server at, and nothing else: no call below gets as far as a tool running. */
 const BRIDGED: Server = {
   command: process.execPath,
   args: [join(HERE, "drivers", "agents-proxy.ts")],
   env: { OMB_HARNESS_URL: "http://127.0.0.1:9", OMB_BOT_ID: "bot-gated", OMB_THREAD_ID: "thread-gated", OMB_COMMS_TOKEN: "unused", [TOOL_BRIDGE_ENV]: "1" },
 };
+let endpoint: Awaited<ReturnType<typeof startOwnMcpEndpoint>>;
+beforeAll(async () => { endpoint = await startOwnMcpEndpoint(); BRIDGED.env.OMB_HARNESS_URL = endpoint.url; });
+afterAll(() => endpoint.close());
 const DENY_VM: ToolScope = { deny: ["mcp:agents:vm_exec"] };
 const ONLY_LIST_BOTS: ToolScope = { allow: ["mcp:agents:list_bots"] };
 const NO_NEW_TRIGGERS: ToolScope = { deny: ["mcp:agents:create_trigger"] };
@@ -72,9 +76,16 @@ async function withServer(server: Server, run: (ask: Ask) => Promise<void>): Pro
 const namesOf = (answer: Answer) => answer.result!.tools!.map((tool) => tool.name);
 const call = (ask: Ask, name: string, args: unknown) => ask("tools/call", { name, arguments: args });
 const use = (ask: Ask, name: string, args: unknown = {}) => call(ask, "use_tool", { name, arguments: args });
-/** The server a gate was told to start. */
-const upstreamOf = (gate: { env: Record<string, string> }, configEnvName?: string): Server =>
-  JSON.parse((configEnvName ? JSON.parse(gate.env[configEnvName]!) as Record<string, string> : gate.env).OMB_GATE_UPSTREAM!) as Server;
+/** The server a gate was told it stands in front of. */
+const upstreamOf = (gate: { env: Record<string, string> }, configEnvName?: string): Server => {
+  const { command, args, env } = JSON.parse((configEnvName ? JSON.parse(gate.env[configEnvName]!) as Record<string, string> : gate.env).OMB_GATE_UPSTREAM!) as Server;
+  return { command, args, env };
+};
+/** Where a gate reaches one of OpenMyBot's own servers, and the settings it sends with each request. */
+const reachedAt = (gate: { env: Record<string, string> }) => {
+  const { remote } = JSON.parse(gate.env.OMB_GATE_UPSTREAM!) as { remote: { url: string; headers: Record<string, string> } };
+  return { url: remote.url, settings: JSON.parse(Buffer.from(remote.headers["x-omb-agents-env"]!, "base64url").toString("utf8")) as Record<string, string> };
+};
 
 describe("a gate's upstream", () => {
   const mount = (toolScope: ToolScope | undefined, extra: Partial<Parameters<typeof gateServer>[0]> = {}) =>
@@ -87,6 +98,8 @@ describe("a gate's upstream", () => {
       // and nothing else about it is touched
       expect(upstream, JSON.stringify(toolScope)).toEqual({ ...BRIDGED, env: { ...BRIDGED.env, [TOOL_BRIDGE_ENV]: "0" } });
     }
+    // the gate reaches it at its endpoint on this server, with the same setting: no Node process behind the gate
+    expect(reachedAt(mount(DENY_VM)!)).toEqual({ url: `${endpoint.url}/api/internal/mcp-http/agents`, settings: { OMB_BOT_ID: "bot-gated", OMB_THREAD_ID: "thread-gated", [TOOL_BRIDGE_ENV]: "0" } });
     // Codex hands each mount its settings under a private name
     const configEnvName = `OMB_GATE_CONFIG_${"a".repeat(64)}`;
     expect(upstreamOf(mount(DENY_VM, { configEnvName })!, configEnvName).env[TOOL_BRIDGE_ENV]).toBe("0");

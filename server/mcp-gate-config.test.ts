@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   customServerGate, gateQueryTools, gateServer, hasOwnResultBudget, limitUngatedOutput, mcpStdioServer, resultBudget, serverResultBudget,
@@ -42,6 +42,30 @@ describe("result budget", () => {
 
   it("hands the gate the budget it was given", () => {
     expect(gateServer({ ...input, budget: 40_000 })!.env.OMB_GATE_BUDGET).toBe("40000");
+  });
+});
+
+describe("one of OpenMyBot's own servers behind a gate", () => {
+  const agents = { command: process.execPath, args: ["/app/server/drivers/agents-proxy.js"], env: { OMB_HARNESS_URL: "http://127.0.0.1:8799", OMB_COMMS_TOKEN: "turn-token", OMB_BOT_ID: "b1" } };
+  const upstreamOf = (gated: { env: Record<string, string> } | null) => JSON.parse(gated!.env.OMB_GATE_UPSTREAM);
+
+  it("is reached at its endpoint on this server, the command kept to say whose server it is", () => {
+    const upstream = upstreamOf(gateServer({ name: "agents", server: agents, threadId: "t", budget: 0, toolScope: { allow: ["mcp:agents:list_bots"] } }));
+    expect(upstream).toMatchObject({ command: agents.command, args: agents.args });
+    expect(upstream.remote).toMatchObject({ type: "http", url: "http://127.0.0.1:8799/api/internal/mcp-http/agents", headers: { authorization: "Bearer turn-token" } });
+    expect(upstream.envHeaders).toEqual({ "x-omb-tool-limit": "OMB_TOOL_LIMIT", "x-omb-tool-share": "OMB_TOOL_SCHEMA_PROFILE" });
+    const browser = { command: process.execPath, args: ["/app/server/harness-mcp-proxy.js", "browser"], env: { OMB_HARNESS_URL: "http://127.0.0.1:8799", OMB_MCP_TOKEN_BROWSER: "browser-token" } };
+    expect(upstreamOf(gateServer({ name: "browser", server: browser, threadId: "t", budget: 2_000 })).remote)
+      .toEqual({ type: "http", url: "http://127.0.0.1:8799/api/internal/mcp-http/browser", headers: { authorization: "Bearer browser-token" } });
+  });
+
+  it("stays a process where there is no endpoint to reach: another computer's harness, a server of the person's, or the opt-out", () => {
+    const elsewhere = { ...agents, env: { ...agents.env, OMB_HARNESS_URL: "https://bots.example.test" } };
+    expect(upstreamOf(gateServer({ name: "agents", server: elsewhere, threadId: "t", budget: 2_000 }))).not.toHaveProperty("remote");
+    expect(upstreamOf(gateServer({ ...input, budget: 2_000 }))).toEqual(server);
+    vi.stubEnv("OMB_OWN_MCP_STDIO", "1");
+    try { expect(upstreamOf(gateServer({ name: "agents", server: agents, threadId: "t", budget: 2_000 }))).not.toHaveProperty("remote"); }
+    finally { vi.unstubAllEnvs(); }
   });
 });
 

@@ -10,7 +10,8 @@ import { AGENTS_MCP_ENV } from "../drivers/agents-mcp-env.ts";
 import type { Json } from "../drivers/agents-client.ts";
 import { failure, harnessMcpRequest, MAX_INPUT_BYTES, MAX_OUTPUT_BYTES, parseHarnessMcpKind, type RpcId } from "../harness-mcp-request.ts";
 import { subscribeHeartbeat } from "../sse-fanout.ts";
-import { parseToolLimit, TOOL_LIMIT_HEADER } from "../tool-count-limit.ts";
+import { parseToolLimit, TOOL_LIMIT_ENV, TOOL_LIMIT_HEADER } from "../tool-count-limit.ts";
+import { TOOL_SCHEMA_PROFILE_ENV } from "../tool-schema-profile.ts";
 import { PASS, type RouteContext, type RouteHandler } from "./pass.ts";
 
 import { AGENTS_ENV_HEADER, OWN_MCP_HTTP_PATH, TOOL_SHARE_HEADER } from "./own-mcp-http-path.ts";
@@ -29,6 +30,9 @@ function agentsEnv(headers: IncomingHttpHeaders, token: string, harness: string)
   } catch {}
   const env: NodeJS.ProcessEnv = { OMB_HARNESS_URL: harness, OMB_COMMS_TOKEN: token };
   for (const key of AGENTS_MCP_ENV) if (typeof settings[key] === "string") env[key] = settings[key];
+  // What a gate in front was told after its mount was made, as it tells the harness servers.
+  if (typeof headers[TOOL_LIMIT_HEADER] === "string") env[TOOL_LIMIT_ENV] = headers[TOOL_LIMIT_HEADER];
+  if (typeof headers[TOOL_SHARE_HEADER] === "string") env[TOOL_SCHEMA_PROFILE_ENV] = headers[TOOL_SHARE_HEADER];
   return env;
 }
 
