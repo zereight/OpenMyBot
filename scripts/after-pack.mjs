@@ -113,18 +113,18 @@ async function thinMacPlatformTools(resources, arch) {
   }
 }
 
-async function validateGate(resources, arch, required) {
-  const gate = path.join(resources, "omb-gate");
-  const present = await lstat(gate).then(() => true, (error) => {
+async function validateRustBinary(resources, name, arch, required) {
+  const binary = path.join(resources, name);
+  const present = await lstat(binary).then(() => true, (error) => {
     if (error?.code === "ENOENT") return false;
     throw error;
   });
   if (!present && !required) return;
-  if (!present) throw new Error(`The packaged app has no omb-gate. Build it first: pnpm build:gate`);
-  await requireRegularFile(gate, 0o755);
-  const archs = await machOArchs(gate);
+  if (!present) throw new Error(`The packaged app has no ${name}. Build it first: pnpm build:gate`);
+  await requireRegularFile(binary, 0o755);
+  const archs = await machOArchs(binary);
   if (archs.join(" ") !== LIPO_ARCH[arch]) {
-    throw new Error(`Packaged omb-gate is [${archs.join(" ")}], not ${LIPO_ARCH[arch]}. pnpm build:gate builds it for this Mac's CPU only.`);
+    throw new Error(`Packaged ${name} is [${archs.join(" ")}], not ${LIPO_ARCH[arch]}. pnpm build:gate builds it for this Mac's CPU only.`);
   }
 }
 
@@ -154,7 +154,7 @@ export default async function afterPack(context) {
   await validateDuckdb(resources, context.electronPlatformName, arch, Boolean(context.packager));
   if (context.electronPlatformName === "darwin") {
     await thinMacPlatformTools(resources, arch);
-    await validateGate(resources, arch, Boolean(context.packager));
+    for (const name of ["omb-gate", "omb-hook"]) await validateRustBinary(resources, name, arch, Boolean(context.packager));
   }
 
   if (context.electronPlatformName !== "linux") return;

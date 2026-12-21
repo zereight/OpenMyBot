@@ -2,13 +2,12 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
+import { HOOK_HELPER } from "../proxy-paths.ts";
 import { removeTempDir } from "../testing/cleanup.ts";
 
-const HELPER = join(dirname(fileURLToPath(import.meta.url)), "omb-hook.ts");
 const dir = mkdtempSync(join(tmpdir(), "omb-hook-"));
 const tokenFile = join(dir, "token");
 writeFileSync(tokenFile, "secret-token-123\n", { mode: 0o600 });
@@ -21,7 +20,7 @@ afterAll(async () => {
 function run(stdin: string, env: Record<string, string>): Promise<{ code: number | null; stdout: string; stderr: string; ms: number }> {
   return new Promise((resolve) => {
     const started = Date.now();
-    const child = spawn(process.execPath, [HELPER], { env: { ...process.env, ...env }, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(HOOK_HELPER, [], { env: { ...process.env, ...env }, stdio: ["pipe", "pipe", "pipe"] });
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
     let stdout = "";

@@ -1,6 +1,13 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, normalize } from "node:path";
+
+import { HOOK_HELPER } from "../proxy-paths.ts";
+
+export function builtHookHelper(): string {
+  if (!existsSync(HOOK_HELPER)) throw new Error(`The hook helper is not built (${HOOK_HELPER}). Build it: pnpm build:gate (needs Rust's cargo).`);
+  return HOOK_HELPER;
+}
 
 /** Hooks for the private --settings file. Claude Code runs each command with the event JSON on
  * stdin and applies any hookSpecificOutput it prints. */
@@ -9,10 +16,10 @@ export function claudeHookSettings(helperPath: string, platform: NodeJS.Platform
   // when Git Bash is missing, and the two quote differently. Given `args` (2.1.139), it starts `command` itself.
   // JSON quoting is not shell quoting: $(), backticks and $names expand inside double quotes.
   const hook = platform === "win32"
-    ? { type: "command", command: process.execPath, args: [helperPath], timeout: 5 }
-    : { type: "command", command: [process.execPath, helperPath].map(path => `'${path.replace(/'/g, "'\\''")}'`).join(" "), timeout: 5 };
-  // Claude Code holds a tool's result until its synchronous hooks exit, and every hook starts a process (on Windows the
-  // whole Electron binary). An async hook holds nothing; 2.1.308 still kills one at its timeout (2.1.325 does not), so it
+    ? { type: "command", command: helperPath, args: [], timeout: 5 }
+    : { type: "command", command: `'${helperPath.replace(/'/g, "'\\''")}'`, timeout: 5 };
+  // Claude Code holds a tool's result until its synchronous hooks exit, and every hook starts a process.
+  // An async hook holds nothing; 2.1.308 still kills one at its timeout (2.1.325 does not), so it
   // gets room for a slow start. The matchers keep a process from starting for events whose reply the harness never sends.
   return {
     PostToolUse: [{ matcher: "", hooks: [{ ...hook, async: true, timeout: 60 }] }],

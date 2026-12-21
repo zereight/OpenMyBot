@@ -10,8 +10,13 @@ export function resolveProxy(relative: string): string {
   return existsSync(source) ? source : join(SERVER_ROOT, `${relative}.js`);
 }
 
-const PACKAGED_GATE = join(SERVER_ROOT, "..", "omb-gate");
-export const MCP_GATE = existsSync(PACKAGED_GATE) ? PACKAGED_GATE : join(SERVER_ROOT, "..", "gate", "rust", "target", "release", "omb-gate");
+function rustBinary(name: string): string {
+  const packaged = join(SERVER_ROOT, "..", name);
+  return existsSync(packaged) ? packaged : join(SERVER_ROOT, "..", "gate", "rust", "target", "release", name);
+}
+
+export const MCP_GATE = rustBinary("omb-gate");
+export const HOOK_HELPER = rustBinary("omb-hook");
 
 export const SPAWNED_PROXIES = {
   harnessMcp: resolveProxy("harness-mcp-proxy"),
@@ -24,7 +29,6 @@ export const SPAWNED_PROXIES = {
   mcpRemote: resolveProxy("mcp-remote-proxy"),
   phone: resolveProxy("drivers/phone-proxy"),
   chatgptPlanToken: resolveProxy("drivers/chatgpt-plan-token-command"),
-  hook: resolveProxy("hooks/omb-hook"),
   browserGuard: resolveProxy("hooks/omb-browser-guard"),
   toolGuard: resolveProxy("hooks/omb-tool-guard"),
   freehandGuard: resolveProxy("hooks/omb-freehand-guard"),

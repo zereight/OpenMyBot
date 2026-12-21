@@ -2,6 +2,7 @@ pub mod apps;
 pub mod directory;
 pub mod guardrail_log;
 pub mod guardrails;
+pub mod hook;
 pub mod json;
 pub mod list_front;
 pub mod list_share;

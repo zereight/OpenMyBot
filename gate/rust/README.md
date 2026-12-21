@@ -25,6 +25,17 @@ The process that sits between an engine and each stdio MCP server: `gateServer()
 
 Every setting `server/mcp-gate.ts` read is read.
 
+## `omb-hook`
+
+The same crate builds `omb-hook`, the helper Claude Code runs for the hooks in the private settings file (`claudeHookSettings()` in `server/drivers/claude-hooks.ts`). It reads the hook's JSON on stdin, posts it to the harness at `OMB_HOOK_URL` with the token in `OMB_HOOK_TOKEN_FILE`, prints the harness's `hookSpecificOutput` (or its `context` on `SessionStart` and `UserPromptSubmit`), and always exits 0 within `OMB_HOOK_TIMEOUT_MS` (four seconds at most). It replaced `server/hooks/omb-hook.ts`.
+
+Differences from `server/hooks/omb-hook.ts`:
+
+- The payload is posted as the text Claude Code wrote, not parsed and written again, so the harness reads the same values; a payload nested more than 5,000 levels deep is not posted.
+- `OMB_HOOK_URL` must be `http://127.0.0.1` with an optional port. `https://127.0.0.1`, which the script accepted and the harness never serves, posts nothing.
+- A token with a space, a control character or a character outside ASCII posts nothing.
+- `OMB_HOOK_TIMEOUT_MS` is read as a decimal number; `0x320` and other forms only `Number()` reads count as unset.
+
 ## Differences from `server/mcp-gate.ts`, which it replaced
 
 - `query_result` answers list object keys alphabetically (the `jmespath` crate keeps objects in a `BTreeMap`), so `keys(@)` and projected records come back in another order. The JMESPath error wording differs too.

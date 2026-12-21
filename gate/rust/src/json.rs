@@ -30,7 +30,7 @@ pub fn stringify<T: Serialize + ?Sized>(value: &T) -> String {
 pub const MAX_DEPTH: usize = 5_000;
 pub const STACK_BYTES: usize = 1 << 30;
 
-fn nests_within(text: &str, limit: usize) -> bool {
+pub fn nests_within(text: &str, limit: usize) -> bool {
     let (mut depth, mut quoted, mut escaped) = (0usize, false, false);
     for byte in text.bytes() {
         if quoted {

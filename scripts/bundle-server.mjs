@@ -66,8 +66,6 @@ const ENTRY_POINTS = [
   "proxy-paths.ts",
   "local-computer.ts",
   "local-computer-proxy.ts",
-  // the hook helper Claude Code runs at PostToolUse/PreCompact/SessionStart/Stop
-  "hooks/omb-hook.ts",
   "hooks/omb-browser-guard.ts",
   "hooks/omb-tool-guard.ts",
   "hooks/omb-freehand-guard.ts",
