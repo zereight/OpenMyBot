@@ -17,8 +17,9 @@ A Rust port of `server/mcp-gate.ts`, the process that sits between an engine and
 | `OMB_MCP_LIST_CACHE`, `OMB_MCP_LIST_WAIT_MS`: answering the handshake and lists from the server's last answers while it starts | ported |
 | `OMB_GATE_SEARCH`: reading every page of the tool list, listing `search_tools`, `describe_tool` and `call_tool` in place of a large catalog, answering them, and judging `call_tool` by the tool it runs | ported |
 | `OMB_GATE_RECORD`: the tool list kept for the next turn | ported |
+| `OMB_TOOL_LIMIT`: the first tools of the list, up to the model's tool limit, as one page | ported |
 | `OMB_GATE_APPS` | not ported: the gate exits 1 naming the setting |
-| `OMB_TOOL_SCHEMA_PROFILE`, `OMB_TOOL_LIMIT`, `OMB_TOOL_LIST_SHARE`, `OMB_TOOL_LIST_RECORD` | not ported: the gate exits 1 naming the setting |
+| `OMB_TOOL_SCHEMA_PROFILE`, `OMB_TOOL_LIST_SHARE`, `OMB_TOOL_LIST_RECORD` | not ported: the gate exits 1 naming the setting |
 
 A setting that is not ported never degrades to pass-through.
 

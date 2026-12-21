@@ -42,9 +42,8 @@ const GATE_ENV_KEYS: [&str; 11] = [
     "OMB_GATE_APPS",
 ];
 const UNPORTED_GATE_SETTINGS: [&str; 1] = ["OMB_GATE_APPS"];
-const UNPORTED_PROCESS_SETTINGS: [&str; 4] = [
+const UNPORTED_PROCESS_SETTINGS: [&str; 3] = [
     "OMB_TOOL_SCHEMA_PROFILE",
-    "OMB_TOOL_LIMIT",
     "OMB_TOOL_LIST_SHARE",
     "OMB_TOOL_LIST_RECORD",
 ];
@@ -410,6 +409,7 @@ struct Gate {
     directory: bool,
     search: Option<Search>,
     text_only: bool,
+    tool_limit: Option<usize>,
     clock_dir: Option<String>,
     scope: Option<ToolScope>,
     guardrails_file: Option<String>,
@@ -1016,6 +1016,22 @@ impl Gate {
                 }
             }
         }
+        if listed
+            && let Some(limit) = self.tool_limit
+            && let Some(Value::Object(result)) = message.get_mut("result")
+            && result.get("tools").is_some_and(Value::is_array)
+            && let Some(Value::Array(mut tools)) = result.shift_remove("tools")
+        {
+            result.shift_remove("nextCursor");
+            if tools.len() > limit {
+                note(&format!(
+                    "listed {limit} of {} tools to fit the model's tool limit",
+                    tools.len()
+                ));
+                tools.truncate(limit);
+            }
+            result.insert("tools".into(), Value::Array(tools));
+        }
         if let Some(Pending::Call { tool, trim }) = &request
             && let Some(Value::Object(result)) = message.get_mut("result")
         {
@@ -1352,6 +1368,12 @@ fn main() {
                     .is_some_and(|directory| directory == "1"),
             search,
             text_only: std::env::var("OMB_MCP_TEXT_ONLY").is_ok_and(|value| value == "1"),
+            tool_limit: std::env::var("OMB_TOOL_LIMIT")
+                .ok()
+                .filter(|limit| {
+                    (1..=5).contains(&limit.len()) && limit.bytes().all(|b| b.is_ascii_digit())
+                })
+                .and_then(|limit| limit.parse().ok()),
             clock_dir: std::env::var("OMB_MCP_CLOCK_DIR")
                 .ok()
                 .filter(|dir| !dir.is_empty()),

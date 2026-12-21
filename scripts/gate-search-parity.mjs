@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const HELP = `Usage: node scripts/gate-search-parity.mjs [--bin <omb-gate>] [setting ...]
 
-Runs the same conversation through server/mcp-gate.ts and the Rust gate under each OMB_GATE_SEARCH setting and compares
+Runs the same conversation through server/mcp-gate.ts and the Rust gate under each OMB_GATE_SEARCH and OMB_TOOL_LIMIT
+setting and compares
 everything each gate did: every line it answered, every frame its upstream server received, the file OMB_GATE_RECORD
 names, its exit code and what it wrote to stderr. Prints one JSON object with one row per setting and exits 1 when a
 setting differs. For a differing setting both transcripts are kept and their paths are in the row.
@@ -80,6 +81,13 @@ const SETTINGS = {
   } },
   "always, result budget": { pages: [shop], env: () => search("always", { OMB_GATE_BUDGET: "500" }) },
   "auto, result budget": { pages: [shop], env: () => search("auto", { OMB_GATE_BUDGET: "500" }) },
+  "a tool limit under the list": { pages: [shop, many.slice(0, 3)], env: () => ({ OMB_GATE_BUDGET: "0", OMB_TOOL_LIMIT: "2" }) },
+  "a tool limit over the list": { pages: [shop, many.slice(0, 3)], env: () => ({ OMB_GATE_BUDGET: "0", OMB_TOOL_LIMIT: "99" }) },
+  "a tool limit of none": { pages: [shop], env: () => ({ OMB_GATE_BUDGET: "0", OMB_TOOL_LIMIT: "0" }) },
+  "a tool limit and a result budget": { pages: [shop], env: () => ({ OMB_GATE_BUDGET: "500", OMB_TOOL_LIMIT: "4" }) },
+  "always, a tool limit": { pages: [shop, many.slice(0, 3)], env: () => search("always", { OMB_TOOL_LIMIT: "2" }) },
+  "a tool limit that is not a count": { pages: [shop, many.slice(0, 3)], env: () => ({ OMB_GATE_BUDGET: "0", OMB_TOOL_LIMIT: "2 " }) },
+  "a tool limit of six digits": { pages: [shop, many.slice(0, 3)], env: () => ({ OMB_GATE_BUDGET: "0", OMB_TOOL_LIMIT: "000002" }) },
   "a value that is not a mode": { pages: [shop], env: (scratch) => search("sometimes", { OMB_GATE_RECORD: join(scratch, "unused.json") }) },
 };
 
