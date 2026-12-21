@@ -29,6 +29,9 @@ import { prepareVpsSsh } from "./vps-ssh.ts";
 import { loadEnvironmentId } from "./environment.ts";
 import { SPAWNED_PROXIES } from "./proxy-paths.ts";
 import { dockerCliMissing, dockerCliMissingProblem } from "./vps-hints.ts";
+import { CONTAINER_ID, CONTAINER_NAME, vpsContainerMcpArgs, vpsDockerArgs } from "./vps-docker-args.ts";
+
+export { vpsContainerMcpArgs, vpsDockerArgs };
 
 export const VPS_IMAGE = CUA_IMAGE;
 export const VPS_MANAGED_LABEL = "com.openmausbot.vps";
@@ -44,8 +47,6 @@ export function vpsEnvironmentId(): string {
   return vpsEnvironmentIdCache;
 }
 
-const CONTAINER_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_.-]+$/;
-const CONTAINER_ID = /^[a-f0-9]{12,64}$/i;
 const FULL_CONTAINER_ID = /^[a-f0-9]{64}$/i;
 const MANAGED_VPS_CONTAINER_NAME = /^openmausbot-vps-[a-z0-9]{1,12}-[a-f0-9]{12}$/;
 const IMAGE_ID = /^sha256:[a-f0-9]{64}$/i;
@@ -157,12 +158,6 @@ export function vpsContainerName(botId: string): string {
   return `${VPS_CONTAINER_PREFIX}-${containerNamePart(botId)}-${hash}`;
 }
 
-export function vpsDockerArgs(alias: string, args: string[]): string[] {
-  if (!isValidSshAlias(alias)) {
-    throw new Error("invalid VPS SSH config alias");
-  }
-  return ["-H", `ssh://${alias}`, ...args];
-}
 
 /** Never published by Docker: SSH forwards one loopback port to noVNC, and every caller-controlled part is validated before argv. */
 export function vpsSshTunnelArgs(alias: string, localPort: number, privateIp: string, configPath: string | null = null): string[] {
@@ -1149,15 +1144,6 @@ async function startDesktopTunnel(cfg: AppConfig, botId: string, alias: string, 
   return tunnel;
 }
 
-export function vpsContainerMcpArgs(alias: string, containerName: string): string[] {
-  if (!isValidSshAlias(alias) || (!CONTAINER_NAME.test(containerName) && !CONTAINER_ID.test(containerName))) {
-    throw new Error("invalid VPS MCP connection");
-  }
-  return vpsDockerArgs(
-    alias,
-    cuaExecArgs(["mcp", "--socket", CUA_SOCKET], { container: containerName, interactive: true }),
-  );
-}
 
 export function vpsComputerMcp(cfg: AppConfig, botId: string, containerRef?: string): {
   command: string;

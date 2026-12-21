@@ -235,11 +235,11 @@ function bridgeInProcess(setup: () => Promise<BridgeSetup>): { handle: RpcHandle
 const AGENTS_PROXY_FILE = /^agents-proxy\.(?:ts|js|mjs)$/u;
 const HARNESS_PROXY_FILE = /^harness-mcp-proxy\.(?:ts|js|mjs)$/u;
 const CONNECTOR_PROXY_FILE = /^connector-proxy\.(?:ts|js|mjs)$/u;
-const COMPUTER_BRIDGE_FILE = /^(local-computer-proxy|container-mcp)\.(?:ts|js|mjs)$/u;
+const COMPUTER_BRIDGE_FILE = /^(local-computer-proxy|container-mcp|vps-container-mcp)\.(?:ts|js|mjs)$/u;
 
 /** Returns an in-process DirectPiMcp client for OpenMyBot's own agents, harnessMcp and connected-apps built-in proxies, or
- * null for custom servers or test fixtures so Pi falls back to StdioMcp. A bridge to this computer or a Local VM is run in
- * this process too; a VPS container's keeps its own process. */
+ * null for custom servers or test fixtures so Pi falls back to StdioMcp. A bridge to a computer (this computer, a Local
+ * VM, a VPS container) is run in this process too. */
 export function tryCreateDirectPiMcp(
   def: PiMcpServerSpec,
   truncateText: (text: string) => string,
@@ -257,7 +257,8 @@ export function tryCreateDirectPiMcp(
     const rest = args.slice(script + 1);
     const bridge = bridgeInProcess(async () => {
       const bridges = await import("../computer-bridges.ts");
-      return kind === "local-computer-proxy" ? bridges.localComputerBridge(env) : bridges.containerBridge(rest, env);
+      return kind === "local-computer-proxy" ? bridges.localComputerBridge(env)
+        : kind === "container-mcp" ? bridges.containerBridge(rest, env) : bridges.vpsBridge(rest, env);
     });
     return new DirectPiMcp(bridge.handle, startupMs, truncateText, bridge.dispose);
   }

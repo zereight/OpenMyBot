@@ -197,6 +197,30 @@ describe.skipIf(process.platform === "win32")("pi-direct-mcp bridges to a comput
     await vi.waitFor(() => expect(alive(started.pid)).toBe(false), { timeout: 5_000 });
   });
 
+  it("a VPS container: docker is started over the SSH alias with the driver's arguments, with no bridge process", async () => {
+    const docker = fakeDriver("docker");
+    writeFileSync(join(docker.dir, "ssh"), "#!/bin/sh\nexit 0\n");
+    chmodSync(join(docker.dir, "ssh"), 0o755);
+    vi.stubEnv("OMB_EXTRA_PATH", docker.dir);
+    resetPathCacheForTests();
+    cleanups.push(async () => { vi.unstubAllEnvs(); resetPathCacheForTests(); });
+    const client = tryCreateDirectPiMcp({ command: process.execPath, args: [SPAWNED_PROXIES.vpsContainerMcp, "production-vps", "openmausbot-vps-bot"], env: {} }, (s) => s)!;
+    expect(client).toBeInstanceOf(DirectPiMcp);
+    await client.init();
+    expect((await client.listTools()).map((tool) => tool.name)).toEqual(["click"]);
+    const started = docker.started();
+    expect(started.parent).toBe(process.pid);
+    expect(started.args.slice(0, 4)).toEqual(["-H", "ssh://production-vps", "exec", "-i"]);
+    expect(started.args.slice(-3)).toEqual(["mcp", "--socket", CUA_SOCKET]);
+    expect(started.args).toContain("openmausbot-vps-bot");
+    client.dispose();
+    await vi.waitFor(() => expect(alive(started.pid)).toBe(false), { timeout: 5_000 });
+
+    const unnamed = tryCreateDirectPiMcp({ command: process.execPath, args: [SPAWNED_PROXIES.vpsContainerMcp, "bad alias", "openmausbot-vps-bot"], env: {} }, (s) => s)!;
+    await expect(unnamed.init()).rejects.toThrow("invalid VPS MCP connection");
+    unnamed.dispose();
+  });
+
   it("says why when the mount cannot be bridged", async () => {
     const client = tryCreateDirectPiMcp({ command: process.execPath, args: [SPAWNED_PROXIES.containerMcp, "rm", CONTAINER, CUA_SOCKET], env: {} }, (s) => s)!;
     await expect(client.init()).rejects.toThrow("invalid Local VM runtime");

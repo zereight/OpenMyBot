@@ -1,16 +1,19 @@
-// The bridges to this computer and to a Local VM, each as the options its
+// The bridges to this computer, to a Local VM and to a VPS container, each as the options its
 // bridge runs with, read from a mount's arguments and environment. The descriptor and turn token travel in environment
 // variables, never argv or logs.
 import { homedir } from "node:os";
 
 import { COMPUTER_HELPER_STOPPED } from "../shared/your-computer.ts";
 import { cuaExecArgs } from "./container-cua-exec.ts";
+import { defaultDataDir } from "./data-dir.ts";
 import { augmentedPath } from "./env-path.ts";
 import { HOST_FILE_TOOLS, hostFileRelay } from "./host-file-tools.ts";
 import { localComputerCallQuery, localComputerRelay, localComputerResultLine } from "./local-computer-guidance.ts";
 import type { BridgeOptions } from "./mcp-bridge.ts";
 import { LIST_CACHE_ENV } from "./mcp-list-front.ts";
 import { bridgeJournal } from "./saved-steps/journal-tap.ts";
+import { vpsContainerMcpArgs, vpsDockerArgs } from "./vps-docker-args.ts";
+import { ensureVpsSshMaster, prepareVpsSsh } from "./vps-ssh.ts";
 
 /** A bridge's options, or why the mount cannot be bridged and the exit code its process ends with. */
 export type BridgeSetup = { options: BridgeOptions } | { error: string; code: number };
@@ -102,6 +105,40 @@ export function containerBridge([runtime, container, socket]: readonly (string |
     // No liveness watchdog: the runtime CLI talks to a local daemon and fails fast on its own.
     ...(controlUrl && controlToken ? { gate: { url: controlUrl, token: controlToken } } : {}),
     ...(journal ? { journal } : {}),
+  } };
+}
+
+/** `[alias, container]`: a stdio bridge to the Cua MCP server in a VPS container; auth is the user's SSH config and
+ * agent, and nothing is stored here. */
+export async function vpsBridge([alias, containerName]: readonly (string | undefined)[], env: NodeJS.ProcessEnv): Promise<BridgeSetup> {
+  const sshAlias = alias ?? "";
+  let args: string[];
+  try {
+    args = vpsContainerMcpArgs(sshAlias, containerName ?? "");
+  } catch {
+    return { error: "invalid VPS MCP connection", code: 2 };
+  }
+
+  // The driving pair rides in env, not argv: argv is world-readable through `ps`.
+  const controlUrl = env.OMB_CONTROL_URL ?? "";
+  const controlToken = env.OMB_CONTROL_TOKEN ?? "";
+  const ssh = prepareVpsSsh(defaultDataDir(), augmentedPath());
+
+  try { await ensureVpsSshMaster(ssh, sshAlias); }
+  catch (error) {
+    return { error: `VPS SSH initialization failed: ${error instanceof Error ? error.message : String(error)}`, code: 1 };
+  }
+
+  return { options: {
+    command: "docker",
+    args,
+    env: { ...env, PATH: ssh.path },
+    settings: env,
+    label: "VPS Cua Driver",
+    consoleChild: true,
+    // Probe the transport, not the driver: a busy desktop mid-tool-call must never look dead.
+    liveness: { command: "docker", args: vpsDockerArgs(sshAlias, ["version", "--format", "{{.Server.Version}}"]) },
+    ...(controlUrl && controlToken ? { gate: { url: controlUrl, token: controlToken } } : {}),
   } };
 }
 
