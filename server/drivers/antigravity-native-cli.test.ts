@@ -513,8 +513,12 @@ describe.skipIf(WINDOWS)("a native CLI set as the engine's own path", () => {
       expect(byName.browser).toEqual({ type: "http", name: "browser", url: `${harness}/api/internal/mcp-http/browser`,
         headers: [{ name: "authorization", value: "Bearer synthetic-browser-capability" }, { name: "x-omb-tool-share", value: expect.stringMatching(/^listShare:\d+$/) }] });
     } else {
-      expect(byName.agents).toMatchObject({ command: process.execPath, args: agents.args });
-      expect(byName.browser).toMatchObject({ command: process.execPath, args: browser.args });
+      for (const [own, mounted] of [[byName.agents, agents], [byName.browser, browser]] as const) {
+        expect(own).toMatchObject({ command: MCP_GATE, args: [] });
+        const reached = JSON.parse(own!.env!.find((entry) => entry.name === "OMB_GATE_UPSTREAM")!.value) as { command: string; args: string[]; remote: { url: string } };
+        expect(reached).toMatchObject({ command: process.execPath, args: mounted.args });
+      }
+      expect(JSON.parse(byName.browser!.env!.find((entry) => entry.name === "OMB_GATE_UPSTREAM")!.value)).toMatchObject({ remote: { type: "http", url: `${harness}/api/internal/mcp-http/browser` } });
       expect(JSON.stringify([byName.agents, byName.browser])).not.toContain("listShare:");
     }
     expect(byName.composio).toMatchObject({ command: process.execPath, args: composio.args });
