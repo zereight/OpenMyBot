@@ -49,6 +49,10 @@ With a first argument `omb-hook` checks one call instead of posting to the harne
 
 `tool-guard` and `freehand-guard` replaced `server/hooks/omb-tool-guard.ts` and `server/hooks/omb-freehand-guard.ts`. `shared/tool-guardrails-vectors.test.ts` writes the calls both sides must answer alike (`hookPolicies`, `hookCalls`, `hookVerdicts`), and `tests/guardrail_vectors.rs` reads them. One difference: a `freehand-guard` payload of JSON `null` is refused with the invalid-payload reason on stderr, where the script exited 1 with nothing written.
 
+### `omb-hook plan-token`
+
+Codex runs it as the ChatGPT plan provider's `auth.command` (`chatgptPlanCodexArgs()` in `server/drivers/codex-plan-token.ts`). It sends `OMB_CODEX_AUTH_SECRET` to the run's token bridge at the Unix socket `OMB_CODEX_AUTH_SOCKET` and prints what the bridge answers, the current token and nothing else. It exits 1 without printing when either name is unset, the bridge refuses or is gone, or the answer is empty or longer than 16,384 UTF-16 units. It replaced `server/drivers/chatgpt-plan-token-command.ts`, which also reached a Windows named pipe; this one does not.
+
 ## Differences from `server/mcp-gate.ts`, which it replaced
 
 - `query_result` answers list object keys alphabetically (the `jmespath` crate keeps objects in a `BTreeMap`), so `keys(@)` and projected records come back in another order. The JMESPath error wording differs too.

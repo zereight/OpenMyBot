@@ -2,6 +2,7 @@ use std::env;
 use std::io::{self, Read, Write};
 use std::process::exit;
 use std::thread;
+use std::time::Duration;
 
 use omb_gate::guard::{
     browser_guard_denial, denial_output, freehand_guard_refusal, rules_arg, tool_guard_denial,
@@ -12,6 +13,7 @@ use omb_gate::hook::{
     request_body, request_budget, response_body,
 };
 use omb_gate::json::utf16_len;
+use omb_gate::plan_token;
 
 const STACK_BYTES: usize = 64 << 20;
 
@@ -103,12 +105,31 @@ fn guard(
     }
 }
 
+fn plan_token() -> ! {
+    let named = |name: &str| env::var(name).ok().filter(|value| !value.is_empty());
+    let (Some(socket), Some(secret)) = (
+        named("OMB_CODEX_AUTH_SOCKET"),
+        named("OMB_CODEX_AUTH_SECRET"),
+    ) else {
+        exit(1);
+    };
+    let (token, clean) = plan_token::request(&socket, &secret, Duration::from_secs(55));
+    if let Some(token) = &token {
+        let mut stdout = io::stdout().lock();
+        let _ = stdout
+            .write_all(token.as_bytes())
+            .and_then(|()| stdout.flush());
+    }
+    exit(i32::from(token.is_none() || !clean));
+}
+
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("tool-guard") => guard(args, tool_guard_denial, deny),
         Some("freehand-guard") => guard(args, freehand_guard_refusal, refuse),
         Some("browser-guard") => fail_open(browser_guard),
+        Some("plan-token") => plan_token(),
         None => fail_open(answer),
         Some(other) => {
             let _ = writeln!(io::stderr().lock(), "omb-hook: unknown command {other:?}");

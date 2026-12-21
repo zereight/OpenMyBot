@@ -74,7 +74,6 @@ const ENTRY_POINTS = [
   "drivers/agents-proxy.ts",
   "drivers/dweb-proxy.ts",
   "drivers/phone-proxy.ts",
-  "drivers/chatgpt-plan-token-command.ts",
   // Grok Build's engine process: it loads @cursor/sdk from the native module tree at run time
   "drivers/grok-build/bridge.ts",
   // the bot box self-check run by hand or installer

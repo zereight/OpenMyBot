@@ -8,6 +8,7 @@ pub mod hook;
 pub mod json;
 pub mod list_front;
 pub mod list_share;
+pub mod plan_token;
 pub mod redact;
 pub mod schema_fit;
 pub mod scope;

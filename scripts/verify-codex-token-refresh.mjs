@@ -9,8 +9,7 @@ import { fileURLToPath } from "node:url";
 import { startChatGptTokenBridge } from "../server/drivers/chatgpt-plan-token-bridge.ts";
 
 const cli = process.env.PROBE_CODEX || "codex";
-const helper = process.env.PROBE_HELPER || fileURLToPath(new URL("../server/drivers/chatgpt-plan-token-command.ts", import.meta.url));
-const runtime = process.env.PROBE_RUNTIME || process.execPath;
+const helper = process.env.PROBE_HELPER || fileURLToPath(new URL("../gate/rust/target/release/omb-hook", import.meta.url));
 const event = (type, data) => `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
 async function scenario(dynamic) {
   const dir = mkdtempSync(join(tmpdir(), "omb-codex-refresh-"));
@@ -49,11 +48,11 @@ async function scenario(dynamic) {
       "-c", 'model_providers.fixture.wire_api="responses"', "-c", "model_providers.fixture.requires_openai_auth=false",
       "-c", "model_providers.fixture.supports_websockets=false", "-c", "model_providers.fixture.stream_max_retries=0",
       "-c", "model_providers.fixture.request_max_retries=0", "-c", "features.shell_snapshot=false",
-      "-c", 'shell_environment_policy.exclude=["OMB_CODEX_AUTH_SECRET","OMB_CODEX_AUTH_SOCKET","ELECTRON_RUN_AS_NODE"]',
-      ...(dynamic ? ["-c", `model_providers.fixture.auth.command=${JSON.stringify(runtime)}`,
-        "-c", `model_providers.fixture.auth.args=[${JSON.stringify(helper)}]`, "-c", "model_providers.fixture.auth.refresh_interval_ms=30000",
+      "-c", 'shell_environment_policy.exclude=["OMB_CODEX_AUTH_SECRET","OMB_CODEX_AUTH_SOCKET"]',
+      ...(dynamic ? ["-c", `model_providers.fixture.auth.command=${JSON.stringify(helper)}`,
+        "-c", 'model_providers.fixture.auth.args=["plan-token"]', "-c", "model_providers.fixture.auth.refresh_interval_ms=30000",
         "-c", "model_providers.fixture.auth.timeout_ms=60000"] : ["-c", 'model_providers.fixture.env_key="FIXTURE_TOKEN"']), "Run fixture tool"];
-    const env = { PATH: process.env.PATH, HOME: dir, CODEX_HOME: dir, NO_PROXY: "127.0.0.1,localhost", FIXTURE_TOKEN: "fake-A", ELECTRON_RUN_AS_NODE: "1", ...bridge?.env };
+    const env = { PATH: process.env.PATH, HOME: dir, CODEX_HOME: dir, NO_PROXY: "127.0.0.1,localhost", FIXTURE_TOKEN: "fake-A", ...bridge?.env };
     const child = spawn(cli, args, { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"] });
     let output = ""; child.stdout.on("data", x => { output += x; }); child.stderr.on("data", x => { output += x; });
     const timer = setTimeout(() => child.kill("SIGTERM"), 45000);
