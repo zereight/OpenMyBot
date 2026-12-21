@@ -40,6 +40,7 @@ createInterface({ input: process.stdin }).on("line", (line) => { const msg = JSO
 `;
 
 const tool = (name: string) => ({ name, description: name, inputSchema: { type: "object", properties: {} } });
+const RUST_GATE = process.env.OMB_GATE_BIN;
 let dir: string;
 let proc: ChildProcessWithoutNullStreams | undefined;
 let http: Server | undefined;
@@ -89,9 +90,8 @@ const savedNames = (file: string) => (JSON.parse(readFileSync(file, "utf8")) as 
 describe("the gate in front of a person's own server", () => {
   const gate = (file: string, env: Record<string, string> = {}) => {
     const upstream = { command: process.execPath, args: ["-e", HELD_SERVER], env: { FRAMES: join(dir, "frames"), RELEASE: join(dir, "release"), ...env } };
-    return client(process.execPath, ["--experimental-strip-types", SPAWNED_PROXIES.mcpGate], {
-      OMB_GATE_NAME: "mine", OMB_GATE_UPSTREAM: JSON.stringify(upstream), OMB_GATE_BUDGET: "0", OMB_GATE_SEARCH: "auto", [LIST_CACHE_ENV]: file,
-    });
+    const settings = { OMB_GATE_NAME: "mine", OMB_GATE_UPSTREAM: JSON.stringify(upstream), OMB_GATE_BUDGET: "0", [LIST_CACHE_ENV]: file };
+    return RUST_GATE ? client(RUST_GATE, [], settings) : client(process.execPath, ["--experimental-strip-types", SPAWNED_PROXIES.mcpGate], { ...settings, OMB_GATE_SEARCH: "auto" });
   };
   const upstreamFrames = () => (existsSync(join(dir, "frames")) ? readFileSync(join(dir, "frames"), "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line)) : []);
 

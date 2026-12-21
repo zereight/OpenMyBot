@@ -1,6 +1,7 @@
 use std::io;
 
 use serde::Serialize;
+use serde_json::Value;
 use serde_json::ser::{CompactFormatter, Formatter, Serializer};
 
 pub struct JsFormatter;
@@ -24,6 +25,14 @@ pub fn stringify<T: Serialize + ?Sized>(value: &T) -> String {
         .serialize(&mut serializer)
         .expect("a JSON value serializes");
     String::from_utf8(out).expect("serde_json writes UTF-8")
+}
+
+pub fn request_key(id: Option<&Value>) -> Option<String> {
+    match id? {
+        Value::String(text) => Some(format!("string:{text}")),
+        number @ Value::Number(_) => Some(format!("number:{}", stringify(number))),
+        _ => None,
+    }
 }
 
 struct Utf16Counter(usize);

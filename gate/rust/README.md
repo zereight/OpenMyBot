@@ -14,8 +14,9 @@ A Rust port of `server/mcp-gate.ts`, the process that sits between an engine and
 | Stopping the upstream and everything below it on SIGTERM, SIGINT and end of input | ported (macOS `ps`) |
 | `OMB_GATE_GUARDRAILS_FILE`: enforced rules, read again for every call | ported |
 | `OMB_GATE_GUARDRAILS_FILE`: a policy with an active log-mode rule | not ported: the gate exits 1, and a policy that gains one mid-session blocks every call |
+| `OMB_MCP_LIST_CACHE`, `OMB_MCP_LIST_WAIT_MS`: answering the handshake and lists from the server's last answers while it starts | ported |
 | `OMB_GATE_SEARCH`, `OMB_GATE_APPS` | not ported: the gate exits 1 naming the setting |
-| `OMB_TOOL_SCHEMA_PROFILE`, `OMB_TOOL_LIMIT`, `OMB_TOOL_LIST_SHARE`, `OMB_TOOL_LIST_RECORD`, `OMB_MCP_LIST_CACHE` | not ported: the gate exits 1 naming the setting |
+| `OMB_TOOL_SCHEMA_PROFILE`, `OMB_TOOL_LIMIT`, `OMB_TOOL_LIST_SHARE`, `OMB_TOOL_LIST_RECORD` | not ported: the gate exits 1 naming the setting |
 
 A setting that is not ported never degrades to pass-through.
 
@@ -25,6 +26,7 @@ A setting that is not ported never degrades to pass-through.
 - A held result is kept as its text and parsed when queried; `server/mcp-gate.ts` keeps the parsed value.
 - Numbers are written as `serde_json` writes them, except that a whole float is written without a fraction, as `JSON.stringify` does.
 - An object key that looks like an integer keeps its place in what the gate writes; `JSON.parse` moves such keys first. A guardrail reads a call's arguments in `JSON.parse`'s order.
+- A request that waits for a slow server gives up on the gate's own clock, read in whole milliseconds; a wait over 2^31 ms is kept as given, where `setTimeout` fires at once.
 - A guardrail's regex runs on `regress`, an ECMAScript regex engine, over UTF-8. A pattern `new RegExp` accepts and `regress` does not makes the policy invalid, which blocks; a pattern that tells the two halves of a surrogate pair apart can answer differently.
 
 ## Measured
@@ -45,15 +47,16 @@ cargo fmt --manifest-path gate/rust/Cargo.toml --check
 cargo clippy --manifest-path gate/rust/Cargo.toml --all-targets -- -D warnings
 
 # The gate's own tests, run against the Rust binary. The tests for a setting that is not ported fail.
-OMB_GATE_BIN=$PWD/gate/rust/target/release/omb-gate pnpm exec vitest run server/mcp-gate.test.ts
+OMB_GATE_BIN=$PWD/gate/rust/target/release/omb-gate pnpm exec vitest run server/mcp-gate.test.ts server/mcp-list-front.proxies.test.ts
 
 # The same generated frames through both gates, compared byte for byte.
 node scripts/gate-parity.mjs
 ```
 
-Tool selection and guardrails are decided by two implementations until the TypeScript ones are deleted. A vectors file holds the answers both must give, checked on each side:
+Tool selection, guardrails and the saved lists are decided by two implementations until the TypeScript ones are deleted. A vectors file holds the answers both must give, checked on each side:
 
 | | TypeScript | Rust |
 |---|---|---|
 | `shared/tool-scope.vectors.json` | `tool-scope-vectors.test.ts` checks `tool-scope.ts` | `tests/tool_scope_vectors.rs` checks `src/scope.rs` |
 | `shared/tool-guardrails.vectors.json` | `tool-guardrails-vectors.test.ts` checks `tool-guardrails.ts` | `tests/guardrail_vectors.rs` checks `src/guardrails.rs` |
+| `server/mcp-list-front.vectors.json` | `mcp-list-front-vectors.test.ts` checks `mcp-list-front.ts` | `tests/list_front_vectors.rs` checks `src/list_front.rs` |

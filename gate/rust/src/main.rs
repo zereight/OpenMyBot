@@ -11,7 +11,8 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use omb_gate::guardrails::{blocking_rule, format_block, read_policy_file};
-use omb_gate::json::{stringify, utf16_len};
+use omb_gate::json::{request_key, stringify, utf16_len};
+use omb_gate::list_front::{DEFAULT_WAIT_MS, ListFront, Out, secret_values};
 use omb_gate::scope::{ToolScope, allows_tool, is_server_name, parse_tool_scope};
 use omb_gate::shape::{ResultStore, answer_query, query_tool};
 use omb_gate::tree::{TreeProcess, descendants_of, signal_tree, stop_tree};
@@ -36,12 +37,11 @@ const GATE_ENV_KEYS: [&str; 11] = [
     "OMB_GATE_APPS",
 ];
 const UNPORTED_GATE_SETTINGS: [&str; 2] = ["OMB_GATE_SEARCH", "OMB_GATE_APPS"];
-const UNPORTED_PROCESS_SETTINGS: [&str; 5] = [
+const UNPORTED_PROCESS_SETTINGS: [&str; 4] = [
     "OMB_TOOL_SCHEMA_PROFILE",
     "OMB_TOOL_LIMIT",
     "OMB_TOOL_LIST_SHARE",
     "OMB_TOOL_LIST_RECORD",
-    "OMB_MCP_LIST_CACHE",
 ];
 const UPSTREAM_HIDDEN: [&str; 4] = [
     "OMB_TOOL_LIST_SHARE",
@@ -270,14 +270,6 @@ fn sweep_spill(dir: &str) {
     }
 }
 
-fn request_key(id: Option<&Value>) -> Option<String> {
-    match id? {
-        Value::String(text) => Some(format!("string:{text}")),
-        number @ Value::Number(_) => Some(format!("number:{}", stringify(number))),
-        _ => None,
-    }
-}
-
 fn is_text_block(block: &Value) -> bool {
     block.get("type").and_then(Value::as_str) == Some("text")
         && block.get("text").is_some_and(Value::is_string)
@@ -370,20 +362,12 @@ struct Gate {
     app_only: HashSet<String>,
     output_schemas: HashMap<String, bool>,
     upstream: Option<ChildStdin>,
+    outbox: Vec<String>,
 }
 
 impl Gate {
-    fn out(&self, line: &str) {
-        let mut stdout = std::io::stdout().lock();
-        if stdout
-            .write_all(line.as_bytes())
-            .and_then(|()| stdout.write_all(b"\n"))
-            .and_then(|()| stdout.flush())
-            .is_err()
-        {
-            drop(stdout);
-            leave(0);
-        }
+    fn out(&mut self, line: &str) {
+        self.outbox.push(line.to_owned());
     }
 
     fn forward(&mut self, line: &str) {
@@ -395,7 +379,7 @@ impl Gate {
         }
     }
 
-    fn reject(&self, id: Option<&Value>, code: i64, message: &str) {
+    fn reject(&mut self, id: Option<&Value>, code: i64, message: &str) {
         let id = if request_key(id).is_some() {
             id.cloned()
         } else {
@@ -406,7 +390,7 @@ impl Gate {
         ));
     }
 
-    fn tool_error(&self, id: Option<&Value>, text: &str) {
+    fn tool_error(&mut self, id: Option<&Value>, text: &str) {
         let id = request_key(id).and(id);
         self.out(&stringify(&json!({ "jsonrpc": "2.0", "id": id, "result": { "isError": true, "content": [{ "type": "text", "text": text }] } })));
     }
@@ -903,40 +887,105 @@ fn read_lines(
     });
 }
 
-fn run(mut gate: Gate, events: Receiver<Event>) -> ! {
-    let mut deadline: Option<Instant> = None;
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|since| since.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn deliver(gate: &mut Gate, front: &mut ListFront, outs: Vec<Out>) {
+    for out in outs {
+        match out {
+            Out::Client(line) => {
+                let mut stdout = std::io::stdout().lock();
+                if stdout
+                    .write_all(line.as_bytes())
+                    .and_then(|()| stdout.write_all(b"\n"))
+                    .and_then(|()| stdout.flush())
+                    .is_err()
+                {
+                    drop(stdout);
+                    leave(0);
+                }
+            }
+            Out::Server(line) => gate.client_frame(&line),
+            Out::Listed => gate.note_tools_listed(),
+        }
+        drain(gate, front);
+    }
+}
+
+fn drain(gate: &mut Gate, front: &mut ListFront) {
+    for line in std::mem::take(&mut gate.outbox) {
+        let outs = front.from_server(&line, now_ms());
+        deliver(gate, front, outs);
+    }
+}
+
+fn upstream_gone(gate: &mut Gate, front: &mut ListFront, code: i32) -> ! {
+    let outs = front.ended();
+    deliver(gate, front, outs);
+    leave(code)
+}
+
+fn run(mut gate: Gate, mut front: ListFront, events: Receiver<Event>) -> ! {
+    let mut shutdown: Option<Instant> = None;
     let mut exited: Option<i32> = None;
     let mut upstream_ended = false;
     loop {
-        let event = match deadline {
+        let give_up = front
+            .next_deadline()
+            .map(|at| Instant::now() + Duration::from_millis(at.saturating_sub(now_ms())));
+        let wake = match (shutdown, give_up) {
+            (Some(shutdown), Some(give_up)) => Some(shutdown.min(give_up)),
+            (shutdown, give_up) => shutdown.or(give_up),
+        };
+        let event = match wake {
             None => events.recv().map_err(|_| RecvTimeoutError::Disconnected),
             Some(at) => events.recv_timeout(at.saturating_duration_since(Instant::now())),
         };
         match event {
-            Ok(Event::Client(line)) => gate.client_frame(&line),
-            Ok(Event::Upstream(line)) => gate.upstream_frame(&line),
+            Ok(Event::Client(line)) => {
+                let outs = front.from_client(&line, now_ms());
+                deliver(&mut gate, &mut front, outs);
+            }
+            Ok(Event::Upstream(line)) => {
+                gate.upstream_frame(&line);
+                drain(&mut gate, &mut front);
+            }
             Ok(Event::ClientEnded) => {
                 gate.upstream = None;
                 capture_tree();
-                deadline = Some(deadline.map_or(Instant::now() + END_OF_INPUT_GRACE, |at| {
+                shutdown = Some(shutdown.map_or(Instant::now() + END_OF_INPUT_GRACE, |at| {
                     at.min(Instant::now() + END_OF_INPUT_GRACE)
                 }));
             }
             Ok(Event::UpstreamEnded) => {
                 upstream_ended = true;
                 if let Some(code) = exited {
-                    leave(code);
+                    upstream_gone(&mut gate, &mut front, code);
                 }
             }
             Ok(Event::Exited(code)) => {
                 if upstream_ended {
-                    leave(code);
+                    upstream_gone(&mut gate, &mut front, code);
                 }
                 exited = Some(code);
-                deadline = Some(Instant::now() + LAST_FRAMES_GRACE);
+                shutdown = Some(Instant::now() + LAST_FRAMES_GRACE);
             }
             Ok(Event::Signalled) => leave(0),
-            Err(_) => leave(exited.unwrap_or(0)),
+            Err(RecvTimeoutError::Timeout) => {
+                if shutdown.is_some_and(|at| at <= Instant::now()) {
+                    match exited {
+                        Some(code) => upstream_gone(&mut gate, &mut front, code),
+                        None => leave(0),
+                    }
+                }
+                let outs = front.tick(now_ms());
+                deliver(&mut gate, &mut front, outs);
+            }
+            Err(RecvTimeoutError::Disconnected) => leave(exited.unwrap_or(0)),
         }
     }
 }
@@ -993,6 +1042,39 @@ fn main() {
     if !spill_dir.is_empty() {
         sweep_spill(&spill_dir);
     }
+
+    let secrets = {
+        let mut env: HashMap<String, String> = std::env::vars_os()
+            .map(|(name, value)| {
+                (
+                    name.to_string_lossy().into_owned(),
+                    value.to_string_lossy().into_owned(),
+                )
+            })
+            .collect();
+        env.extend(spec.env.iter().cloned());
+        if let Some(upstream) = gate_env.get("OMB_GATE_UPSTREAM") {
+            env.insert("OMB_GATE_UPSTREAM".into(), upstream.clone());
+        }
+        secret_values(
+            env.iter()
+                .map(|(name, value)| (name.as_str(), value.as_str())),
+        )
+    };
+    let wait_ms = Some(js_number(
+        std::env::var("OMB_MCP_LIST_WAIT_MS").ok().as_ref(),
+    ))
+    .filter(|wait| wait.is_finite() && *wait > 0.0)
+    .unwrap_or(DEFAULT_WAIT_MS);
+    let front = ListFront::new(
+        std::env::var_os("OMB_MCP_LIST_CACHE")
+            .filter(|file| !file.is_empty())
+            .map(Into::into),
+        "This tool server",
+        secrets,
+        wait_ms,
+        now_ms(),
+    );
 
     let (command, args) = resolve_spawn(&spec.command, spec.args);
     let mut upstream = Command::new(&command);
@@ -1080,7 +1162,9 @@ fn main() {
             app_only: HashSet::new(),
             output_schemas: HashMap::new(),
             upstream: stdin,
+            outbox: Vec::new(),
         },
+        front,
         received,
     )
 }
