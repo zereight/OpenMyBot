@@ -19,6 +19,24 @@ cargo run --release --manifest-path shell/rust/Cargo.toml -- --server dist-serve
 
 The server reads its data folder from `OMB_DATA_DIR` as always, so the shell opens the same data the app does.
 
+## Trying it on your own data
+
+```sh
+node scripts/try-rust-shell.mjs --dry-run   # what would run
+node scripts/try-rust-shell.mjs             # quit the desktop app first
+```
+
+The script runs this checkout's builds on your data folder (`OMB_DATA_DIR`, or `~/.openmausbot`). It refuses while
+another OpenMyBot has the folder open or the port is taken, and names the build command for whatever is not built.
+Before the shell starts, the folder's top-level `.json` files are copied to `backups/try-rust-shell-<time>` inside it.
+Closing the window, or stopping the script, stops the shell and its server; open the desktop app again to go back.
+
+- The server is this checkout's, not the installed app's: starting it is the same step as updating the app.
+  Routines due at start run, and idle threads are archived, as at any start.
+- The app's bundled tools (`OMB_RESOURCES_PATH`: browser engine, DuckDB, Android tools) are not handed over; the
+  server falls back as it does when run from source.
+- Everything under "What it does not do yet" applies to your own data too.
+
 ## Saved keys
 
 The desktop app keeps pasted keys in `credentials.bin` in its own folder, encrypted by Electron's `safeStorage`
