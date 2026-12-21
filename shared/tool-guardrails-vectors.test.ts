@@ -69,7 +69,7 @@ const calls: Array<{ server: string; name: string; args: unknown }> = [
   ...[{ url: "https://prod.example" }, { URL: "PROD" }, { link: "prod" }, { options: { url: ["x", "prod"] } }, { url: { nested: { deeper: "prod" } } }, { target: { host: "prod" } },
     { Target: [{ HOST: "prod" }, { host: "x" }] }, { target: { host: { name: "prod" } } }, { host: "prod" }, { "target.host": "prod" },
     { port: 8080 }, { port: 8080.0 }, { port: "8080" }, { port: 1e21 }, { port: 1.5e-7 }, { port: 0.000001 }, { port: -2 }, { port: -0 }, { port: true }, { port: null }, { port: [8080] },
-    { port: 123456789012345678901 }, { port: { value: 8080 } },
+    { port: 1.2345678901234568e20 }, { port: { value: 8080 } },
     { b: "second", a: "first" }, { a: "first", b: "second" }, { 2: "second", 1: "first" }, { x: "second", 0: "first" }, { "01": "first", 1: "second" }, { 4294967295: "first", 1: "second" },
     { items: ["first", "second"] }, { a: "first", b: { c: "second" } }, { a: "", b: "first", c: 5, d: "second" },
     nested(11, "needle"), nested(12, "needle"), nested(13, "needle"), Array.from({ length: 510 }, () => "x").concat("needle"), Array.from({ length: 511 }, () => "x").concat("needle"),
