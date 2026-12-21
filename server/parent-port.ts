@@ -72,14 +72,23 @@ export function createParentDispatcher(port: ParentPortLike, options: { defer?: 
   };
 }
 
-type ChildChannel = { send?: (message: object) => unknown; on(event: "message", listener: (data: unknown) => void): unknown };
+type ChildChannel = {
+  send?: (message: object) => unknown;
+  on(event: "message", listener: (data: unknown) => void): unknown;
+  once(event: "disconnect", listener: () => void): unknown;
+};
 
 /** Node's child channel as the desktop port, claimed once by the server a shell started with OMB_DESKTOP_CHANNEL=child. */
-export function claimChildChannel(child: ChildChannel, env: NodeJS.ProcessEnv): ParentPortLike | undefined {
+export function claimChildChannel(
+  child: ChildChannel,
+  env: NodeJS.ProcessEnv,
+  shellGone: () => void = () => { process.kill(process.pid, "SIGTERM"); },
+): ParentPortLike | undefined {
   const named = env.OMB_DESKTOP_CHANNEL === "child";
   delete env.OMB_DESKTOP_CHANNEL;
   const send = child.send?.bind(child);
   if (!named || !send) return undefined;
+  child.once("disconnect", shellGone);
   return {
     on(_event, listener) { child.on("message", (data) => listener({ data })); },
     postMessage(message) { send(message); },
