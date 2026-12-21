@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import { DATA_TOOLS } from "../data/tools.ts";
 import { ToolDirectory, type CatalogTool } from "../mcp-directory.ts";
 import { fitToolList } from "../mcp-tool-schema.ts";
+import { expectOwnServersAsGates } from "../testing/own-servers-as-gates.ts";
 import { MCP_GATE, SPAWNED_PROXIES } from "../proxy-paths.ts";
 import { TOOL_SHARE_HEADER } from "../routes/own-mcp-http-path.ts";
 import { cliDrops } from "../testing/cli-tool-drop.ts";
@@ -309,7 +310,9 @@ describe("the session's tool budget over every server", () => {
       else expect(envOf(browser)[TOOL_SCHEMA_PROFILE_ENV]).toMatch(/^listShare:\d+$/);
       expect(Number(envOf(sent.find((server) => server.name === "composio")!)[TOOL_LIST_SHARE_ENV])).toBeGreaterThan(0);
     }
-    expect(acpSessionMcpServers(session, "stdio", { agentInfo: { name: "antigravity-acp" } }, antigravityCliTakesHttpMcp, antigravityCliToolBudget)).toBe(session);
+    expectOwnServersAsGates(acpSessionMcpServers(session, "stdio", { agentInfo: { name: "antigravity-acp" } }, antigravityCliTakesHttpMcp, antigravityCliToolBudget), session);
+    const gated = acpSessionMcpServers(session, "stdio", init, antigravityCliTakesHttpMcp, antigravityCliToolBudget).find((server) => server.name === "browser")!;
+    expect(JSON.parse(envOf(gated).OMB_GATE_UPSTREAM!).remote.headers[TOOL_SHARE_HEADER]).toMatch(/^listShare:\d+$/);
   });
 
   it("is within the budget in the definitions the CLI writes, every own list included", () => {

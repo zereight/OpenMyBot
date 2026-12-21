@@ -1304,7 +1304,9 @@ describe("ACP turns (fake CLI)", () => {
       expect(sent[1]).toEqual({ name: "notes", command: process.execPath, args: ["/tmp/notes-mcp.js"], env: [] });
       expect(sent[0]).toEqual(form === "url"
         ? { type: "http", name: "browser", url: `${harness}/api/internal/mcp-http/browser`, headers: [{ name: "authorization", value: "Bearer synthetic-browser-capability" }] }
-        : { name: "browser", command: process.execPath, args: browser.args, env: [{ name: "OMB_HARNESS_URL", value: harness }, { name: "OMB_MCP_TOKEN_BROWSER", value: "synthetic-browser-capability" }] });
+        : { name: "browser", command: MCP_GATE, args: [], env: [{ name: "OMB_HARNESS_URL", value: harness }, { name: "OMB_MCP_TOKEN_BROWSER", value: "synthetic-browser-capability" },
+          { name: "OMB_GATE_NAME", value: "browser" }, { name: "OMB_GATE_BUDGET", value: "0" },
+          { name: "OMB_GATE_UPSTREAM", value: JSON.stringify({ command: process.execPath, args: browser.args, env: {}, remote: { type: "http", url: `${harness}/api/internal/mcp-http/browser`, headers: { authorization: "Bearer synthetic-browser-capability" } } }) }] });
       const { env } = JSON.parse(readFileSync(dump, "utf8")) as { env: Record<string, string> };
       if (setting !== "0") for (const name of ["NO_PROXY", "no_proxy"]) expect(env[name]!.split(",")).toEqual(expect.arrayContaining(["127.0.0.1", "localhost", "::1"]));
     } finally {

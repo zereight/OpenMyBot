@@ -16,7 +16,7 @@ import { TOOL_BRIDGE_ENV } from "./drivers/agents-bridge.ts";
 import { mountChatTools, type ChatToolSession } from "./drivers/chat-mcp-tools.ts";
 import { buildMcpServers } from "./drivers/pi-mcp-servers.ts";
 import { turnStdioMcpServers } from "./drivers/turn-mcp.ts";
-import { gateServer } from "./mcp-gate-config.ts";
+import { gateServer, ownServerAsGate } from "./mcp-gate-config.ts";
 import { MCP_GATE } from "./proxy-paths.ts";
 import { waitForExit } from "./testing/cleanup.ts";
 import { childEnv } from "./testing/omb-env.ts";
@@ -182,6 +182,20 @@ describe("every mount that puts a selection in front of the agents server", () =
 });
 
 describe("the gate and the proxy as processes", () => {
+  it("an engine that only starts commands gets the agents server as the gate alone, which lists it to the mount's tool limit", async () => {
+    const whole = ownServerAsGate({ name: "agents", ...BRIDGED, env: { ...BRIDGED.env, [TOOL_BRIDGE_ENV]: "0" } })!;
+    expect(whole.command).toBe(MCP_GATE);
+    await withServer(whole, async (ask) => {
+      expect((await ask("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fixture", version: "1" } })).error).toBeUndefined();
+      const names = namesOf(await ask("tools/list"));
+      expect(names).toEqual(expect.arrayContaining(["coordinate_bots", "list_bots"]));
+      await withServer(ownServerAsGate({ name: "agents", ...BRIDGED, env: { ...BRIDGED.env, [TOOL_BRIDGE_ENV]: "0", OMB_TOOL_LIMIT: "3", OMB_MCP_TEXT_ONLY: "1" } })!, async (limited) => {
+        expect(namesOf(await limited("tools/list"))).toEqual(names.slice(0, 3));
+      });
+    });
+    expect(ownServerAsGate({ name: "notes", command: "npx", args: ["notes"], env: {} })).toBeNull();
+  });
+
   it("a deny over a proxy that was asked to bridge: no bridge tools, the denied tool refused, use_tool unknown", async () => {
     // The reproduction from the review: before the mount unbridged the
     // proxy, use_tool({ name: "vm_exec" }) passed this gate and ran.

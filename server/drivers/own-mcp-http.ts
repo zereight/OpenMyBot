@@ -7,6 +7,7 @@
 // port is the box's bridge to the harness gate (bot-box/harness-gate.ts), which passes /api/internal/ only, and the box
 // keeps loopback out of its egress proxy (NO_PROXY).
 import { botBox } from "../bot-box/box.ts";
+import { ownServerAsGate } from "../mcp-gate-config.ts";
 import { withSessionToolBudget } from "./session-tool-budget.ts";
 import { acpOwnServersOverHttp, ownMcpOverHttp, type AcpMcpServer } from "./turn-mcp.ts";
 
@@ -79,10 +80,16 @@ export function acpAgentTakesHttpMcp(init: unknown): boolean {
  * the session's agent takes them, by its `initialize` answer or, for an agent that takes them without saying so, by
  * `takesUnadvertised`. Deciding here, after `initialize`, lets an agent's first session use the URL form too. An agent
  * with a session-wide budget for tool definitions (`toolBudget`, by its `initialize` answer) has every server OpenMyBot
- * serves or relays share it out, by URL or stdio alike. */
+ * serves or relays share it out, by URL or stdio alike. An agent that only starts commands gets each own server as the
+ * gate that reaches its endpoint (mcp-gate-config.ts), made last so every share and limit above is already in the mount. */
 export function acpSessionMcpServers(servers: AcpMcpServer[], transport: AcpOwnMcpTransport, init: unknown,
   takesUnadvertised?: (init: unknown) => boolean, toolBudget?: (init: unknown) => number | undefined): AcpMcpServer[] {
   const budget = toolBudget?.(init);
   const shared = budget === undefined ? servers : withSessionToolBudget(servers, budget);
-  return transport === "advertised" && (acpAgentTakesHttpMcp(init) || takesUnadvertised?.(init) === true) ? acpOwnServersOverHttp(shared) : shared;
+  if (transport === "advertised" && (acpAgentTakesHttpMcp(init) || takesUnadvertised?.(init) === true)) return acpOwnServersOverHttp(shared);
+  return shared.map((server) => {
+    if (!("command" in server)) return server;
+    const gate = ownServerAsGate({ ...server, env: Object.fromEntries(server.env.map(({ name, value }) => [name, value])) });
+    return gate ? { name: server.name, command: gate.command, args: gate.args, env: Object.entries(gate.env).map(([name, value]) => ({ name, value })) } : server;
+  });
 }

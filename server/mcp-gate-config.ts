@@ -239,6 +239,26 @@ export function gateServer(input: {
   };
 }
 
+/** One of OpenMyBot's own servers as an engine that only starts commands gets it: the gate alone, reaching the server at
+ * its endpoint in the app, in place of a Node proxy process. Made last, from the mount as every earlier step left it, so
+ * the endpoint is told the mount's tool limit and share. Null for any other server, a harness on another computer, or
+ * under OMB_OWN_MCP_STDIO=1. */
+export function ownServerAsGate(server: { name: string; command: string; args: string[]; env: Record<string, string> }): { command: string; args: string[]; env: Record<string, string> } | null {
+  if (process.env.OMB_OWN_MCP_STDIO === "1" || !existsSync(MCP_GATE)) return null;
+  const own = ownMcpOverHttp(server);
+  if (!own) return null;
+  return {
+    command: MCP_GATE,
+    args: [],
+    env: {
+      ...server.env,
+      OMB_GATE_NAME: server.name,
+      OMB_GATE_BUDGET: "0",
+      OMB_GATE_UPSTREAM: JSON.stringify({ command: server.command, args: server.args, env: {}, remote: { type: "http", url: own.url, headers: own.headers } }),
+    },
+  };
+}
+
 /** The gate's settings as a mount carries them, in its env or in its private record. */
 function gateSettings(spec: unknown): Record<string, unknown> | undefined {
   const { command, args, env } = (spec ?? {}) as { command?: unknown; args?: unknown; env?: Record<string, string> };
