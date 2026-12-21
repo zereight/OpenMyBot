@@ -467,6 +467,17 @@ describe("mcp-gate", () => {
     expect(lines).toEqual([]);
   });
 
+  it("reads frames nested thousands of levels deep on a restricted connection", async () => {
+    const nested = (depth: number) => `${'{"child":'.repeat(depth)}"leaf"${"}".repeat(depth)}`;
+    const rows = Array.from({ length: 300 }, (_, i) => ({ id: `p${i}`, blurb: "x".repeat(300) }));
+    const text = `{"rows":${JSON.stringify(rows)},"tree":${nested(2_000)}}`;
+    start({ content: [{ type: "text", text }], structuredContent: JSON.parse(nested(2_000)) }, { OMB_GATE_TOOL_SCOPE: JSON.stringify({ allow: ["mcp:shop:*"] }) });
+    gate!.stdin.write(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"tree","arguments":${nested(2_000)}}}\n`);
+    const answer = JSON.parse(await nextLine());
+    expect(answer.result.content[0].text.startsWith("⚠️ SHAPED by OpenMyBot:")).toBe(true);
+    expect(readFileSync(join(scratch, "spill", readdirSync(join(scratch, "spill"))[0]!), "utf8")).toBe(text);
+  });
+
   it("rejects invalid call parameters and unreadable client frames locally", async () => {
     start({}, selected, SCOPED_UPSTREAM);
     send({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: ["read"] } });

@@ -1,6 +1,6 @@
 use std::io;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_json::ser::{CompactFormatter, Formatter, Serializer};
 
@@ -25,6 +25,47 @@ pub fn stringify<T: Serialize + ?Sized>(value: &T) -> String {
         .serialize(&mut serializer)
         .expect("a JSON value serializes");
     String::from_utf8(out).expect("serde_json writes UTF-8")
+}
+
+pub const MAX_DEPTH: usize = 5_000;
+pub const STACK_BYTES: usize = 1 << 30;
+
+fn nests_within(text: &str, limit: usize) -> bool {
+    let (mut depth, mut quoted, mut escaped) = (0usize, false, false);
+    for byte in text.bytes() {
+        if quoted {
+            match byte {
+                _ if escaped => escaped = false,
+                b'\\' => escaped = true,
+                b'"' => quoted = false,
+                _ => {}
+            }
+            continue;
+        }
+        match byte {
+            b'"' => quoted = true,
+            b'[' | b'{' => {
+                depth += 1;
+                if depth > limit {
+                    return false;
+                }
+            }
+            b']' | b'}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    true
+}
+
+pub fn parse(text: &str) -> Option<Value> {
+    if !nests_within(text, MAX_DEPTH) {
+        return None;
+    }
+    let mut reader = serde_json::Deserializer::from_str(text);
+    reader.disable_recursion_limit();
+    let value = Value::deserialize(&mut reader).ok()?;
+    reader.end().ok()?;
+    Some(value)
 }
 
 pub fn request_key(id: Option<&Value>) -> Option<String> {

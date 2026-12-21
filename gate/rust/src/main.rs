@@ -20,7 +20,7 @@ use omb_gate::directory::{
 };
 use omb_gate::guardrail_log::record_observations;
 use omb_gate::guardrails::{evaluate, format_block, read_policy_file};
-use omb_gate::json::{is_js_space, request_key, stringify, utf16_len};
+use omb_gate::json::{STACK_BYTES, is_js_space, parse, request_key, stringify, utf16_len};
 use omb_gate::list_front::{DEFAULT_WAIT_MS, ListFront, Out, secret_values};
 use omb_gate::list_share::{fit_tool_list_to_share, is_tool, unfit_note};
 use omb_gate::schema_fit::{Profile, fit_tool_list, profile as schema_profile};
@@ -549,7 +549,7 @@ impl Gate {
             .join("\n");
         let path = self.spill(tool, &whole);
         let mut parsed = if texts.len() == 1 {
-            serde_json::from_str::<Value>(&whole).ok()
+            parse(&whole)
         } else {
             None
         };
@@ -635,11 +635,11 @@ impl Gate {
         let restricted = self.scope.is_some() || self.guardrails_file.is_some();
         let mut message: Option<Json> = None;
         if !line.trim().is_empty() {
-            match serde_json::from_str::<Value>(line) {
-                Ok(Value::Object(record)) => message = Some(record),
-                Ok(_) => {}
-                Err(_) if restricted => return self.reject(None, -32700, "Invalid JSON-RPC frame"),
-                Err(_) => {}
+            match parse(line) {
+                Some(Value::Object(record)) => message = Some(record),
+                Some(_) => {}
+                None if restricted => return self.reject(None, -32700, "Invalid JSON-RPC frame"),
+                None => {}
             }
             if restricted
                 && message
@@ -884,14 +884,14 @@ impl Gate {
             return;
         }
         let restricted = self.scope.is_some();
-        let mut message = match serde_json::from_str::<Value>(line) {
-            Ok(Value::Object(record))
+        let mut message = match parse(line) {
+            Some(Value::Object(record))
                 if !restricted || record.get("jsonrpc").and_then(Value::as_str) == Some("2.0") =>
             {
                 record
             }
-            Ok(_) if restricted => fail("invalid upstream frame on a restricted connection"),
-            Err(_) if restricted => fail("unreadable upstream frame on a restricted connection"),
+            Some(_) if restricted => fail("invalid upstream frame on a restricted connection"),
+            None if restricted => fail("unreadable upstream frame on a restricted connection"),
             _ => return self.out(line),
         };
         let id = if message.get("method").is_some_and(Value::is_string) {
@@ -1291,6 +1291,15 @@ fn run(mut gate: Gate, mut front: ListFront, events: Receiver<Event>) -> ! {
 }
 
 fn main() {
+    let gate = thread::Builder::new()
+        .stack_size(STACK_BYTES)
+        .spawn(start)
+        .unwrap_or_else(|error| fail(&format!("could not start: {error}")));
+    let _ = gate.join();
+    exit(1);
+}
+
+fn start() {
     let gate_env = gate_environment();
     let _ = NAME.set(
         gate_env

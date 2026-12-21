@@ -267,8 +267,8 @@ fn same_json(a: &Value, b: &Value) -> bool {
 }
 
 fn parse(line: &str) -> Option<Json> {
-    match serde_json::from_str::<Value>(line) {
-        Ok(Value::Object(record)) => Some(record),
+    match crate::json::parse(line) {
+        Some(Value::Object(record)) => Some(record),
         _ => None,
     }
 }
