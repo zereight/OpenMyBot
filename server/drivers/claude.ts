@@ -15,7 +15,7 @@ import { claudeSignIn, readClaudeAccount, type ClaudeAccountRead } from "./claud
 import { CLAUDE_SESSION_TITLE, ClaudeInput, claudeSpawner, loadClaudeSdk, runClaudeOnce, withoutCanUseToolShadowedWarning, type ClaudeChild, type ClaudeQuery, type ClaudeQueryOptions, type SDKUserMessage } from "./claude-sdk.ts";
 import { ASK_SERVER, ASK_TOOL, claudeAskServer, claudeAsks, claudeCanUseTool, type Ask, type ClaudeAsks } from "./claude-asks.ts";
 import { projectMcpServers } from "./claude-project-mcp.ts";
-import { browserGuardHookSettings, mergeHookSettings, toolGuardHookSettings } from "./claude-hook-settings.ts"; import { botSettingsFor, folderSettingsEnv, withBotSettings } from "./claude-bot-settings.ts"; import { withoutSessionNaming } from "./claude-session-naming.ts"; import { builtHookHelper, claudeHookSettings, resolveClaudeConfigDir, withUserClaudeHooks } from "./claude-hooks.ts"; import { withCarriedAttribution } from "./claude-attribution.ts"; import { turnGuardrailFiles } from "./tool-guardrails-runtime.ts";
+import { browserGuardHookSettings, mergeHookSettings, toolGuardHookSettings } from "./claude-hook-settings.ts"; import { botSettingsFor, folderSettingsEnv, withBotSettings } from "./claude-bot-settings.ts"; import { withoutSessionNaming } from "./claude-session-naming.ts"; import { claudeHookSettings, resolveClaudeConfigDir, withUserClaudeHooks } from "./claude-hooks.ts"; import { withCarriedAttribution } from "./claude-attribution.ts"; import { turnGuardrailFiles } from "./tool-guardrails-runtime.ts";
 import { claudeBilling, claudeCallUsage } from "./claude-billing.ts";
 import { claudeAuthFailure, claudeAuthRecovery, claudeOAuthExpired, readRefusalFrame, refusedSignedOut, type RefusalRead } from "./claude-auth-recovery.ts"; import { sumNativeTurnResults, type NativeTurnResult } from "./claude-turn-result.ts"; import { AWS_CREDENTIAL_ENV_KEYS, bedrockResultError, withBedrockCredentialError } from "./claude-bedrock-aws.ts";
 import { CLAUDE_MODEL_ID, STATIC_CLAUDE_MODELS, claudeModelExtras, currentEngineCatalog, endpointContextWindowsField, endpointModelCatalog, withCliVersionGate } from "./claude-model-extras.ts";
@@ -60,7 +60,7 @@ import { appendNative } from "./native.ts";
 import type { KeepWarmContract } from "./claude-keepwarm.ts"; import { claudeForks } from "./claude-warm-summary.ts";
 import { BACKGROUND_CALL_TIMEOUT_MS, backgroundCallOptions, backgroundIsolated } from "./claude-background.ts"; import { CLAUDE_BUNDLED_SKILL_LISTING } from "./claude-bundled-skills.ts"; import { botBox } from "../bot-box/box.ts"; import { withEndpointFolder } from "./claude-endpoint-folder.ts";
 import { permissionLaunchCwd, shellRequest } from "./permission-command.ts"; import { readToolPaths } from "../own-file-reads.ts";
-import { SPAWNED_PROXIES } from "../proxy-paths.ts"; import { OWN_APPS_SERVER } from "../../shared/own-apps.ts";
+import { builtHookHelper, SPAWNED_PROXIES } from "../proxy-paths.ts"; import { OWN_APPS_SERVER } from "../../shared/own-apps.ts";
 import { isOwnScreenToolName, ownScreenMounts } from "../mcp-tool-images.ts"; import { claudeToolDraft } from "./tool-progress.ts"; import { redactSecretsInText } from "../../shared/redact.ts"; import { foldTranscriptImages, imageFoldTarget, transcriptImagesOver } from "./claude-transcript-images.ts"; import { claudeSubagentFrame, createClaudeSubagents, handleClaudeUserFrame } from "./claude-subagents.ts";
 import {
   ASK_USER_QUESTION_TOOL,
@@ -256,7 +256,7 @@ export function readClaudeModelCatalog(env: Record<string, string | undefined> =
   return { default: official.default, options };
 }
 
-const BROWSER_GUARD_PATH = SPAWNED_PROXIES.browserGuard, TOOL_GUARD_PATH = SPAWNED_PROXIES.toolGuard;
+const BROWSER_GUARD_PATH = SPAWNED_PROXIES.browserGuard;
 const DWEB_PROXY_PATH = SPAWNED_PROXIES.dweb;
 // In the packaged app process.execPath is the Electron binary; this makes it run as plain node.
 const NODE_ENV_FLAG = { ELECTRON_RUN_AS_NODE: "1" };
@@ -832,12 +832,12 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
         env.OMB_HOOK_URL = hooks.url;
         env.OMB_HOOK_TOKEN_FILE = hookTokenPath;
       }
-      if ((browserGuard || guardrails.rulesPath) && process.versions.electron) env.ELECTRON_RUN_AS_NODE = "1";
+      if (browserGuard && process.versions.electron) env.ELECTRON_RUN_AS_NODE = "1";
       // Every MCP server without alwaysLoad loads on demand behind ToolSearch (claude-tool-search.ts).
       const own: Record<string, unknown> = { ...authSettings, env: { ...authSettings.env, ENABLE_TOOL_SEARCH: toolSearch, ...(isolated ? CLAUDE_OWN_MEMORY_OFF : {}) } };
       // Project-only settings still find the personal memory and rules via ancestors when the bot lives under HOME.
       if (isolated) Object.assign(own, { claudeMdExcludes: [join(homedir(), ".claude", "CLAUDE.md"), join(homedir(), ".claude", "rules", "**")], skillOverrides: { ...CLAUDE_BUNDLED_SKILL_LISTING } });
-      const ownHooks = mergeHookSettings(hooks ? claudeHookSettings(builtHookHelper()) : undefined, browserGuard ? browserGuardHookSettings(BROWSER_GUARD_PATH) : undefined, guardrails.rulesPath ? toolGuardHookSettings(TOOL_GUARD_PATH, guardrails.rulesPath) : undefined);
+      const ownHooks = mergeHookSettings(hooks ? claudeHookSettings(builtHookHelper()) : undefined, browserGuard ? browserGuardHookSettings(BROWSER_GUARD_PATH) : undefined, guardrails.rulesPath ? toolGuardHookSettings(builtHookHelper(), guardrails.rulesPath) : undefined);
       if (Object.keys(ownHooks).length) own.hooks = ownHooks;
       if (browserGuard || guardrails.rulesPath) own.disableAllHooks = false;
       // OMB_CLAUDE_USER_HOOKS=1: the user's own hooks reach a turn whose setting sources would exclude them. A hook is

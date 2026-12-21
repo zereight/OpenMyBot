@@ -21,7 +21,7 @@ import type {
 import { newEventId, newId } from "../contracts.ts";
 import { augmentedPath } from "../env-path.ts";
 import { describeSpawnFailure, execCli, killCliTree, spawnCli } from "../procs.ts";
-import { SERVER_ROOT, SPAWNED_PROXIES } from "../proxy-paths.ts";
+import { builtHookHelper, SERVER_ROOT } from "../proxy-paths.ts";
 import { redactSecretsInText } from "../redact.ts";
 import { rebuiltSessionNotice } from "../resume-recovery.ts";
 import { commandSummary, toolDetailPreview } from "../tool-summary.ts";
@@ -318,7 +318,7 @@ export const MiniSweAgentDriver: ProviderDriver<MiniConfig> = {
         const volatileNote = halves.stable === null ? "" : selectVolatileNote({ volatile, sections: turn.systemVolatileSections, previousVolatile: session.resume ? state.volatile : undefined, previousSections: session.resume ? state.volatileSections : undefined, mentionTurn: turn.mentionTurn, forceFull: !session.resume });
         const task = volatileNote ? withContextNote(volatileNote, session.text) : session.text;
         const guard = guardrails.nativeRulesPath
-          ? `ELECTRON_RUN_AS_NODE=1 ${toolGuardShellCommand(SPAWNED_PROXIES.freehandGuard, guardrails.nativeRulesPath, process.platform, process.execPath)}`
+          ? toolGuardShellCommand(builtHookHelper(), "freehand-guard", guardrails.nativeRulesPath)
           : null;
         mkdirSync(MINI_SESSIONS_DIR, { recursive: true, mode: 0o700 });
         const turnFile = join(MINI_SESSIONS_DIR, `${session.sessionId}.turn.json`);

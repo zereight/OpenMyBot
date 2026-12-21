@@ -19,7 +19,7 @@ use omb_gate::directory::{
     searches_catalog,
 };
 use omb_gate::guardrail_log::record_observations;
-use omb_gate::guardrails::{evaluate, format_block, read_policy_file};
+use omb_gate::guardrails::{Tool, format_block, read_policy_file};
 use omb_gate::json::{STACK_BYTES, is_js_space, parse, request_key, stringify, utf16_len};
 use omb_gate::list_front::{DEFAULT_WAIT_MS, ListFront, Out, secret_values};
 use omb_gate::list_share::{fit_tool_list_to_share, is_tool, unfit_note};
@@ -734,12 +734,15 @@ impl Gate {
                         Ok(policy) => {
                             for (target, args) in &targets {
                                 let Some(target) = *target else { continue };
-                                let verdict =
-                                    evaluate(&policy.rules, name(), target, args.unwrap_or(&empty));
+                                let tool = Tool::Mcp {
+                                    server: name(),
+                                    name: target,
+                                };
+                                let verdict = policy.evaluate(tool, args.unwrap_or(&empty));
                                 if let Some(rule) = verdict.blocking {
                                     self.tool_error(raw_id, &format_block(&rule.id, &rule.message));
                                 }
-                                record_observations(policy.log.as_ref(), name(), target, &verdict);
+                                record_observations(policy.log.as_ref(), tool, &verdict);
                                 if verdict.blocking.is_some() {
                                     return;
                                 }

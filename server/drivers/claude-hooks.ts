@@ -1,13 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, normalize } from "node:path";
-
-import { HOOK_HELPER } from "../proxy-paths.ts";
-
-export function builtHookHelper(): string {
-  if (!existsSync(HOOK_HELPER)) throw new Error(`The hook helper is not built (${HOOK_HELPER}). Build it: pnpm build:gate (needs Rust's cargo).`);
-  return HOOK_HELPER;
-}
 
 /** Hooks for the private --settings file. Claude Code runs each command with the event JSON on
  * stdin and applies any hookSpecificOutput it prints. */

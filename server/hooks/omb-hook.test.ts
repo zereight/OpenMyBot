@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { HOOK_HELPER } from "../proxy-paths.ts";
+import { builtHookHelper } from "../proxy-paths.ts";
 import { removeTempDir } from "../testing/cleanup.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "omb-hook-"));
@@ -20,7 +20,7 @@ afterAll(async () => {
 function run(stdin: string, env: Record<string, string>): Promise<{ code: number | null; stdout: string; stderr: string; ms: number }> {
   return new Promise((resolve) => {
     const started = Date.now();
-    const child = spawn(HOOK_HELPER, [], { env: { ...process.env, ...env }, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(builtHookHelper(), [], { env: { ...process.env, ...env }, stdio: ["pipe", "pipe", "pipe"] });
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
     let stdout = "";

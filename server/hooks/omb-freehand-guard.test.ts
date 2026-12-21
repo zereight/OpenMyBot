@@ -1,17 +1,17 @@
 import { spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { builtHookHelper } from "../proxy-paths.ts";
 import { removeTempDir } from "../testing/cleanup.ts";
 
-const HELPER = join(dirname(fileURLToPath(import.meta.url)), "omb-freehand-guard.ts");
+const HELPER = builtHookHelper();
 
 function run(args: string[], stdin: string): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [HELPER, ...args], { stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(HELPER, ["freehand-guard", ...args], { stdio: ["pipe", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
     child.stdout.setEncoding("utf8");

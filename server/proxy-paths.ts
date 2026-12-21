@@ -16,7 +16,12 @@ function rustBinary(name: string): string {
 }
 
 export const MCP_GATE = rustBinary("omb-gate");
-export const HOOK_HELPER = rustBinary("omb-hook");
+const HOOK_HELPER = rustBinary("omb-hook");
+
+export function builtHookHelper(): string {
+  if (!existsSync(HOOK_HELPER)) throw new Error(`The hook helper is not built (${HOOK_HELPER}). Build it: pnpm build:gate (needs Rust's cargo).`);
+  return HOOK_HELPER;
+}
 
 export const SPAWNED_PROXIES = {
   harnessMcp: resolveProxy("harness-mcp-proxy"),
@@ -30,8 +35,6 @@ export const SPAWNED_PROXIES = {
   phone: resolveProxy("drivers/phone-proxy"),
   chatgptPlanToken: resolveProxy("drivers/chatgpt-plan-token-command"),
   browserGuard: resolveProxy("hooks/omb-browser-guard"),
-  toolGuard: resolveProxy("hooks/omb-tool-guard"),
-  freehandGuard: resolveProxy("hooks/omb-freehand-guard"),
   piMcpExtension: resolveProxy("drivers/pi-mcp-extension"),
 } as const;
 

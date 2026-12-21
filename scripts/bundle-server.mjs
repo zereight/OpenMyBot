@@ -67,8 +67,6 @@ const ENTRY_POINTS = [
   "local-computer.ts",
   "local-computer-proxy.ts",
   "hooks/omb-browser-guard.ts",
-  "hooks/omb-tool-guard.ts",
-  "hooks/omb-freehand-guard.ts",
   "container-mcp.ts",
   "vps-container-mcp.ts",
   "connector-proxy.ts",

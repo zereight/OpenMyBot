@@ -9,7 +9,7 @@ use std::{
 use serde_json::json;
 
 use crate::{
-    guardrails::{LogTarget, Verdict},
+    guardrails::{LogTarget, Tool, Verdict},
     json::{cut_at, stringify, utf16_len},
     redact::redact_secrets_in_text,
 };
@@ -82,13 +82,7 @@ pub fn iso_time(unix_ms: u64) -> String {
 }
 
 /// One NDJSON line per log-mode rule the verdict observed, as `server/tool-guardrail-log.ts` writes them.
-pub fn observation_rows(
-    target: &LogTarget,
-    server: &str,
-    name: &str,
-    verdict: &Verdict,
-    at: &str,
-) -> String {
+pub fn observation_rows(target: &LogTarget, tool: Tool, verdict: &Verdict, at: &str) -> String {
     verdict
         .observed
         .iter()
@@ -97,7 +91,7 @@ pub fn observation_rows(
                 "at": at,
                 "botId": target.bot_id,
                 "ruleId": observation.rule_id,
-                "tool": format!("mcp:{server}:{name}"),
+                "tool": tool.label(),
                 "blockedBy": verdict.blocking.map(|rule| rule.id.as_str()),
                 "excerpt": observation_excerpt(&observation.text, observation.index),
             });
@@ -107,12 +101,7 @@ pub fn observation_rows(
 }
 
 /// Appends the rows to the month's file. A write that fails is dropped: a log-mode rule never turns into a block.
-pub fn record_observations(
-    target: Option<&LogTarget>,
-    server: &str,
-    name: &str,
-    verdict: &Verdict,
-) {
+pub fn record_observations(target: Option<&LogTarget>, tool: Tool, verdict: &Verdict) {
     let Some(target) = target else { return };
     if verdict.observed.is_empty() {
         return;
@@ -123,7 +112,7 @@ pub fn record_observations(
             u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
         });
     let at = iso_time(now);
-    let rows = observation_rows(target, server, name, verdict, &at);
+    let rows = observation_rows(target, tool, verdict, &at);
     let _ = DirBuilder::new()
         .recursive(true)
         .mode(0o700)
