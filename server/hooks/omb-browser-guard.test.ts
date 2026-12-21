@@ -1,15 +1,13 @@
 import { spawn } from "node:child_process";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { EXTERNAL_BROWSER_DENIAL } from "./browser-launch-guard.ts";
+import { builtHookHelper } from "../proxy-paths.ts";
 
-const HELPER = join(dirname(fileURLToPath(import.meta.url)), "omb-browser-guard.ts");
+const HELPER = builtHookHelper();
 
 function run(stdin: string, env: Record<string, string> = {}): Promise<{ code: number | null; stdout: string }> {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [HELPER], { env: { ...process.env, OMB_ALLOW_EXTERNAL_BROWSER: "", ...env }, stdio: ["pipe", "pipe", "ignore"] });
+    const child = spawn(HELPER, ["browser-guard"], { env: { ...process.env, OMB_ALLOW_EXTERNAL_BROWSER: "", ...env }, stdio: ["pipe", "pipe", "ignore"] });
     let stdout = "";
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk) => (stdout += chunk));
@@ -26,7 +24,7 @@ describe("omb-browser-guard hook", () => {
     const { code, stdout } = await run(call("Bash", { command: 'open -a "Google Chrome" https://example.com' }));
     expect(code).toBe(0);
     expect(JSON.parse(stdout)).toEqual({
-      hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: EXTERNAL_BROWSER_DENIAL },
+      hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: expect.stringMatching(/^OpenMyBot blocked this command: it opens a browser window on the person's desktop/) },
     });
   });
 

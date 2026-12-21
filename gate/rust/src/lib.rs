@@ -1,4 +1,5 @@
 pub mod apps;
+pub mod browser_launch;
 pub mod directory;
 pub mod guard;
 pub mod guardrail_log;

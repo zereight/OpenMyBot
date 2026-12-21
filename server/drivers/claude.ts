@@ -256,7 +256,6 @@ export function readClaudeModelCatalog(env: Record<string, string | undefined> =
   return { default: official.default, options };
 }
 
-const BROWSER_GUARD_PATH = SPAWNED_PROXIES.browserGuard;
 const DWEB_PROXY_PATH = SPAWNED_PROXIES.dweb;
 // In the packaged app process.execPath is the Electron binary; this makes it run as plain node.
 const NODE_ENV_FLAG = { ELECTRON_RUN_AS_NODE: "1" };
@@ -832,12 +831,11 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
         env.OMB_HOOK_URL = hooks.url;
         env.OMB_HOOK_TOKEN_FILE = hookTokenPath;
       }
-      if (browserGuard && process.versions.electron) env.ELECTRON_RUN_AS_NODE = "1";
       // Every MCP server without alwaysLoad loads on demand behind ToolSearch (claude-tool-search.ts).
       const own: Record<string, unknown> = { ...authSettings, env: { ...authSettings.env, ENABLE_TOOL_SEARCH: toolSearch, ...(isolated ? CLAUDE_OWN_MEMORY_OFF : {}) } };
       // Project-only settings still find the personal memory and rules via ancestors when the bot lives under HOME.
       if (isolated) Object.assign(own, { claudeMdExcludes: [join(homedir(), ".claude", "CLAUDE.md"), join(homedir(), ".claude", "rules", "**")], skillOverrides: { ...CLAUDE_BUNDLED_SKILL_LISTING } });
-      const ownHooks = mergeHookSettings(hooks ? claudeHookSettings(builtHookHelper()) : undefined, browserGuard ? browserGuardHookSettings(BROWSER_GUARD_PATH) : undefined, guardrails.rulesPath ? toolGuardHookSettings(builtHookHelper(), guardrails.rulesPath) : undefined);
+      const ownHooks = mergeHookSettings(hooks ? claudeHookSettings(builtHookHelper()) : undefined, browserGuard ? browserGuardHookSettings(builtHookHelper()) : undefined, guardrails.rulesPath ? toolGuardHookSettings(builtHookHelper(), guardrails.rulesPath) : undefined);
       if (Object.keys(ownHooks).length) own.hooks = ownHooks;
       if (browserGuard || guardrails.rulesPath) own.disableAllHooks = false;
       // OMB_CLAUDE_USER_HOOKS=1: the user's own hooks reach a turn whose setting sources would exclude them. A hook is

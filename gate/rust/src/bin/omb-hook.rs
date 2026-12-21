@@ -4,24 +4,29 @@ use std::process::exit;
 use std::thread;
 
 use omb_gate::guard::{
-    denial_output, freehand_guard_refusal, rules_arg, tool_guard_denial, unreadable_payload,
+    browser_guard_denial, denial_output, freehand_guard_refusal, rules_arg, tool_guard_denial,
+    unreadable_payload,
 };
 use omb_gate::hook::{
     MAX_INPUT_BYTES, budget, event_name, hook_output, loopback_address, post, read_token,
     request_body, request_budget, response_body,
 };
+use omb_gate::json::utf16_len;
 
 const STACK_BYTES: usize = 64 << 20;
 
-fn read_input() -> Option<String> {
+fn read_text(most_bytes: usize) -> Option<String> {
     let mut input = Vec::new();
     io::stdin()
         .lock()
-        .take(MAX_INPUT_BYTES as u64 + 1)
+        .take(most_bytes as u64 + 1)
         .read_to_end(&mut input)
         .ok()?;
-    let payload = String::from_utf8_lossy(&input);
-    (payload.len() <= MAX_INPUT_BYTES).then(|| payload.into_owned())
+    Some(String::from_utf8_lossy(&input).into_owned())
+}
+
+fn read_input() -> Option<String> {
+    read_text(MAX_INPUT_BYTES).filter(|payload| payload.len() <= MAX_INPUT_BYTES)
 }
 
 fn answer() -> Option<String> {
@@ -43,20 +48,28 @@ fn answer() -> Option<String> {
     hook_output(&event, &response_body(&response)?)
 }
 
-fn forward() -> ! {
+fn fail_open(answer: fn() -> Option<String>) -> ! {
     std::panic::set_hook(Box::new(|_| exit(0)));
-    let work = thread::Builder::new().stack_size(STACK_BYTES).spawn(|| {
-        if let Some(output) = answer() {
-            let mut stdout = io::stdout().lock();
-            let _ = stdout
-                .write_all(output.as_bytes())
-                .and_then(|()| stdout.flush());
-        }
-    });
+    let work = thread::Builder::new()
+        .stack_size(STACK_BYTES)
+        .spawn(move || {
+            if let Some(output) = answer() {
+                let mut stdout = io::stdout().lock();
+                let _ = stdout
+                    .write_all(output.as_bytes())
+                    .and_then(|()| stdout.flush());
+            }
+        });
     if let Ok(work) = work {
         let _ = work.join();
     }
     exit(0);
+}
+
+fn browser_guard() -> Option<String> {
+    let payload =
+        read_text(3 * MAX_INPUT_BYTES).filter(|payload| utf16_len(payload) <= MAX_INPUT_BYTES);
+    browser_guard_denial(payload.as_deref()).map(denial_output)
 }
 
 fn deny(reason: &str) -> ! {
@@ -95,7 +108,8 @@ fn main() {
     match args.first().map(String::as_str) {
         Some("tool-guard") => guard(args, tool_guard_denial, deny),
         Some("freehand-guard") => guard(args, freehand_guard_refusal, refuse),
-        None => forward(),
+        Some("browser-guard") => fail_open(browser_guard),
+        None => fail_open(answer),
         Some(other) => {
             let _ = writeln!(io::stderr().lock(), "omb-hook: unknown command {other:?}");
             exit(2);

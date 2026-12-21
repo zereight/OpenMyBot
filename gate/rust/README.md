@@ -36,14 +36,18 @@ Differences from `server/hooks/omb-hook.ts`:
 - A token with a space, a control character or a character outside ASCII posts nothing.
 - `OMB_HOOK_TIMEOUT_MS` is read as a decimal number; `0x320` and other forms only `Number()` reads count as unset.
 
-### `omb-hook tool-guard` and `omb-hook freehand-guard`
+### `omb-hook tool-guard`, `freehand-guard` and `browser-guard`
 
-With a first argument `omb-hook` checks one call against a bot's guardrail policy file (`--rules <path>`, written by `turnGuardrailFiles()` in `server/drivers/tool-guardrails-runtime.ts`) instead of posting to the harness. Any other first argument exits 2.
+With a first argument `omb-hook` checks one call instead of posting to the harness. `tool-guard` and `freehand-guard` check it against a bot's guardrail policy file (`--rules <path>`, written by `turnGuardrailFiles()` in `server/drivers/tool-guardrails-runtime.ts`). Any other first argument exits 2.
 
 - `tool-guard` reads a Claude Code or Codex `PreToolUse` payload. A blocked call prints the deny `hookSpecificOutput` and exits 0; an allowed call, another event or a payload that names no tool prints nothing. A payload or policy that cannot be read is denied, and so is a panic.
 - `freehand-guard` reads the `pre_bash` payload the freehand and mini-swe-agent engines send. A blocked command writes the reason to stderr and exits 1; anything that is not a `pre_bash` event with a command is refused the same way.
 
-They replaced `server/hooks/omb-tool-guard.ts` and `server/hooks/omb-freehand-guard.ts`. `shared/tool-guardrails-vectors.test.ts` writes the calls both sides must answer alike (`hookPolicies`, `hookCalls`, `hookVerdicts`), and `tests/guardrail_vectors.rs` reads them. One difference: a `freehand-guard` payload of JSON `null` is refused with the invalid-payload reason on stderr, where the script exited 1 with nothing written.
+- `browser-guard` reads a Claude Code `PreToolUse` payload and denies a `Bash`, `PowerShell` or `Monitor` command that opens a browser window on the desktop (`src/browser_launch.rs`). It fails open: whatever it cannot read is let through, a panic exits 0, and a payload over 1,048,576 UTF-16 units is let through, the limit the script had.
+
+`browser-guard` replaced `server/hooks/omb-browser-guard.ts` and `server/hooks/browser-launch-guard.ts`. `tests/fixtures/browser_launch_vectors.json` holds what that script answered for 1,082 calls, its own test lists among them, written once before it was deleted; `tests/browser_launch_vectors.rs` reads it. A new case goes into that file by hand.
+
+`tool-guard` and `freehand-guard` replaced `server/hooks/omb-tool-guard.ts` and `server/hooks/omb-freehand-guard.ts`. `shared/tool-guardrails-vectors.test.ts` writes the calls both sides must answer alike (`hookPolicies`, `hookCalls`, `hookVerdicts`), and `tests/guardrail_vectors.rs` reads them. One difference: a `freehand-guard` payload of JSON `null` is refused with the invalid-payload reason on stderr, where the script exited 1 with nothing written.
 
 ## Differences from `server/mcp-gate.ts`, which it replaced
 

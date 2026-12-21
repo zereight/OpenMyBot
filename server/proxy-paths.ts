@@ -34,7 +34,6 @@ export const SPAWNED_PROXIES = {
   mcpRemote: resolveProxy("mcp-remote-proxy"),
   phone: resolveProxy("drivers/phone-proxy"),
   chatgptPlanToken: resolveProxy("drivers/chatgpt-plan-token-command"),
-  browserGuard: resolveProxy("hooks/omb-browser-guard"),
   piMcpExtension: resolveProxy("drivers/pi-mcp-extension"),
 } as const;
 

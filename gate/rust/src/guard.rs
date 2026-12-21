@@ -1,5 +1,6 @@
 use serde_json::{Value, json};
 
+use crate::browser_launch::{EXTERNAL_BROWSER_DENIAL, opens_browser_window};
 use crate::guardrail_log::record_observations;
 use crate::guardrails::{Tool, format_block, parse_raw_tool_identity, read_policy_file};
 use crate::json;
@@ -60,6 +61,17 @@ pub fn tool_guard_denial(payload: Option<&str>, rules_path: Option<&str>) -> Opt
         tool_name,
         payload.get("tool_input").unwrap_or(&Value::Null),
     )
+}
+
+/// Why a `PreToolUse` hook payload is denied for opening a browser window. Whatever cannot be read is let through.
+pub fn browser_guard_denial(payload: Option<&str>) -> Option<&'static str> {
+    let payload = json::parse(payload?)?;
+    if payload.get("hook_event_name").and_then(Value::as_str) != Some("PreToolUse") {
+        return None;
+    }
+    let tool_name = payload.get("tool_name").and_then(Value::as_str)?;
+    opens_browser_window(tool_name, payload.get("tool_input").unwrap_or(&Value::Null))
+        .then_some(EXTERNAL_BROWSER_DENIAL)
 }
 
 /// What Claude Code and Codex read as a denied `PreToolUse`.

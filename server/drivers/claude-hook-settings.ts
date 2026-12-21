@@ -5,7 +5,7 @@ function hookCommand(argv: readonly string[], platform: NodeJS.Platform): Record
 }
 
 export function browserGuardHookSettings(helperPath: string, platform: NodeJS.Platform = process.platform): Record<string, unknown> {
-  return { PreToolUse: [{ matcher: "Bash|PowerShell|Monitor", hooks: [hookCommand([process.execPath, helperPath], platform)] }] };
+  return { PreToolUse: [{ matcher: "Bash|PowerShell|Monitor", hooks: [hookCommand([helperPath, "browser-guard"], platform)] }] };
 }
 
 export function toolGuardHookSettings(helperPath: string, rulesPath: string, platform: NodeJS.Platform = process.platform): Record<string, unknown> {
