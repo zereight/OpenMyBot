@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoArchiveDue, notHeld, sweepAutoArchive, type AutoArchiveHeld, type AutoArchiveThread } from "./thread-auto-archive.ts";
+import { autoArchiveDue, sweepAutoArchive, type AutoArchiveThread } from "./thread-auto-archive.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = 1_800_000_000_000;
@@ -8,19 +8,17 @@ function thread(over: Partial<AutoArchiveThread> = {}): AutoArchiveThread {
   return { botId: "b", threadId: "t", lastActivityAt: NOW - 6 * DAY, ...over };
 }
 
-const heldFor = (reason: keyof AutoArchiveHeld): AutoArchiveHeld => ({ ...notHeld, [reason]: true });
-
 describe("autoArchiveDue", () => {
   it("archives a thread idle for more than the window", () => {
-    expect(autoArchiveDue(thread(), notHeld, 5, NOW)).toBe(true);
+    expect(autoArchiveDue(thread(), 5, NOW)).toBe(true);
   });
 
   it("archives a thread idle for exactly the window", () => {
-    expect(autoArchiveDue(thread({ lastActivityAt: NOW - 5 * DAY }), notHeld, 5, NOW)).toBe(true);
+    expect(autoArchiveDue(thread({ lastActivityAt: NOW - 5 * DAY }), 5, NOW)).toBe(true);
   });
 
   it("keeps a thread idle for one millisecond less than the window", () => {
-    expect(autoArchiveDue(thread({ lastActivityAt: NOW - 5 * DAY + 1 }), notHeld, 5, NOW)).toBe(false);
+    expect(autoArchiveDue(thread({ lastActivityAt: NOW - 5 * DAY + 1 }), 5, NOW)).toBe(false);
   });
 
   const kept: Array<[string, Partial<AutoArchiveThread>]> = [
@@ -39,23 +37,15 @@ describe("autoArchiveDue", () => {
     ["waiting on you", { activity: "waiting-on-you" }],
   ];
   it.each(kept)("keeps a thread that is %s", (_label, over) => {
-    expect(autoArchiveDue(thread(over), notHeld, 5, NOW)).toBe(false);
+    expect(autoArchiveDue(thread(over), 5, NOW)).toBe(false);
   });
 
   it("archives a work thread once it has closed", () => {
-    expect(autoArchiveDue(thread({ openedByKind: "work", closedAt: NOW - 6 * DAY }), notHeld, 5, NOW)).toBe(true);
+    expect(autoArchiveDue(thread({ openedByKind: "work", closedAt: NOW - 6 * DAY }), 5, NOW)).toBe(true);
   });
 
   it("archives a thread whose snooze already lapsed", () => {
-    expect(autoArchiveDue(thread({ snoozedUntil: NOW - DAY }), notHeld, 5, NOW)).toBe(true);
-  });
-
-  const held: Array<keyof AutoArchiveHeld> = [
-    "busy", "waitingOnYou", "queued", "parked", "awaitingTeammate", "openDirectHandoff",
-    "openPersonCard", "hasWait", "routineRun", "routineResults", "mainThread",
-  ];
-  it.each(held)("keeps a thread that is held because it is %s", (reason) => {
-    expect(autoArchiveDue(thread(), heldFor(reason), 5, NOW)).toBe(false);
+    expect(autoArchiveDue(thread({ snoozedUntil: NOW - DAY }), 5, NOW)).toBe(true);
   });
 });
 
@@ -65,7 +55,7 @@ describe("sweepAutoArchive", () => {
     const count = sweepAutoArchive({
       days: () => 5,
       threads: () => [thread({ threadId: "old" }), thread({ threadId: "fresh", lastActivityAt: NOW - DAY })],
-      held: () => notHeld,
+      held: () => false,
       archive: (_botId, threadId) => archived.push(threadId),
       now: () => NOW,
       log: () => {},
@@ -79,11 +69,43 @@ describe("sweepAutoArchive", () => {
     const count = sweepAutoArchive({
       days: () => null,
       threads: () => [thread()],
-      held: () => notHeld,
+      held: () => false,
       archive: (_botId, threadId) => archived.push(threadId),
       now: () => NOW,
     });
     expect(count).toBe(0);
     expect(archived).toEqual([]);
+  });
+
+  it("keeps a due thread that is held", () => {
+    const archived: string[] = [];
+    const count = sweepAutoArchive({
+      days: () => 5,
+      threads: () => [thread({ threadId: "held" }), thread({ threadId: "free" })],
+      held: (one) => one.threadId === "held",
+      archive: (_botId, threadId) => archived.push(threadId),
+      now: () => NOW,
+      log: () => {},
+    });
+    expect(archived).toEqual(["free"]);
+    expect(count).toBe(1);
+  });
+
+  it("asks what holds a thread only when the thread itself is due", () => {
+    const asked: string[] = [];
+    sweepAutoArchive({
+      days: () => 5,
+      threads: () => [
+        thread({ threadId: "archived", archivedAt: NOW - DAY }),
+        thread({ threadId: "pinned", pinned: true }),
+        thread({ threadId: "fresh", lastActivityAt: NOW - DAY }),
+        thread({ threadId: "due" }),
+      ],
+      held: (one) => { asked.push(one.threadId); return false; },
+      archive: () => {},
+      now: () => NOW,
+      log: () => {},
+    });
+    expect(asked).toEqual(["due"]);
   });
 });
