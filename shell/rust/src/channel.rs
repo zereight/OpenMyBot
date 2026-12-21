@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     io::{self, BufRead, BufReader, Write},
     os::{
         fd::{AsRawFd, OwnedFd},
@@ -51,9 +52,17 @@ impl Channel {
         }
     }
 
+    pub fn owner_token(&self) -> &str {
+        &self.owner_token
+    }
+
+    /// `first` is what the server is told right after the owner capability; `save_phone_secret` keeps a secret a paired
+    /// phone sealed for this computer, named by its target, and says why when it could not.
     pub fn start(
         self,
         boat_sign_in: Option<String>,
+        first: Vec<Value>,
+        save_phone_secret: impl Fn(&str, &str) -> Result<(), String> + Send + 'static,
         look_every: Duration,
         mut computer: impl FnMut() -> Value + Send + 'static,
     ) -> io::Result<String> {
@@ -67,11 +76,44 @@ impl Channel {
         let mut told = computer();
         let server = Arc::new(Mutex::new(ours.try_clone()?));
         say(&server, &format!("{grant}\n{told}"))?;
+        for message in first {
+            say(&server, &message.to_string())?;
+        }
         let answers = server.clone();
+        let saved = server.clone();
+        let (to_save, saves) = mpsc::channel::<PhoneSave>();
+        let saving = Arc::new(Mutex::new(HashMap::<String, (String, String)>::new()));
+        let active = saving.clone();
+        thread::spawn(move || {
+            let mut kept = Kept::default();
+            for save in saves {
+                let result = kept.result(&save, &save_phone_secret);
+                active.lock().unwrap().remove(&save.request_id);
+                let _ = say(&saved, &result.to_string());
+            }
+        });
         let (closed, open) = mpsc::channel::<()>();
         thread::spawn(move || {
             let _closed = closed;
             for line in BufReader::new(ours).lines().map_while(Result::ok) {
+                if let Some(save) = phone_save_request(&line) {
+                    let same = (save.target.clone(), save.value.clone());
+                    let mut saving = saving.lock().unwrap();
+                    match saving.get(&save.request_id) {
+                        // The save under way answers for a retry of it.
+                        Some(under_way) if *under_way == same => {}
+                        Some(_) => drop(say(
+                            &answers,
+                            &phone_save_result(&save.request_id, Err(RETRY_DID_NOT_MATCH))
+                                .to_string(),
+                        )),
+                        None => {
+                            saving.insert(save.request_id.clone(), same);
+                            let _ = to_save.send(save);
+                        }
+                    }
+                    continue;
+                }
                 match boat_store_answer(&line, boat_sign_in.as_deref()) {
                     Some(answer) => drop(say(&answers, &answer.to_string())),
                     None => eprintln!(
@@ -98,6 +140,91 @@ fn say(server: &Mutex<UnixStream>, lines: &str) -> io::Result<()> {
         .lock()
         .unwrap()
         .write_all(format!("{lines}\n").as_bytes())
+}
+
+const RETRY_DID_NOT_MATCH: &str = "The credential save retry did not match";
+const KEPT_RESULTS: usize = 512;
+
+struct PhoneSave {
+    request_id: String,
+    target: String,
+    value: String,
+}
+
+/// A paired phone's secret, opened by the server and handed over to be kept, as electron/phone-secret-identity.mjs
+/// reads it: anything out of shape is not a save.
+fn phone_save_request(line: &str) -> Option<PhoneSave> {
+    let message = serde_json::from_str::<Value>(line).ok()?;
+    if message["type"] != "openmausbot:phone-secret-save" {
+        return None;
+    }
+    let word = |name: &str| message[name].as_str();
+    let request_id = word("requestId").filter(|id| {
+        (1..=80).contains(&id.len())
+            && id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+    })?;
+    let target = word("target").filter(|target| {
+        (1..=64).contains(&target.len())
+            && target.as_bytes()[0].is_ascii_alphabetic()
+            && target.bytes().all(|byte| byte.is_ascii_alphanumeric())
+    })?;
+    let value = word("value")?.trim();
+    (!value.is_empty() && value.len() <= 4096).then(|| PhoneSave {
+        request_id: request_id.to_owned(),
+        target: target.to_owned(),
+        value: value.to_owned(),
+    })
+}
+
+fn phone_save_result(request_id: &str, saved: Result<(), &str>) -> Value {
+    let mut result = json!({ "type": "openmausbot:phone-secret-save-result", "requestId": request_id, "ok": saved.is_ok() });
+    if let Err(why) = saved.map_err(str::trim)
+        && !why.is_empty()
+    {
+        result["error"] = json!(why.chars().take(180).collect::<String>());
+    }
+    result
+}
+
+/// The saves that went through, so a retry of one gets the same answer and the key is never written twice. Only the
+/// target is kept with each, never the secret. A failed save is not kept: it can be tried again.
+#[derive(Default)]
+struct Kept(Vec<(String, String, Value)>);
+
+impl Kept {
+    fn result(
+        &mut self,
+        save: &PhoneSave,
+        keep: &impl Fn(&str, &str) -> Result<(), String>,
+    ) -> Value {
+        if let Some(at) = self.0.iter().position(|(id, _, _)| *id == save.request_id) {
+            if self.0[at].1 != save.target {
+                return phone_save_result(&save.request_id, Err(RETRY_DID_NOT_MATCH));
+            }
+            let prior = self.0.remove(at);
+            let result = prior.2.clone();
+            self.0.push(prior);
+            return result;
+        }
+        let kept = keep(&save.target, &save.value);
+        let result = phone_save_result(
+            &save.request_id,
+            match &kept {
+                Ok(()) => Ok(()),
+                Err(why) => Err(why.as_str()),
+            },
+        );
+        if kept.is_ok() {
+            self.0
+                .push((save.request_id.clone(), save.target.clone(), result.clone()));
+            if self.0.len() > KEPT_RESULTS {
+                self.0.remove(0);
+            }
+        }
+        result
+    }
 }
 
 fn boat_store_answer(line: &str, held: Option<&str>) -> Option<Value> {
@@ -130,7 +257,7 @@ mod tests {
 
     use serde_json::{Value, json};
 
-    use super::{Channel, asked, boat_store_answer};
+    use super::{Channel, Kept, asked, boat_store_answer, phone_save_request};
 
     #[test]
     fn tells_the_server_about_this_computer_at_start_and_again_only_when_it_changes() {
@@ -145,9 +272,13 @@ mod tests {
             .into_iter();
         let last = running.clone();
         let token = channel
-            .start(None, Duration::from_millis(5), move || {
-                looks.next().unwrap_or_else(|| last.clone())
-            })
+            .start(
+                None,
+                vec![json!({ "type": "first" })],
+                |_, _| Ok(()),
+                Duration::from_millis(5),
+                move || looks.next().unwrap_or_else(|| last.clone()),
+            )
             .unwrap();
 
         server
@@ -163,6 +294,7 @@ mod tests {
             [
                 json!({ "type": "openmausbot:desktop-mutation-token", "token": token }),
                 running.clone(),
+                json!({ "type": "first" }),
                 stopped,
                 running,
             ]
@@ -192,6 +324,139 @@ mod tests {
         assert_eq!(
             boat_store_answer(r#"{"type":"openmausbot:phone-secret-save"}"#, None),
             None
+        );
+    }
+
+    fn save(id: &str, target: &str, value: &str) -> String {
+        json!({ "type": "openmausbot:phone-secret-save", "requestId": id, "target": target, "value": value }).to_string()
+    }
+
+    #[test]
+    fn reads_a_phones_secret_only_in_the_shape_the_server_sends() {
+        let read = phone_save_request(&save("op_1-a", "composioApiKey", "  ak_live  ")).unwrap();
+        assert_eq!(
+            (
+                read.request_id.as_str(),
+                read.target.as_str(),
+                read.value.as_str()
+            ),
+            ("op_1-a", "composioApiKey", "ak_live")
+        );
+        let long = "v".repeat(4097);
+        for (id, target, value) in [
+            ("", "t", "v"),
+            ("has space", "t", "v"),
+            (&"i".repeat(81), "t", "v"),
+            ("id", "", "v"),
+            ("id", "1starts", "v"),
+            ("id", "has-dash", "v"),
+            ("id", &"t".repeat(65), "v"),
+            ("id", "t", "   "),
+            ("id", "t", long.as_str()),
+        ] {
+            assert!(
+                phone_save_request(&save(id, target, value)).is_none(),
+                "{id} {target}"
+            );
+        }
+        assert!(phone_save_request(r#"{"type":"openmausbot:phone-secret-save","requestId":"id","target":"t","value":5}"#).is_none());
+        assert!(phone_save_request(r#"{"type":"openmausbot:phone-secret-key"}"#).is_none());
+    }
+
+    #[test]
+    fn keeps_a_phones_secret_once_and_answers_a_retry_the_same() {
+        let result = "openmausbot:phone-secret-save-result";
+        let kept = std::cell::RefCell::new(Vec::new());
+        let keep = |target: &str, value: &str| {
+            kept.borrow_mut()
+                .push((target.to_owned(), value.to_owned()));
+            if value == "refused" {
+                Err(format!("  {}  ", "why ".repeat(60)))
+            } else {
+                Ok(())
+            }
+        };
+        let mut done = Kept::default();
+        let ask = |id: &str, target: &str, value: &str| {
+            phone_save_request(&save(id, target, value)).unwrap()
+        };
+
+        let first = done.result(&ask("a", "openaiApiKey", "sk-1"), &keep);
+        assert_eq!(
+            first,
+            json!({ "type": result, "requestId": "a", "ok": true })
+        );
+        // a retry of a save that went through is answered from what was kept, and nothing is written again
+        assert_eq!(done.result(&ask("a", "openaiApiKey", "sk-1"), &keep), first);
+        assert_eq!(kept.borrow().len(), 1);
+        // the same operation naming another target is not that operation
+        assert_eq!(
+            done.result(&ask("a", "mistralApiKey", "sk-1"), &keep),
+            json!({ "type": result, "requestId": "a", "ok": false, "error": "The credential save retry did not match" })
+        );
+        assert_eq!(kept.borrow().len(), 1);
+
+        let refused = done.result(&ask("b", "openaiApiKey", "refused"), &keep);
+        assert_eq!(refused["ok"], false);
+        assert_eq!(refused["error"].as_str().unwrap().chars().count(), 180);
+        assert!(refused["error"].as_str().unwrap().starts_with("why why"));
+        // a save that failed is tried again
+        assert_eq!(
+            done.result(&ask("b", "openaiApiKey", "sk-2"), &keep)["ok"],
+            true
+        );
+        assert_eq!(kept.borrow().len(), 3);
+    }
+
+    #[test]
+    fn answers_a_phones_secret_over_the_channel_and_hands_the_key_first() {
+        let channel = Channel::open().unwrap();
+        let mut server = UnixStream::from(channel.theirs.try_clone().unwrap());
+        let key = json!({ "type": "openmausbot:phone-secret-key", "keyId": "k" });
+        let (asked, heard) = std::sync::mpsc::channel();
+        let slow = move |target: &str, value: &str| {
+            asked.send((target.to_owned(), value.to_owned())).unwrap();
+            std::thread::sleep(Duration::from_millis(80));
+            Ok(())
+        };
+        channel
+            .start(
+                None,
+                vec![key.clone()],
+                slow,
+                Duration::from_secs(60),
+                || json!({ "driver": "stopped" }),
+            )
+            .unwrap();
+        use std::io::Write;
+        // the same save twice while it is under way, then the same operation with another secret
+        for line in [
+            save("op", "openaiApiKey", "sk-1"),
+            save("op", "openaiApiKey", "sk-1"),
+            save("op", "openaiApiKey", "sk-other"),
+        ] {
+            server.write_all(format!("{line}\n").as_bytes()).unwrap();
+        }
+        server
+            .set_read_timeout(Some(Duration::from_millis(600)))
+            .unwrap();
+        let heard_by_server: Vec<Value> = BufReader::new(server)
+            .lines()
+            .map_while(Result::ok)
+            .map(|line| serde_json::from_str(&line).unwrap())
+            .collect();
+        let result = "openmausbot:phone-secret-save-result";
+        assert_eq!(heard_by_server[2], key);
+        assert_eq!(
+            heard_by_server[3..],
+            [
+                json!({ "type": result, "requestId": "op", "ok": false, "error": "The credential save retry did not match" }),
+                json!({ "type": result, "requestId": "op", "ok": true }),
+            ]
+        );
+        assert_eq!(
+            heard.try_iter().collect::<Vec<_>>(),
+            [("openaiApiKey".to_owned(), "sk-1".to_owned())]
         );
     }
 

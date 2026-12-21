@@ -66,6 +66,31 @@ removed in its window, in the same format, so the desktop app opens what the she
   are refused.
 - A sign-in key, cloud computer sign-in or connected-apps token in the shell's own environment is not passed on.
 
+## Connected apps without a key of your own
+
+The desktop app registers itself with OpenMyBot's connected-apps service and keeps the token in the same store. The
+shell hands the server that service's address and the app's token, so connected apps work here as they do in the app.
+
+- The address is `OMB_COMPOSIO_BROKER_URL` from the shell's environment, or the service's own
+  (`https://mcp.mausbot.com`): https, or http on this computer, with no credentials, query or fragment.
+  `OMB_COMPOSIO_BROKER=off` hands over nothing.
+- The shell registers nothing. A store with no token from the desktop app gives the server the address alone, and
+  connected apps without a key of your own then report the service as unavailable.
+- A token that the service no longer takes is not replaced here; the desktop app does that at its next start.
+
+## Secrets from a paired phone
+
+A paired phone seals a secret to a key the desktop app made and keeps in the store. The shell hands the server the
+private half over the private channel, right after the owner capability, as the app does; the server checks the key
+before it trusts it. When the server has opened a phone's secret and asks for it to be kept, the shell saves it as it
+saves a key from its own window (see Saved keys) and answers whether it was kept.
+
+- A retry of a save that went through gets the same answer and nothing is written twice; a retry while the save is
+  under way is answered by that save; the same operation with another secret or target is refused. Only the target is
+  remembered with an answer, never the secret, and a save that failed can be tried again.
+- The shell does not make the key. A store without one hands over none, and the server then tells a phone that secure
+  entry is not ready on this computer.
+
 ## This computer
 
 A bot works on this Mac through CuaDriver (`/Applications/CuaDriver.app`), the same separate program the desktop app
@@ -119,12 +144,15 @@ computer hears.
 - The rest of the desktop bridge (`window.ogb`): no updater, tray, companion, dictation, screen preview.
 - The window is a session, not the desktop owner, so what the server grants only to the app's own window is off:
   the terminal sign-in for Claude, the browser extension's sign-in list.
-- What the server asks its desktop parent for is named on standard error and left unanswered: phone secrets, the browser pane, the sign-in
-  import from your own browsers.
+  The desktop app is the owner by a header its browser adds to every request to the server, below the page's own
+  scripts (`electron/server-session.mjs`). WKWebView gives no place to add one to the page's requests, and a script
+  that added it would hand the capability to the page, so this needs another proof from the server's side.
+- What the server asks its desktop parent for is named on standard error and left unanswered, apart from the cloud
+  computer sign-in store and a phone's secret: the browser pane, the sign-in import from your own browsers.
 - A store with no MCP sign-in key yet does not get one: sign-ins are then kept in the owner-only plain file, as when
   the app runs from source. No keychain item is made for a store that has none.
-- The managed connected-apps service is not reached: its address and token are not handed to the server, so connected
-  apps without a key of your own report the service as unavailable.
+- No registration with the managed connected-apps service, and no phone secret key, is made here: each comes from
+  the desktop app's store.
 - A keychain that is busy at launch is not retried, as the desktop app does.
 - `mailto:` and `obsidian:` links are refused.
 - Microphone and camera are not granted.

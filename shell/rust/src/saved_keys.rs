@@ -4,7 +4,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use base64::{Engine, engine::general_purpose::STANDARD};
+use base64::{
+    Engine,
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+};
 use serde_json::{Map, Value, json};
 
 use crate::safe_storage;
@@ -12,8 +15,46 @@ use crate::safe_storage;
 const FILE: &str = "credentials.bin";
 const MCP_SIGN_IN_KEY: &str = "OMB_MCP_SIGN_IN_KEY";
 const BOAT_SIGN_IN: &str = "OMB_BOAT_SIGN_IN";
+const MANAGED_APPS_URL: &str = "OMB_COMPOSIO_BROKER_URL";
+const MANAGED_APPS_TOKEN: &str = "OMB_COMPOSIO_BROKER_TOKEN";
+/// OpenMyBot's connected-apps service, as electron/managed-composio.mjs names it.
+const MANAGED_APPS_SERVICE: &str = "https://mcp.mausbot.com";
 
-pub const NEVER_INHERITED: [&str; 3] = [MCP_SIGN_IN_KEY, BOAT_SIGN_IN, "OMB_COMPOSIO_BROKER_TOKEN"];
+pub const NEVER_INHERITED: [&str; 4] = [
+    MCP_SIGN_IN_KEY,
+    BOAT_SIGN_IN,
+    MANAGED_APPS_URL,
+    MANAGED_APPS_TOKEN,
+];
+
+/// The connected-apps service's address as the server takes it: https, or http on this computer, with no credentials,
+/// query or fragment. None for anything else.
+fn managed_apps_address(given: &str) -> Option<String> {
+    let parsed = url::Url::parse(given.trim()).ok()?;
+    if !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return None;
+    }
+    let host = parsed.host_str()?;
+    let here = ["localhost", "127.0.0.1", "[::1]"].contains(&host);
+    if parsed.scheme() != "https" && !(parsed.scheme() == "http" && here) {
+        return None;
+    }
+    Some(format!(
+        "{}{}",
+        parsed.origin().ascii_serialization(),
+        parsed.path().trim_end_matches('/')
+    ))
+}
+
+fn is_32_bytes(text: Option<&Value>) -> bool {
+    text.and_then(Value::as_str)
+        .and_then(|text| URL_SAFE_NO_PAD.decode(text).ok())
+        .is_some_and(|bytes| bytes.len() == 32)
+}
 
 const WORKSPACE_KEYS: [(&str, &str); 29] = [
     ("openaiApiKey", "OMB_OPENAI_API_KEY"),
@@ -239,6 +280,57 @@ impl Store {
         saved.get(name)?.as_str().filter(|value| !value.is_empty())
     }
 
+    /// Where the server finds the managed connected-apps service, and the token the desktop app registered there.
+    /// `asked` is the address in the shell's own environment; `switch` is OMB_COMPOSIO_BROKER. Nothing is registered
+    /// here: without a token from the desktop app the server gets the address alone.
+    pub fn managed_apps_env(
+        &self,
+        asked: Option<&str>,
+        switch: Option<&str>,
+    ) -> Vec<(&'static str, String)> {
+        let off = switch.is_some_and(|switch| {
+            ["off", "0", "false", "no"].contains(&switch.trim().to_ascii_lowercase().as_str())
+        });
+        let asked = asked.map(str::trim).filter(|asked| !asked.is_empty());
+        let Some(address) =
+            managed_apps_address(asked.unwrap_or(MANAGED_APPS_SERVICE)).filter(|_| !off)
+        else {
+            return Vec::new();
+        };
+        let token = self.saved("composioBrokerToken").filter(|token| {
+            token.len() == 64
+                && token
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        });
+        let mut env = vec![(MANAGED_APPS_URL, address)];
+        env.extend(token.map(|token| (MANAGED_APPS_TOKEN, token.to_owned())));
+        env
+    }
+
+    /// The private half of the key paired phones seal secrets to, as the desktop app hands it to its server over the
+    /// private channel. None when the store holds none; the server checks the key itself before it trusts it.
+    pub fn phone_secret_key(&self) -> Option<Value> {
+        let Self::Read(saved) = self else { return None };
+        let held = saved.get("phoneSecretHpke")?;
+        let private = &held["privateKey"];
+        let sound = held["version"] == 1
+            && held["keyId"].is_string()
+            && private["kty"] == "EC"
+            && private["crv"] == "P-256"
+            && ["x", "y", "d"]
+                .iter()
+                .all(|part| is_32_bytes(private.get(*part)));
+        sound.then(|| {
+            json!({
+                "type": "openmausbot:phone-secret-key",
+                "version": 1,
+                "keyId": held["keyId"],
+                "privateKey": { "kty": "EC", "crv": "P-256", "x": private["x"], "y": private["y"], "d": private["d"] },
+            })
+        })
+    }
+
     pub fn boat_sign_in(&self) -> Option<String> {
         self.saved("boatSignIn").map(str::to_owned)
     }
@@ -373,6 +465,92 @@ mod tests {
         );
         assert_eq!(mode & 0o777, 0o600);
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+    }
+
+    fn holding(saved: serde_json::Value) -> Store {
+        Store::Read(saved.as_object().unwrap().clone())
+    }
+
+    #[test]
+    fn hands_the_server_the_managed_connected_apps_service_and_the_apps_own_token() {
+        let token = "0123456789abcdef".repeat(4);
+        let registered = holding(json!({ "composioBrokerToken": token }));
+        let service = "https://mcp.mausbot.com".to_owned();
+        assert_eq!(
+            registered.managed_apps_env(None, None),
+            [
+                ("OMB_COMPOSIO_BROKER_URL", service.clone()),
+                ("OMB_COMPOSIO_BROKER_TOKEN", token.clone())
+            ]
+        );
+        assert_eq!(
+            registered.managed_apps_env(Some(" http://127.0.0.1:8787/base/ "), Some("on")),
+            [
+                (
+                    "OMB_COMPOSIO_BROKER_URL",
+                    "http://127.0.0.1:8787/base".to_owned()
+                ),
+                ("OMB_COMPOSIO_BROKER_TOKEN", token)
+            ]
+        );
+        // without a token from the desktop app the server gets the address alone: nothing is registered here
+        for store in [
+            Store::Empty,
+            holding(json!({ "composioBrokerToken": "short" })),
+            holding(json!({ "composioBrokerToken": "G".repeat(64) })),
+        ] {
+            assert_eq!(
+                store.managed_apps_env(Some(""), None),
+                [("OMB_COMPOSIO_BROKER_URL", service.clone())]
+            );
+        }
+        for switch in ["off", "0", "false", " NO "] {
+            assert!(
+                registered.managed_apps_env(None, Some(switch)).is_empty(),
+                "{switch}"
+            );
+        }
+        for refused in [
+            "http://example.com",
+            "https://user:pw@example.com",
+            "https://example.com/?q=1",
+            "https://example.com/#f",
+            "ftp://example.com",
+            "not a url",
+        ] {
+            assert!(
+                registered.managed_apps_env(Some(refused), None).is_empty(),
+                "{refused}"
+            );
+        }
+    }
+
+    #[test]
+    fn hands_the_server_the_phone_secret_key_the_desktop_app_made() {
+        let part = "A".repeat(43);
+        let held = json!({ "version": 1, "keyId": "kid", "publicKey": "pub", "privateKey": { "kty": "EC", "crv": "P-256", "x": part, "y": part, "d": part, "ext": true } });
+        assert_eq!(
+            holding(json!({ "phoneSecretHpke": held })).phone_secret_key(),
+            Some(
+                json!({ "type": "openmausbot:phone-secret-key", "version": 1, "keyId": "kid", "privateKey": { "kty": "EC", "crv": "P-256", "x": part, "y": part, "d": part } })
+            )
+        );
+        let mut older = held.clone();
+        older["version"] = json!(2);
+        let mut curve = held.clone();
+        curve["privateKey"]["crv"] = json!("P-384");
+        let mut cut = held.clone();
+        cut["privateKey"]["d"] = json!("AAAA");
+        let mut unnamed = held.clone();
+        unnamed["keyId"] = json!(null);
+        for broken in [older, curve, cut, unnamed, json!("text")] {
+            assert_eq!(
+                holding(json!({ "phoneSecretHpke": broken })).phone_secret_key(),
+                None
+            );
+        }
+        assert_eq!(Store::Empty.phone_secret_key(), None);
+        assert_eq!(Store::Unreadable("why".to_owned()).phone_secret_key(), None);
     }
 
     #[test]

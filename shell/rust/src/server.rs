@@ -66,17 +66,44 @@ impl Server {
             .env("OMB_STATIC_DIR", ui)
             .env("OMB_USER_DATA", user_data)
             .stdin(Stdio::null());
+        let own = |name: &str| std::env::var(name).ok();
+        let managed_apps = saved.managed_apps_env(
+            own("OMB_COMPOSIO_BROKER_URL").as_deref(),
+            own("OMB_COMPOSIO_BROKER").as_deref(),
+        );
         for name in saved_keys::NEVER_INHERITED {
             command.env_remove(name);
         }
-        command.envs(saved.server_env());
+        command.envs(saved.server_env()).envs(managed_apps);
         channel.hand_to(&mut command);
         let mut child = command.spawn()?;
+        let (boat_sign_in, phone_secret_key) = (saved.boat_sign_in(), saved.phone_secret_key());
+        let keys = Arc::new(Mutex::new(keys));
         let owner_token = {
             let home = home.to_owned();
-            channel.start(saved.boat_sign_in(), computer::LOOK_EVERY, move || {
-                computer::grant(&home)
-            })?
+            let (kept, user_data) = (keys.clone(), user_data.to_owned());
+            let reach = (
+                format!("http://127.0.0.1:{port}"),
+                channel.owner_token().to_owned(),
+            );
+            let save_phone_secret = move |target: &str, value: &str| {
+                let mut keys = kept.lock().unwrap_or_else(|held| held.into_inner());
+                save_key(
+                    &mut keys,
+                    (&reach.0, &reach.1),
+                    (target, value, &Value::Null),
+                    || keychain::safe_storage_password(&user_data),
+                )
+                .map(drop)
+                .map_err(|refused| refused.message)
+            };
+            channel.start(
+                boat_sign_in,
+                phone_secret_key.into_iter().collect(),
+                save_phone_secret,
+                computer::LOOK_EVERY,
+                move || computer::grant(&home),
+            )?
         };
         let pid = child.id() as i32;
         let exit = Arc::new(OnceLock::new());
@@ -92,7 +119,7 @@ impl Server {
             owner_token,
             exit,
             user_data: user_data.to_owned(),
-            keys: Arc::new(Mutex::new(keys)),
+            keys,
         })
     }
 
