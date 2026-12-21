@@ -39,6 +39,20 @@ when it starts and hands the server the same variables the app does. It never wr
   are refused.
 - A sign-in key, cloud computer sign-in or connected-apps token in the shell's own environment is not passed on.
 
+## This computer
+
+A bot works on this Mac through CuaDriver (`/Applications/CuaDriver.app`), the same separate program the desktop app
+attaches to when it runs from source. When the shell starts and CuaDriver is running (its socket in
+`~/Library/Caches/cua-driver` accepts a connection), the shell hands the server that driver right after the owner
+capability, so the server offers This computer from its first request. Otherwise it tells the server CuaDriver is not
+running, and a bot that asks for this computer hears that.
+
+- The shell never starts CuaDriver, and looks once: a driver opened later is used from the shell's next start.
+- A driver that stops afterwards is not noticed. The server keeps offering This computer and the bot's first screen
+  call fails.
+- Screen Recording and Accessibility belong to CuaDriver, not to this shell.
+- The driver is not built into the shell, so a Mac without CuaDriver has no This computer here.
+
 ## What it does
 
 1. Starts the server as its child, as the desktop app's server (`OMB_DESKTOP_PARENT=1`), over Node's child channel on
@@ -75,7 +89,7 @@ when it starts and hands the server the same variables the app does. It never wr
 - The rest of the desktop bridge (`window.ogb`): no updater, tray, companion, dictation, screen preview.
 - The window is a session, not the desktop owner, so what the server grants only to the app's own window is off:
   the terminal sign-in for Claude, the browser extension's sign-in list.
-- What the server asks its desktop parent for is named on standard error and left unanswered: local computer control, phone secrets, the browser pane, the sign-in
+- What the server asks its desktop parent for is named on standard error and left unanswered: phone secrets, the browser pane, the sign-in
   import from your own browsers.
 - Saved keys cannot be changed here, and a store with no MCP sign-in key yet does not get one: sign-ins are then kept
   in the owner-only plain file, as when the app runs from source.

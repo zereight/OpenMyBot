@@ -1,5 +1,6 @@
 mod bridge;
 mod channel;
+mod computer;
 mod keychain;
 mod links;
 mod safe_storage;
@@ -37,6 +38,7 @@ struct Args {
     port: u16,
     node: PathBuf,
     user_data: PathBuf,
+    home: PathBuf,
 }
 
 fn args() -> Result<Args, String> {
@@ -64,16 +66,15 @@ fn args() -> Result<Args, String> {
         let path = path.ok_or_else(|| format!("{flag} is required\n{USAGE}"))?;
         std::fs::canonicalize(&path).map_err(|error| format!("{flag} {}: {error}", path.display()))
     };
+    let home = PathBuf::from(std::env::var_os("HOME").ok_or("HOME is not set")?);
     Ok(Args {
         server: present(server, "--server")?,
         ui: present(ui, "--ui")?,
         port,
         node,
-        user_data: match user_data {
-            Some(folder) => folder,
-            None => PathBuf::from(std::env::var_os("HOME").ok_or("HOME is not set")?)
-                .join("Library/Application Support/openmausbot"),
-        },
+        user_data: user_data
+            .unwrap_or_else(|| home.join("Library/Application Support/openmausbot")),
+        home,
     })
 }
 
@@ -92,6 +93,7 @@ fn main() {
         &args.server,
         &args.ui,
         &args.user_data,
+        &args.home,
         args.port,
         move |code| {
             let _ = wake.send_event(Wake::ServerExited(code));

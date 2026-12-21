@@ -1,0 +1,20 @@
+{
+  "home": "/Users/someone",
+  "running": {
+    "type": "openmausbot:local-computer",
+    "connection": {
+      "mode": "standalone",
+      "socketPath": "/Users/someone/Library/Caches/cua-driver/cua-driver.sock",
+      "mcpCommand": "/Applications/CuaDriver.app/Contents/MacOS/cua-driver",
+      "mcpArgs": ["mcp"],
+      "mcpEnv": { "CUA_DRIVER_RS_TELEMETRY_ENABLED": "false", "CUA_DRIVER_RS_UPDATE_CHECK": "false" }
+    }
+  },
+  "stopped": {
+    "type": "openmausbot:local-computer",
+    "connection": {
+      "mode": "unavailable",
+      "reason": "CuaDriver is not running. Open CuaDriver, then start OpenMyBot again"
+    }
+  }
+}

@@ -56,6 +56,24 @@ describe("this computer, only for the desktop app's own server", () => {
     expect(thisComputerNotReady(desktop)).toBe("OpenMyBot can't use this computer yet — make sure OpenMyBot has the permissions it asks for, then restart it");
   });
 
+  it("reads what the Rust shell sends: a running CuaDriver is this computer, a stopped one says what to open", () => {
+    const sent = JSON.parse(readFileSync(join(ROOT, "shell/rust/tests/vectors/local-computer/grants.json"), "utf8"));
+    const desktop = createDesktopComputer({ platform: "darwin" });
+    expect(desktop.receive(sent.running)).toBe(true);
+    expect(desktop.connection()).toEqual({
+      command: "/Applications/CuaDriver.app/Contents/MacOS/cua-driver",
+      args: ["mcp"],
+      env: { CUA_DRIVER_RS_TELEMETRY_ENABLED: "false", CUA_DRIVER_RS_UPDATE_CHECK: "false" },
+      platform: "darwin",
+      scope: "local-computer",
+    });
+    expect(desktop.receive(sent.stopped)).toBe(true);
+    expect(desktop.connection()).toBeNull();
+    expect(thisComputerNotReady(desktop, "darwin")).toBe(
+      "OpenMyBot can't use this computer yet — CuaDriver is not running. Open CuaDriver, then start OpenMyBot again",
+    );
+  });
+
   it("tells select_computer why This computer is missing instead of sending the person to a choice the Screen panel does not show", () => {
     const headless = createDesktopComputer({ platform: "linux" });
     expect(thisComputerSelectRefusal("Digi", headless, "linux")).toBe(thisComputerNotReady(headless, "linux"));

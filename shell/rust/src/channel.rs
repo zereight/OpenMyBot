@@ -46,7 +46,7 @@ impl Channel {
         }
     }
 
-    pub fn start(self, boat_sign_in: Option<String>) -> io::Result<String> {
+    pub fn start(self, boat_sign_in: Option<String>, computer: &Value) -> io::Result<String> {
         let Self {
             mut ours,
             theirs,
@@ -54,7 +54,7 @@ impl Channel {
         } = self;
         drop(theirs);
         let grant = json!({ "type": "openmausbot:desktop-mutation-token", "token": owner_token });
-        ours.write_all(format!("{grant}\n").as_bytes())?;
+        ours.write_all(format!("{grant}\n{computer}\n").as_bytes())?;
         let mut answers = ours.try_clone()?;
         thread::spawn(move || {
             for line in BufReader::new(ours).lines().map_while(Result::ok) {
