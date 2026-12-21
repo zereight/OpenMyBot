@@ -13,7 +13,7 @@ A Rust port of `server/mcp-gate.ts`, the process that sits between an engine and
 | `OMB_GATE_DIRECTORY=1` (judging `call_tool` by the tool it runs), app-only tools, `OMB_MCP_TEXT_ONLY`, `OMB_MCP_CLOCK_DIR` | ported |
 | Stopping the upstream and everything below it on SIGTERM, SIGINT and end of input | ported (macOS `ps`) |
 | `OMB_GATE_GUARDRAILS_FILE`: enforced rules, read again for every call | ported |
-| `OMB_GATE_GUARDRAILS_FILE`: a policy with an active log-mode rule | not ported: the gate exits 1, and a policy that gains one mid-session blocks every call |
+| `OMB_GATE_GUARDRAILS_FILE`: log-mode rules, each matching call written to the month's file under the policy's log folder, secrets masked | ported |
 | `OMB_MCP_LIST_CACHE`, `OMB_MCP_LIST_WAIT_MS`: answering the handshake and lists from the server's last answers while it starts | ported |
 | `OMB_GATE_SEARCH`, `OMB_GATE_APPS` | not ported: the gate exits 1 naming the setting |
 | `OMB_TOOL_SCHEMA_PROFILE`, `OMB_TOOL_LIMIT`, `OMB_TOOL_LIST_SHARE`, `OMB_TOOL_LIST_RECORD` | not ported: the gate exits 1 naming the setting |
@@ -27,6 +27,7 @@ A setting that is not ported never degrades to pass-through.
 - Numbers are written as `serde_json` writes them, except that a whole float is written without a fraction, as `JSON.stringify` does.
 - An object key that looks like an integer keeps its place in what the gate writes; `JSON.parse` moves such keys first. A guardrail reads a call's arguments in `JSON.parse`'s order.
 - A request that waits for a slow server gives up on the gate's own clock, read in whole milliseconds; a wait over 2^31 ms is kept as given, where `setTimeout` fires at once.
+- A log-mode rule's excerpt is cut in UTF-16 units, as `String.prototype.slice` cuts it. A character outside the BMP that the cut would split is dropped; `server/mcp-gate.ts` writes its half as a lone surrogate.
 - A guardrail's regex runs on `regress`, an ECMAScript regex engine, over UTF-8. A pattern `new RegExp` accepts and `regress` does not makes the policy invalid, which blocks; a pattern that tells the two halves of a surrogate pair apart can answer differently.
 
 ## Measured
@@ -60,4 +61,5 @@ Tool selection, guardrails, the saved lists and the masking of secrets are decid
 | `shared/tool-scope.vectors.json` | `tool-scope-vectors.test.ts` checks `tool-scope.ts` | `tests/tool_scope_vectors.rs` checks `src/scope.rs` |
 | `shared/tool-guardrails.vectors.json` | `tool-guardrails-vectors.test.ts` checks `tool-guardrails.ts` | `tests/guardrail_vectors.rs` checks `src/guardrails.rs` |
 | `server/mcp-list-front.vectors.json` | `mcp-list-front-vectors.test.ts` checks `mcp-list-front.ts` | `tests/list_front_vectors.rs` checks `src/list_front.rs` |
+| `server/tool-guardrail-log.vectors.json` | `tool-guardrail-log-vectors.test.ts` checks `tool-guardrail-log.ts` | `tests/guardrail_log_vectors.rs` checks `src/guardrail_log.rs` |
 | `shared/redact.vectors.json` | `redact-vectors.test.ts` checks `redact.ts` | `tests/redact_vectors.rs` checks `src/redact.rs` |

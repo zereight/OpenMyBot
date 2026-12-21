@@ -1,0 +1,341 @@
+{
+ "excerpts": [
+  {
+   "text": "",
+   "index": 0,
+   "excerpt": ""
+  },
+  {
+   "text": "git push origin main",
+   "index": 0,
+   "excerpt": "git push origin main"
+  },
+  {
+   "text": "git push origin main",
+   "index": 4,
+   "excerpt": "git push origin main"
+  },
+  {
+   "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx push xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "index": 301,
+   "excerpt": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx push xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+   "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx push xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "index": 80,
+   "excerpt": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx push xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+   "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx push",
+   "index": 82,
+   "excerpt": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx push"
+  },
+  {
+   "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx token=abcdefgh1234 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx push xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx password=hunter2hunter2 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "index": 181,
+   "excerpt": "redacted 12 chars» xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx push xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx password=«reda"
+  },
+  {
+   "text": "curl -H 'Authorization: Bearer xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' https://example.test/push",
+   "index": 94,
+   "excerpt": "curl -H 'Authorization: Bearer «redacted 40 chars»' https://example.test/push"
+  },
+  {
+   "text": "curl -H 'Authorization: Bearer xxxxxxxxxxxxxxxxxxxxpushxxxxxxxxxxxxxxxxxxxx' https://example.test",
+   "index": 51,
+   "excerpt": "curl -H 'Authorization: Bearer «redacted 20 chars»pushxxxxxxxxxxxxxxxxxxxx' https://example.test"
+  },
+  {
+   "text": "token=abcdpushefgh then xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "index": 10,
+   "excerpt": "token=abcdpushefgh then xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+   "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx -----BEGIN PRIVATE KEY-----\nMIIExxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n-----END PRIVATE KEY----- xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "index": 119,
+   "excerpt": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+   "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx -----BEGIN PRIVATE KEY-----\nMIIExxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n-----END PRIVATE KEY----- push xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "index": 190,
+   "excerpt": "xxxxx -----BEGIN PRIVATE KEY-----\n«redacted 44 chars»\n-----END PRIVATE KEY----- push xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+   "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx https://user:hunter2@example.test/push xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "index": 105,
+   "excerpt": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx https://user:«redacted 7 chars»@example.test/push xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+   "text": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀push😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+   "index": 80,
+   "excerpt": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀push😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+  },
+  {
+   "text": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀push😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+   "index": 120,
+   "excerpt": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀push😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+  },
+  {
+   "text": "한글 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxpush éxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx끝 xxxxxxxxxxxxxxxxxxxx",
+   "index": 79,
+   "excerpt": "한글 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxpush éxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+   "text": "a\u0000b push xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "index": 4,
+   "excerpt": "ab \u0000push xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+   "text": "short",
+   "index": 99,
+   "excerpt": "short"
+  }
+ ],
+ "times": [
+  {
+   "ms": 0,
+   "iso": "1970-01-01T00:00:00.000Z"
+  },
+  {
+   "ms": 1,
+   "iso": "1970-01-01T00:00:00.001Z"
+  },
+  {
+   "ms": 999,
+   "iso": "1970-01-01T00:00:00.999Z"
+  },
+  {
+   "ms": 951782400000,
+   "iso": "2000-02-29T00:00:00.000Z"
+  },
+  {
+   "ms": 951868799999,
+   "iso": "2000-02-29T23:59:59.999Z"
+  },
+  {
+   "ms": 1709164800000,
+   "iso": "2024-02-29T00:00:00.000Z"
+  },
+  {
+   "ms": 1735689599999,
+   "iso": "2024-12-31T23:59:59.999Z"
+  },
+  {
+   "ms": 1735689600000,
+   "iso": "2025-01-01T00:00:00.000Z"
+  },
+  {
+   "ms": 1798000000001,
+   "iso": "2026-12-23T04:26:40.001Z"
+  },
+  {
+   "ms": 4102444800000,
+   "iso": "2100-01-01T00:00:00.000Z"
+  },
+  {
+   "ms": 4107542400000,
+   "iso": "2100-03-01T00:00:00.000Z"
+  },
+  {
+   "ms": 253402300799999,
+   "iso": "9999-12-31T23:59:59.999Z"
+  },
+  {
+   "ms": 1000000000000,
+   "iso": "2001-09-09T01:46:40.000Z"
+  },
+  {
+   "ms": 1026297460123,
+   "iso": "2002-07-10T10:37:40.123Z"
+  },
+  {
+   "ms": 1052594920246,
+   "iso": "2003-05-10T19:28:40.246Z"
+  },
+  {
+   "ms": 1078892380369,
+   "iso": "2004-03-10T04:19:40.369Z"
+  },
+  {
+   "ms": 1105189840492,
+   "iso": "2005-01-08T13:10:40.492Z"
+  },
+  {
+   "ms": 1131487300615,
+   "iso": "2005-11-08T22:01:40.615Z"
+  },
+  {
+   "ms": 1157784760738,
+   "iso": "2006-09-09T06:52:40.738Z"
+  },
+  {
+   "ms": 1184082220861,
+   "iso": "2007-07-10T15:43:40.861Z"
+  },
+  {
+   "ms": 1210379680984,
+   "iso": "2008-05-10T00:34:40.984Z"
+  },
+  {
+   "ms": 1236677141107,
+   "iso": "2009-03-10T09:25:41.107Z"
+  },
+  {
+   "ms": 1262974601230,
+   "iso": "2010-01-08T18:16:41.230Z"
+  },
+  {
+   "ms": 1289272061353,
+   "iso": "2010-11-09T03:07:41.353Z"
+  },
+  {
+   "ms": 1315569521476,
+   "iso": "2011-09-09T11:58:41.476Z"
+  },
+  {
+   "ms": 1341866981599,
+   "iso": "2012-07-09T20:49:41.599Z"
+  },
+  {
+   "ms": 1368164441722,
+   "iso": "2013-05-10T05:40:41.722Z"
+  },
+  {
+   "ms": 1394461901845,
+   "iso": "2014-03-10T14:31:41.845Z"
+  },
+  {
+   "ms": 1420759361968,
+   "iso": "2015-01-08T23:22:41.968Z"
+  },
+  {
+   "ms": 1447056822091,
+   "iso": "2015-11-09T08:13:42.091Z"
+  },
+  {
+   "ms": 1473354282214,
+   "iso": "2016-09-08T17:04:42.214Z"
+  },
+  {
+   "ms": 1499651742337,
+   "iso": "2017-07-10T01:55:42.337Z"
+  },
+  {
+   "ms": 1525949202460,
+   "iso": "2018-05-10T10:46:42.460Z"
+  },
+  {
+   "ms": 1552246662583,
+   "iso": "2019-03-10T19:37:42.583Z"
+  },
+  {
+   "ms": 1578544122706,
+   "iso": "2020-01-09T04:28:42.706Z"
+  },
+  {
+   "ms": 1604841582829,
+   "iso": "2020-11-08T13:19:42.829Z"
+  },
+  {
+   "ms": 1631139042952,
+   "iso": "2021-09-08T22:10:42.952Z"
+  },
+  {
+   "ms": 1657436503075,
+   "iso": "2022-07-10T07:01:43.075Z"
+  },
+  {
+   "ms": 1683733963198,
+   "iso": "2023-05-10T15:52:43.198Z"
+  },
+  {
+   "ms": 1710031423321,
+   "iso": "2024-03-10T00:43:43.321Z"
+  },
+  {
+   "ms": 1736328883444,
+   "iso": "2025-01-08T09:34:43.444Z"
+  },
+  {
+   "ms": 1762626343567,
+   "iso": "2025-11-08T18:25:43.567Z"
+  },
+  {
+   "ms": 1788923803690,
+   "iso": "2026-09-09T03:16:43.690Z"
+  },
+  {
+   "ms": 1815221263813,
+   "iso": "2027-07-10T12:07:43.813Z"
+  },
+  {
+   "ms": 1841518723936,
+   "iso": "2028-05-09T20:58:43.936Z"
+  },
+  {
+   "ms": 1867816184059,
+   "iso": "2029-03-10T05:49:44.059Z"
+  },
+  {
+   "ms": 1894113644182,
+   "iso": "2030-01-08T14:40:44.182Z"
+  },
+  {
+   "ms": 1920411104305,
+   "iso": "2030-11-08T23:31:44.305Z"
+  },
+  {
+   "ms": 1946708564428,
+   "iso": "2031-09-09T08:22:44.428Z"
+  },
+  {
+   "ms": 1973006024551,
+   "iso": "2032-07-09T17:13:44.551Z"
+  },
+  {
+   "ms": 1999303484674,
+   "iso": "2033-05-10T02:04:44.674Z"
+  },
+  {
+   "ms": 2025600944797,
+   "iso": "2034-03-10T10:55:44.797Z"
+  }
+ ],
+ "records": [
+  {
+   "ms": 1735689599999,
+   "botId": "fixture",
+   "server": "shop",
+   "name": "read",
+   "blockedBy": null,
+   "observed": [
+    {
+     "ruleId": "watch",
+     "text": "git push origin main",
+     "index": 4
+    },
+    {
+     "ruleId": "watch",
+     "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx push xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "index": 301
+    }
+   ],
+   "written": "{\"at\":\"2024-12-31T23:59:59.999Z\",\"botId\":\"fixture\",\"ruleId\":\"watch\",\"tool\":\"mcp:shop:read\",\"blockedBy\":null,\"excerpt\":\"git push origin main\"}\n{\"at\":\"2024-12-31T23:59:59.999Z\",\"botId\":\"fixture\",\"ruleId\":\"watch\",\"tool\":\"mcp:shop:read\",\"blockedBy\":null,\"excerpt\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx push xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}\n"
+  },
+  {
+   "ms": 1735689600000,
+   "botId": "bot \"x\"\n é😀\u0001\\",
+   "server": "agents",
+   "name": "use_tool",
+   "blockedBy": "delegate-pr",
+   "observed": [
+    {
+     "ruleId": "watch \"all\"",
+     "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx token=abcdefgh1234 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx push xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx password=hunter2hunter2 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "index": 181
+    }
+   ],
+   "written": "{\"at\":\"2025-01-01T00:00:00.000Z\",\"botId\":\"bot \\\"x\\\"\\n é😀\\u0001\\\\\",\"ruleId\":\"watch \\\"all\\\"\",\"tool\":\"mcp:agents:use_tool\",\"blockedBy\":\"delegate-pr\",\"excerpt\":\"redacted 12 chars» xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx push xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx password=«reda\"}\n"
+  }
+ ]
+}

@@ -668,33 +668,90 @@ fn selects(selector: &Selector, server: &str, name: &str, input: &Value) -> bool
     }
 }
 
-/// The first enforced rule that matches a call to an MCP server's tool.
-pub fn blocking_rule<'a>(
-    rules: &'a [Rule],
-    server: &str,
-    name: &str,
-    input: &Value,
-) -> Option<&'a Rule> {
-    rules.iter().find(|rule| {
-        rule.enabled
-            && !rule.logs
-            && rule
+fn first_match_index(matcher: Option<&Match>, text: &str) -> usize {
+    let Some(matcher) = matcher else { return 0 };
+    let lowered = text.to_lowercase();
+    matcher
+        .patterns
+        .iter()
+        .chain(&matcher.all)
+        .find_map(|pattern| match pattern {
+            Pattern::Contains(needle) => lowered
+                .find(needle.as_str())
+                .map(|at| utf16_len(&lowered[..at])),
+            Pattern::Regex(regex) => regex
+                .find(text)
+                .map(|found| utf16_len(&text[..found.start()])),
+        })
+        .unwrap_or(0)
+}
+
+/// What a log-mode rule matched: the text it read and where its first pattern hit, in UTF-16 units.
+pub struct Observation {
+    pub rule_id: String,
+    pub text: String,
+    pub index: usize,
+}
+
+pub struct Verdict<'a> {
+    pub blocking: Option<&'a Rule>,
+    pub observed: Vec<Observation>,
+}
+
+/// The first enforced rule that matches a call to an MCP server's tool, and every log-mode rule that matches it.
+pub fn evaluate<'a>(rules: &'a [Rule], server: &str, name: &str, input: &Value) -> Verdict<'a> {
+    let mut verdict = Verdict {
+        blocking: None,
+        observed: Vec::new(),
+    };
+    for rule in rules.iter().filter(|rule| rule.enabled) {
+        if (!rule.logs && verdict.blocking.is_some())
+            || !rule
                 .tools
                 .iter()
                 .any(|selector| selects(selector, server, name, input))
-            && rule
+            || !rule
                 .matcher
                 .as_ref()
                 .is_none_or(|matcher| matches_arguments(matcher, input))
-    })
+        {
+            continue;
+        }
+        if rule.logs {
+            let fields = rule
+                .matcher
+                .as_ref()
+                .map_or(&[][..], |matcher| &matcher.fields);
+            let text = match_text(input, fields);
+            let index = first_match_index(rule.matcher.as_ref(), &text);
+            verdict.observed.push(Observation {
+                rule_id: rule.id.clone(),
+                text,
+                index,
+            });
+        } else {
+            verdict.blocking = Some(rule);
+        }
+    }
+    verdict
 }
 
 pub fn format_block(rule_id: &str, message: &str) -> String {
     format!("Blocked by bot guardrail ({rule_id}): {message}")
 }
 
-/// The rules of a policy file the server wrote for a turn, read again for every call.
-pub fn read_policy_file(path: &str) -> Result<Vec<Rule>, String> {
+pub struct LogTarget {
+    pub bot_id: String,
+    pub dir: String,
+}
+
+pub struct Policy {
+    pub rules: Vec<Rule>,
+    pub log: Option<LogTarget>,
+}
+
+/// The policy file the server wrote for a turn, read again for every call.
+pub fn read_policy_file(path: &str) -> Result<Policy, String> {
     let raw: Value = std::fs::read_to_string(path)
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
@@ -710,23 +767,21 @@ pub fn read_policy_file(path: &str) -> Result<Vec<Rule>, String> {
     {
         return Err("Guardrail policy file has invalid protected paths.".into());
     }
-    let text = |target: &Value, key: &str| {
-        target
-            .get(key)
-            .and_then(Value::as_str)
-            .is_some_and(|text| !text.is_empty())
+    let log = match raw.get("log") {
+        None => None,
+        Some(target) => {
+            let text = |key: &str| {
+                target
+                    .get(key)
+                    .and_then(Value::as_str)
+                    .filter(|text| !text.is_empty())
+                    .map(str::to_owned)
+            };
+            let (Some(bot_id), Some(dir)) = (text("botId"), text("dir")) else {
+                return Err("Guardrail policy file has an invalid log target.".into());
+            };
+            Some(LogTarget { bot_id, dir })
+        }
     };
-    if raw
-        .get("log")
-        .is_some_and(|target| !target.is_object() || !text(target, "botId") || !text(target, "dir"))
-    {
-        return Err("Guardrail policy file has an invalid log target.".into());
-    }
-    if rules.iter().any(|rule| rule.enabled && rule.logs) {
-        return Err(
-            "Log-mode guardrail rules are not ported to the Rust gate yet; this mount needs server/mcp-gate.ts."
-                .into(),
-        );
-    }
-    Ok(rules)
+    Ok(Policy { rules, log })
 }
