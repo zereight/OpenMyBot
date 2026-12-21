@@ -19,7 +19,9 @@ regress = "0.12"
 serde = "1"
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "unbounded_depth"] }
 signal-hook = "0.3"
+rustls-native-certs = "0.8"
 unicode-normalization = "0.1.26"
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
 
 [profile.release]
 lto = "thin"
