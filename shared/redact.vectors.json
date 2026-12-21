@@ -1,0 +1,842 @@
+[
+ {
+  "text": "",
+  "redacted": ""
+ },
+ {
+  "text": "short",
+  "redacted": "short"
+ },
+ {
+  "text": "1234567",
+  "redacted": "1234567"
+ },
+ {
+  "text": "12345678",
+  "redacted": "12345678"
+ },
+ {
+  "text": "😀😀😀k=",
+  "redacted": "😀😀😀k="
+ },
+ {
+  "text": "😀😀😀😀",
+  "redacted": "😀😀😀😀"
+ },
+ {
+  "text": "nothing secret in this sentence",
+  "redacted": "nothing secret in this sentence"
+ },
+ {
+  "text": "omd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 47 chars»"
+ },
+ {
+  "text": "omg_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 47 chars»"
+ },
+ {
+  "text": "omd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "redacted": "omd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+ },
+ {
+  "text": "omd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "redacted": "omd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+ },
+ {
+  "text": "omd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.",
+  "redacted": "«redacted 47 chars»."
+ },
+ {
+  "text": "sk-aaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 19 chars»"
+ },
+ {
+  "text": "sk-aaaaaaaaaaaaaaa",
+  "redacted": "sk-aaaaaaaaaaaaaaa"
+ },
+ {
+  "text": "sk-ant-aaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 23 chars»"
+ },
+ {
+  "text": "sk-proj-aaaaaaaaaaaa",
+  "redacted": "«redacted 20 chars»"
+ },
+ {
+  "text": "xsk-aaaaaaaaaaaaaaaa",
+  "redacted": "xsk-aaaaaaaaaaaaaaaa"
+ },
+ {
+  "text": "x-sk-aaaaaaaaaaaaaaaa",
+  "redacted": "x-«redacted 19 chars»"
+ },
+ {
+  "text": "x_sk-aaaaaaaaaaaaaaaa",
+  "redacted": "x_sk-aaaaaaaaaaaaaaaa"
+ },
+ {
+  "text": "sk_live_aaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 24 chars»"
+ },
+ {
+  "text": "rk_test_aaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 24 chars»"
+ },
+ {
+  "text": "sk_prod_aaaaaaaaaaaaaaaa",
+  "redacted": "sk_prod_aaaaaaaaaaaaaaaa"
+ },
+ {
+  "text": "xai-aaaaaaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 24 chars»"
+ },
+ {
+  "text": "gsk_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 44 chars»"
+ },
+ {
+  "text": "gsk_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "redacted": "gsk_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+ },
+ {
+  "text": "csk-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 36 chars»"
+ },
+ {
+  "text": "LLM|123456|aaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 27 chars»"
+ },
+ {
+  "text": "LLM|12345|aaaaaaaaaaaaaaaa",
+  "redacted": "LLM|12345|aaaaaaaaaaaaaaaa"
+ },
+ {
+  "text": "llm|123456|aaaaaaaaaaaaaaaa",
+  "redacted": "llm|123456|aaaaaaaaaaaaaaaa"
+ },
+ {
+  "text": "hf_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 33 chars»"
+ },
+ {
+  "text": "pypi-AgEaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 90 chars»"
+ },
+ {
+  "text": "ghp_aaaaaaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 24 chars»"
+ },
+ {
+  "text": "gho_aaaaaaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 24 chars»"
+ },
+ {
+  "text": "ghu_aaaaaaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 24 chars»"
+ },
+ {
+  "text": "ghs_aaaaaaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 24 chars»"
+ },
+ {
+  "text": "ghr_aaaaaaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 24 chars»"
+ },
+ {
+  "text": "ghx_aaaaaaaaaaaaaaaaaaaa",
+  "redacted": "ghx_aaaaaaaaaaaaaaaaaaaa"
+ },
+ {
+  "text": "github_pat_aaaaaaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 31 chars»"
+ },
+ {
+  "text": "glpat-aaaaaaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 26 chars»"
+ },
+ {
+  "text": "gldt-aaaaaaaaaaaaaaaaaaaa.ab.cd",
+  "redacted": "«redacted 31 chars»"
+ },
+ {
+  "text": "glrt-aaaaaaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 25 chars»"
+ },
+ {
+  "text": "glrtr-aaaaaaaaaaaaaaaaaaaa.x..y",
+  "redacted": "«redacted 28 chars»..y"
+ },
+ {
+  "text": "xoxb-aaaaaaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 25 chars»"
+ },
+ {
+  "text": "xoxz-aaaaaaaaaaaaaaaaaaaa",
+  "redacted": "xoxz-aaaaaaaaaaaaaaaaaaaa"
+ },
+ {
+  "text": "xapp-1-aaaaaaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 27 chars»"
+ },
+ {
+  "text": "xapp-a-aaaaaaaaaaaaaaaaaaaa",
+  "redacted": "xapp-a-aaaaaaaaaaaaaaaaaaaa"
+ },
+ {
+  "text": "AKIAAAAAAAAAAAAAAAAA",
+  "redacted": "«redacted 20 chars»"
+ },
+ {
+  "text": "ASIA0000000000000000",
+  "redacted": "«redacted 20 chars»"
+ },
+ {
+  "text": "AKIAAAAAAAAAAAAAAAAAA",
+  "redacted": "AKIAAAAAAAAAAAAAAAAAA"
+ },
+ {
+  "text": "AKIAAAAAAAAAAAAAAAAAé",
+  "redacted": "«redacted 20 chars»é"
+ },
+ {
+  "text": "AKIAaaaaaaaaaaaaaaaa",
+  "redacted": "AKIAaaaaaaaaaaaaaaaa"
+ },
+ {
+  "text": "AIzaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 34 chars»"
+ },
+ {
+  "text": "npm_aaaaaaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 24 chars»"
+ },
+ {
+  "text": "ntn_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 50 chars»"
+ },
+ {
+  "text": "ntn_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "redacted": "ntn_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+ },
+ {
+  "text": "pplx-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 53 chars»"
+ },
+ {
+  "text": "pplx-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-",
+  "redacted": "pplx-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-"
+ },
+ {
+  "text": "whsec_aaaaaaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 26 chars»"
+ },
+ {
+  "text": "SG.aaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 69 chars»"
+ },
+ {
+  "text": "SG.aaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "redacted": "SG.aaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+ },
+ {
+  "text": "bak_aaaaaaaaaaaaaaaaaaaa",
+  "redacted": "«redacted 24 chars»"
+ },
+ {
+  "text": "export KEY omd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa and omd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, then more",
+  "redacted": "export KEY «redacted 47 chars» and «redacted 47 chars», then more"
+ },
+ {
+  "text": "export KEY omg_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa and omg_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, then more",
+  "redacted": "export KEY «redacted 47 chars» and «redacted 47 chars», then more"
+ },
+ {
+  "text": "export KEY omd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa and omd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, then more",
+  "redacted": "export KEY omd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa and omd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, then more"
+ },
+ {
+  "text": "export KEY omd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa and omd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, then more",
+  "redacted": "export KEY omd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa and omd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, then more"
+ },
+ {
+  "text": "export KEY omd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa. and omd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa., then more",
+  "redacted": "export KEY «redacted 47 chars». and «redacted 47 chars»., then more"
+ },
+ {
+  "text": "export KEY sk-aaaaaaaaaaaaaaaa and sk-aaaaaaaaaaaaaaaa, then more",
+  "redacted": "export KEY «redacted 19 chars» and «redacted 19 chars», then more"
+ },
+ {
+  "text": "export KEY sk-aaaaaaaaaaaaaaa and sk-aaaaaaaaaaaaaaa, then more",
+  "redacted": "export KEY sk-aaaaaaaaaaaaaaa and sk-aaaaaaaaaaaaaaa, then more"
+ },
+ {
+  "text": "export KEY sk-ant-aaaaaaaaaaaaaaaa and sk-ant-aaaaaaaaaaaaaaaa, then more",
+  "redacted": "export KEY «redacted 23 chars» and «redacted 23 chars», then more"
+ },
+ {
+  "text": "export KEY sk-proj-aaaaaaaaaaaa and sk-proj-aaaaaaaaaaaa, then more",
+  "redacted": "export KEY «redacted 20 chars» and «redacted 20 chars», then more"
+ },
+ {
+  "text": "export KEY xsk-aaaaaaaaaaaaaaaa and xsk-aaaaaaaaaaaaaaaa, then more",
+  "redacted": "export KEY xsk-aaaaaaaaaaaaaaaa and xsk-aaaaaaaaaaaaaaaa, then more"
+ },
+ {
+  "text": "export KEY x-sk-aaaaaaaaaaaaaaaa and x-sk-aaaaaaaaaaaaaaaa, then more",
+  "redacted": "export KEY x-«redacted 19 chars» and x-«redacted 19 chars», then more"
+ },
+ {
+  "text": "export KEY x_sk-aaaaaaaaaaaaaaaa and x_sk-aaaaaaaaaaaaaaaa, then more",
+  "redacted": "export KEY x_sk-aaaaaaaaaaaaaaaa and x_sk-aaaaaaaaaaaaaaaa, then more"
+ },
+ {
+  "text": "ésk-aaaaaaaaaaaaaaaa",
+  "redacted": "é«redacted 19 chars»"
+ },
+ {
+  "text": "한ghp_aaaaaaaaaaaaaaaaaaaa",
+  "redacted": "한«redacted 24 chars»"
+ },
+ {
+  "text": "😀ghp_aaaaaaaaaaaaaaaaaaaa😀",
+  "redacted": "😀«redacted 24 chars»😀"
+ },
+ {
+  "text": "eyJaaaaaaaa.aaaaaaaa.aaaaaaaa",
+  "redacted": "«redacted 29 chars»"
+ },
+ {
+  "text": "x eyJaaaaaaaa.aaaaaaaa.aaaaaaaa y",
+  "redacted": "x «redacted 29 chars» y"
+ },
+ {
+  "text": "aeyJaaaaaaaa.aaaaaaaa.aaaaaaaa",
+  "redacted": "aeyJaaaaaaaa.aaaaaaaa.aaaaaaaa"
+ },
+ {
+  "text": "_eyJaaaaaaaa.aaaaaaaa.aaaaaaaa",
+  "redacted": "_eyJaaaaaaaa.aaaaaaaa.aaaaaaaa"
+ },
+ {
+  "text": "-eyJaaaaaaaa.aaaaaaaa.aaaaaaaa",
+  "redacted": "-«redacted 29 chars»"
+ },
+ {
+  "text": "éeyJaaaaaaaa.aaaaaaaa.aaaaaaaa",
+  "redacted": "é«redacted 29 chars»"
+ },
+ {
+  "text": "eyJaaaaaaaa.aaaaaaaa.aaaaaaaa---",
+  "redacted": "«redacted 29 chars»---"
+ },
+ {
+  "text": "eyJaaaaaaaa.aaaaaaaa.aaaaaaaa_",
+  "redacted": "«redacted 30 chars»"
+ },
+ {
+  "text": "eyJaaaaaaaa.aaaaaaaa.aaaaaaaa.more",
+  "redacted": "«redacted 29 chars».more"
+ },
+ {
+  "text": "eyJaaaaaaa.aaaaaaaa.aaaaaaaa",
+  "redacted": "eyJaaaaaaa.aaaaaaaa.aaaaaaaa"
+ },
+ {
+  "text": "eyJaaaaaaaa.aaaaaaa.aaaaaaaa",
+  "redacted": "eyJaaaaaaaa.aaaaaaa.aaaaaaaa"
+ },
+ {
+  "text": "eyJaaaaaaaa.aaaaaaaa.aaaaaaa",
+  "redacted": "eyJaaaaaaaa.aaaaaaaa.aaaaaaa"
+ },
+ {
+  "text": "eyJaaaaaaaa.aaaaaaaa.aaaaaaa-",
+  "redacted": "eyJaaaaaaaa.aaaaaaaa.aaaaaaa-"
+ },
+ {
+  "text": "eyJaaaaaaaa.aaaaaaaa",
+  "redacted": "eyJaaaaaaaa.aaaaaaaa"
+ },
+ {
+  "text": "eyJeyJaaaaaaaa.aaaaaaaa.aaaaaaaa",
+  "redacted": "«redacted 32 chars»"
+ },
+ {
+  "text": "eyJaaaaaaaa-eyJaaaaaaaa.aaaaaaaa.aaaaaaaa",
+  "redacted": "«redacted 41 chars»"
+ },
+ {
+  "text": "eyJaaaaaaaa.aaaaaaaa.aaaaaaaa eyJaaaaaaaa.aaaaaaaa.aaaaaaaa",
+  "redacted": "«redacted 29 chars» «redacted 29 chars»"
+ },
+ {
+  "text": "eyJaaaaaaaa.eyJaaaaaaaa.aaaaaaaa.aaaaaaaa",
+  "redacted": "«redacted 32 chars».aaaaaaaa"
+ },
+ {
+  "text": "eyJ",
+  "redacted": "eyJ"
+ },
+ {
+  "text": "xxxxxeyJ",
+  "redacted": "xxxxxeyJ"
+ },
+ {
+  "text": "-----BEGIN PRIVATE KEY-----\nMIIEbody\n-----END PRIVATE KEY-----",
+  "redacted": "-----BEGIN PRIVATE KEY-----\n«redacted 8 chars»\n-----END PRIVATE KEY-----"
+ },
+ {
+  "text": "-----BEGIN RSA PRIVATE KEY-----\r\n MIIE body \r\n-----END RSA PRIVATE KEY-----",
+  "redacted": "-----BEGIN RSA PRIVATE KEY-----\n«redacted 9 chars»\n-----END RSA PRIVATE KEY-----"
+ },
+ {
+  "text": "-----BEGIN EC PRIVATE KEY----------END EC PRIVATE KEY-----",
+  "redacted": "-----BEGIN EC PRIVATE KEY-----\n«redacted 0 chars»\n-----END EC PRIVATE KEY-----"
+ },
+ {
+  "text": "-----BEGIN PRIVATE KEY-----﻿ MIIE 　-----END PRIVATE KEY-----",
+  "redacted": "-----BEGIN PRIVATE KEY-----\n«redacted 4 chars»\n-----END PRIVATE KEY-----"
+ },
+ {
+  "text": "-----BEGIN PRIVATE KEY-----MIIE-----END PRIVATE KEY-----",
+  "redacted": "-----BEGIN PRIVATE KEY-----\n«redacted 6 chars»\n-----END PRIVATE KEY-----"
+ },
+ {
+  "text": "-----BEGIN PRIVATE KEY-----​MIIE​-----END PRIVATE KEY-----",
+  "redacted": "-----BEGIN PRIVATE KEY-----\n«redacted 6 chars»\n-----END PRIVATE KEY-----"
+ },
+ {
+  "text": "-----BEGIN rsa PRIVATE KEY-----MIIEbody-----END rsa PRIVATE KEY-----",
+  "redacted": "-----BEGIN rsa PRIVATE KEY-----MIIEbody-----END rsa PRIVATE KEY-----"
+ },
+ {
+  "text": "a -----BEGIN PRIVATE KEY-----one-----END PRIVATE KEY----- b -----BEGIN OPENSSH PRIVATE KEY-----two-----END OPENSSH PRIVATE KEY----- c",
+  "redacted": "a -----BEGIN PRIVATE KEY-----\n«redacted 3 chars»\n-----END PRIVATE KEY----- b -----BEGIN OPENSSH PRIVATE KEY-----\n«redacted 3 chars»\n-----END OPENSSH PRIVATE KEY----- c"
+ },
+ {
+  "text": "-----BEGIN PRIVATE KEY-----\nMIIEnoend",
+  "redacted": "-----BEGIN PRIVATE KEY-----\nMIIEnoend"
+ },
+ {
+  "text": "-----BEGIN PRIVATE KEY-----one-----END PRIVATE KEY----- -----BEGIN PRIVATE KEY-----\nopen",
+  "redacted": "-----BEGIN PRIVATE KEY-----\n«redacted 3 chars»\n-----END PRIVATE KEY----- -----BEGIN PRIVATE KEY-----\nopen"
+ },
+ {
+  "text": "-----BEGIN PRIVATE KEY----------END RSA PRIVATE KEY-----",
+  "redacted": "-----BEGIN PRIVATE KEY-----\n«redacted 0 chars»\n-----END RSA PRIVATE KEY-----"
+ },
+ {
+  "text": "-----BEGIN PRIVATE KEY-----«redacted 12 chars»-----END PRIVATE KEY-----",
+  "redacted": "-----BEGIN PRIVATE KEY-----\n«redacted 12 chars»\n-----END PRIVATE KEY-----"
+ },
+ {
+  "text": "-----BEGIN PRIVATE KEY-----«redacted  chars»-----END PRIVATE KEY-----",
+  "redacted": "-----BEGIN PRIVATE KEY-----\n«redacted 17 chars»\n-----END PRIVATE KEY-----"
+ },
+ {
+  "text": "-----BEGIN PRIVATE KEY-----😀aaaa😀-----END PRIVATE KEY-----",
+  "redacted": "-----BEGIN PRIVATE KEY-----\n«redacted 8 chars»\n-----END PRIVATE KEY-----"
+ },
+ {
+  "text": "Authorization: Bearer aaaaaaaaaaaa",
+  "redacted": "Authorization: Bearer «redacted 12 chars»"
+ },
+ {
+  "text": "Bearer aaaaaaaaaaa",
+  "redacted": "Bearer aaaaaaaaaaa"
+ },
+ {
+  "text": "bearer aaaaaaaaaaaa",
+  "redacted": "bearer aaaaaaaaaaaa"
+ },
+ {
+  "text": "Bearer\t\naaaaaaaaaaaa.b_c~d+e/f=g-",
+  "redacted": "Bearer\t\n«redacted 25 chars»"
+ },
+ {
+  "text": "xBearer aaaaaaaaaaaa",
+  "redacted": "xBearer aaaaaaaaaaaa"
+ },
+ {
+  "text": "Bearer aaaaaaaaaaaa",
+  "redacted": "Bearer «redacted 12 chars»"
+ },
+ {
+  "text": "Bearer﻿aaaaaaaaaaaa",
+  "redacted": "Bearer﻿«redacted 12 chars»"
+ },
+ {
+  "text": "Beareraaaaaaaaaaaa",
+  "redacted": "Beareraaaaaaaaaaaa"
+ },
+ {
+  "text": "Bearer aaaaaaaaaaaaéaaaaaaaaaaaa",
+  "redacted": "Bearer «redacted 12 chars»éaaaaaaaaaaaa"
+ },
+ {
+  "text": "Authorization: Basic dXNlcjpwYXNz",
+  "redacted": "Authorization: Basic «redacted 12 chars»"
+ },
+ {
+  "text": "authorization = 'basic dXNlcjpwYXNz=='",
+  "redacted": "authorization = 'basic «redacted 14 chars»'"
+ },
+ {
+  "text": "\"Authorization\": \"Basic dXNl\"",
+  "redacted": "\"Authorization\": \"Basic «redacted 4 chars»\""
+ },
+ {
+  "text": "Authorization: Basic dXNlcjpwYXNz.x",
+  "redacted": "Authorization: Basic dXNlcjpwYXNz.x"
+ },
+ {
+  "text": "Basic configuration",
+  "redacted": "Basic configuration"
+ },
+ {
+  "text": "Authorization: Basic abc",
+  "redacted": "Authorization: Basic abc"
+ },
+ {
+  "text": "AUTHORIZATION:BASIC dXNlcjpwYXNz===",
+  "redacted": "AUTHORIZATION:BASIC dXNlcjpwYXNz==="
+ },
+ {
+  "text": "api_key=abcdefgh",
+  "redacted": "api_key=«redacted 8 chars»"
+ },
+ {
+  "text": "api-key: abcdefgh",
+  "redacted": "api-key: «redacted 8 chars»"
+ },
+ {
+  "text": "APIKEY = \"abcdefgh\"",
+  "redacted": "APIKEY = \"«redacted 8 chars»\""
+ },
+ {
+  "text": "apikeys='abcdefgh'",
+  "redacted": "apikeys='«redacted 8 chars»'"
+ },
+ {
+  "text": "secret=abcdefg",
+  "redacted": "secret=abcdefg"
+ },
+ {
+  "text": "secret=\"abcdefgh'",
+  "redacted": "secret=\"abcdefgh'"
+ },
+ {
+  "text": "token: 'abcdefgh'",
+  "redacted": "token: '«redacted 8 chars»'"
+ },
+ {
+  "text": "password: leave blank here",
+  "redacted": "password: leave blank here"
+ },
+ {
+  "text": "passwd=abcdefgh;",
+  "redacted": "passwd=«redacted 8 chars»;"
+ },
+ {
+  "text": "authorization=abcdefgh",
+  "redacted": "authorization=«redacted 8 chars»"
+ },
+ {
+  "text": "auth_token=abcdefgh",
+  "redacted": "auth_token=«redacted 8 chars»"
+ },
+ {
+  "text": "auth-token=abcdefgh",
+  "redacted": "auth-token=«redacted 8 chars»"
+ },
+ {
+  "text": "access_key=abcdefgh",
+  "redacted": "access_key=«redacted 8 chars»"
+ },
+ {
+  "text": "private-key=abcdefgh",
+  "redacted": "private-key=«redacted 8 chars»"
+ },
+ {
+  "text": "MY_SERVICE_API_KEY=abcdefgh",
+  "redacted": "MY_SERVICE_API_KEY=«redacted 8 chars»"
+ },
+ {
+  "text": "x-token=abcdefgh",
+  "redacted": "x-token=«redacted 8 chars»"
+ },
+ {
+  "text": "xtoken=abcdefgh",
+  "redacted": "xtoken=abcdefgh"
+ },
+ {
+  "text": "9token=abcdefgh",
+  "redacted": "9token=abcdefgh"
+ },
+ {
+  "text": "étoken=abcdefgh",
+  "redacted": "étoken=«redacted 8 chars»"
+ },
+ {
+  "text": "TOKEN=abcdefgh",
+  "redacted": "TOKEN=«redacted 8 chars»"
+ },
+ {
+  "text": "tokens =\n abcdefgh",
+  "redacted": "tokens =\n «redacted 8 chars»"
+ },
+ {
+  "text": "token\"=abcdefgh",
+  "redacted": "token\"=«redacted 8 chars»"
+ },
+ {
+  "text": "token'  :  'abcdefgh'",
+  "redacted": "token'  :  '«redacted 8 chars»'"
+ },
+ {
+  "text": "\"password\": \"abcd.efgh~+/=-\"",
+  "redacted": "\"password\": \"«redacted 14 chars»\""
+ },
+ {
+  "text": "ſecret=abcdefgh",
+  "redacted": "ſecret=abcdefgh"
+ },
+ {
+  "text": "toKen=abcdefgh",
+  "redacted": "toKen=abcdefgh"
+ },
+ {
+  "text": "secret=«redacted 8 chars»",
+  "redacted": "secret=«redacted 8 chars»"
+ },
+ {
+  "text": "token=abcdefgh token=ijklmnop",
+  "redacted": "token=«redacted 8 chars» token=«redacted 8 chars»"
+ },
+ {
+  "text": "password=\"abc def gh\"",
+  "redacted": "password=\"abc def gh\""
+ },
+ {
+  "text": "secret=\"abcdefgh",
+  "redacted": "secret=\"abcdefgh"
+ },
+ {
+  "text": "secret==abcdefgh",
+  "redacted": "secret=«redacted 9 chars»"
+ },
+ {
+  "text": "X_KEY=v",
+  "redacted": "X_KEY=v"
+ },
+ {
+  "text": "xai-key=value",
+  "redacted": "xai-key=«redacted 5 chars»"
+ },
+ {
+  "text": "hotkey=abc",
+  "redacted": "hotkey=abc"
+ },
+ {
+  "text": "keyboard=abc",
+  "redacted": "keyboard=abc"
+ },
+ {
+  "text": "MY_KEYS=abc",
+  "redacted": "MY_KEY=«redacted 3 chars»"
+ },
+ {
+  "text": "my-keys='a.b'",
+  "redacted": "my-key='«redacted 3 chars»'"
+ },
+ {
+  "text": "_key=abc",
+  "redacted": "_key=abc"
+ },
+ {
+  "text": "a_key=\"abc",
+  "redacted": "a_key=\"abc"
+ },
+ {
+  "text": "a_KEY=",
+  "redacted": "a_KEY="
+ },
+ {
+  "text": "é_key=abc",
+  "redacted": "é_key=abc"
+ },
+ {
+  "text": "a_key = abc",
+  "redacted": "a_key = abc"
+ },
+ {
+  "text": "aKey=abc",
+  "redacted": "aKey=abc"
+ },
+ {
+  "text": "a_Key=abc",
+  "redacted": "a_Key=abc"
+ },
+ {
+  "text": "A_KEY=abc B_KEY=def",
+  "redacted": "A_KEY=«redacted 3 chars» B_KEY=«redacted 3 chars»"
+ },
+ {
+  "text": "--token abc",
+  "redacted": "--token «redacted 3 chars»"
+ },
+ {
+  "text": "--password=abc",
+  "redacted": "--password=«redacted 3 chars»"
+ },
+ {
+  "text": "--passwd  'abc'",
+  "redacted": "--passwd  '«redacted 3 chars»'"
+ },
+ {
+  "text": "--api-key \"abc\"",
+  "redacted": "--api-key \"«redacted 3 chars»\""
+ },
+ {
+  "text": "--apikey abc",
+  "redacted": "--apikey «redacted 3 chars»"
+ },
+ {
+  "text": "--secret abc",
+  "redacted": "--secret «redacted 3 chars»"
+ },
+ {
+  "text": "--access-key=abc",
+  "redacted": "--access-key=«redacted 3 chars»"
+ },
+ {
+  "text": "--auth-token\tabc",
+  "redacted": "--auth-token\t«redacted 3 chars»"
+ },
+ {
+  "text": "--token --other",
+  "redacted": "--token --other"
+ },
+ {
+  "text": "--token -x",
+  "redacted": "--token -x"
+ },
+ {
+  "text": "--token '-x'",
+  "redacted": "--token '-x'"
+ },
+ {
+  "text": "--tokens abc",
+  "redacted": "--tokens abc"
+ },
+ {
+  "text": "--TOKEN abc",
+  "redacted": "--TOKEN «redacted 3 chars»"
+ },
+ {
+  "text": "--token=abc --secret=def",
+  "redacted": "--token=«redacted 3 chars» --secret=«redacted 3 chars»"
+ },
+ {
+  "text": "--token abc",
+  "redacted": "--token «redacted 3 chars»"
+ },
+ {
+  "text": "--token 'abc",
+  "redacted": "--token 'abc"
+ },
+ {
+  "text": "https://user:pass@host/path",
+  "redacted": "https://user:«redacted 4 chars»@host/path"
+ },
+ {
+  "text": "postgres://u:p%40ss@db:5432/x",
+  "redacted": "postgres://u:«redacted 6 chars»@db:5432/x"
+ },
+ {
+  "text": "HTTP://User:Pass@Host",
+  "redacted": "HTTP://User:«redacted 4 chars»@Host"
+ },
+ {
+  "text": "ftp://user@host",
+  "redacted": "ftp://user@host"
+ },
+ {
+  "text": "http://host:8080/@x",
+  "redacted": "http://host:8080/@x"
+ },
+ {
+  "text": "a://b:c@d e://f:g@h",
+  "redacted": "a://b:«redacted 1 chars»@d e://f:«redacted 1 chars»@h"
+ },
+ {
+  "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa://user:pass@host",
+  "redacted": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa://user:«redacted 4 chars»@host"
+ },
+ {
+  "text": "1http://user:pass@host",
+  "redacted": "1http://user:«redacted 4 chars»@host"
+ },
+ {
+  "text": "http://user:pa ss@host",
+  "redacted": "http://user:pa ss@host"
+ },
+ {
+  "text": "http://user:«redacted 4 chars»@host",
+  "redacted": "http://user:«redacted 4 chars»@host"
+ },
+ {
+  "text": "http://user:pa😀ss@host",
+  "redacted": "http://user:«redacted 6 chars»@host"
+ },
+ {
+  "text": "http://us😀er:pass@host",
+  "redacted": "http://us😀er:«redacted 4 chars»@host"
+ },
+ {
+  "text": "http://user:pa'ss@host",
+  "redacted": "http://user:pa'ss@host"
+ },
+ {
+  "text": "s3+ssh.x-y://user:pa:ss@host",
+  "redacted": "s3+ssh.x-y://user:«redacted 5 chars»@host"
+ },
+ {
+  "text": "http://user: pass@host",
+  "redacted": "http://user: pass@host"
+ },
+ {
+  "text": "http://user:pass﻿@host",
+  "redacted": "http://user:pass﻿@host"
+ },
+ {
+  "text": "token=sk-aaaaaaaaaaaaaaaa",
+  "redacted": "token=«redacted 19 chars»"
+ },
+ {
+  "text": "Authorization: Bearer eyJaaaaaaaa.aaaaaaaa.aaaaaaaa",
+  "redacted": "Authorization: Bearer «redacted 29 chars»"
+ },
+ {
+  "text": "https://user:ghp_aaaaaaaaaaaaaaaaaaaa@github.com/x.git",
+  "redacted": "https://user:«redacted 24 chars»@github.com/x.git"
+ },
+ {
+  "text": "api_key=\"eyJaaaaaaaa.aaaaaaaa.aaaaaaaa\" --token omd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "redacted": "api_key=\"«redacted 29 chars»\" --token «redacted 47 chars»"
+ },
+ {
+  "text": "curl -H 'Authorization: Bearer aaaaaaaaaaaaaaaaaaaa' --password hunter2 https://admin:hunter2@example.test?api_key=aaaaaaaaaa&x_key=1",
+  "redacted": "curl -H 'Authorization: Bearer «redacted 20 chars»' --password «redacted 7 chars» https://admin:«redacted 7 chars»@example.test?api_key=«redacted 10 chars»&x_key=«redacted 1 chars»"
+ },
+ {
+  "text": "{\"env\":{\"OPENAI_API_KEY\":\"sk-proj-aaaaaaaaaaaaaaaaaaaa\",\"password\":\"aaaaaaaaa\"},\"args\":[\"--token\",\"aaaaa\"]}",
+  "redacted": "{\"env\":{\"OPENAI_API_KEY\":\"«redacted 28 chars»\",\"password\":\"«redacted 9 chars»\"},\"args\":[\"--token\",\"aaaaa\"]}"
+ },
+ {
+  "text": "-----BEGIN PRIVATE KEY-----\ntoken=aaaaaaaaaa\n-----END PRIVATE KEY----- token=aaaaaaaaaa",
+  "redacted": "-----BEGIN PRIVATE KEY-----\n«redacted 16 chars»\n-----END PRIVATE KEY----- token=«redacted 10 chars»"
+ }
+]

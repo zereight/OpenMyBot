@@ -53,10 +53,11 @@ OMB_GATE_BIN=$PWD/gate/rust/target/release/omb-gate pnpm exec vitest run server/
 node scripts/gate-parity.mjs
 ```
 
-Tool selection, guardrails and the saved lists are decided by two implementations until the TypeScript ones are deleted. A vectors file holds the answers both must give, checked on each side:
+Tool selection, guardrails, the saved lists and the masking of secrets are decided by two implementations until the TypeScript ones are deleted. A vectors file holds the answers both must give, checked on each side:
 
 | | TypeScript | Rust |
 |---|---|---|
 | `shared/tool-scope.vectors.json` | `tool-scope-vectors.test.ts` checks `tool-scope.ts` | `tests/tool_scope_vectors.rs` checks `src/scope.rs` |
 | `shared/tool-guardrails.vectors.json` | `tool-guardrails-vectors.test.ts` checks `tool-guardrails.ts` | `tests/guardrail_vectors.rs` checks `src/guardrails.rs` |
 | `server/mcp-list-front.vectors.json` | `mcp-list-front-vectors.test.ts` checks `mcp-list-front.ts` | `tests/list_front_vectors.rs` checks `src/list_front.rs` |
+| `shared/redact.vectors.json` | `redact-vectors.test.ts` checks `redact.ts` | `tests/redact_vectors.rs` checks `src/redact.rs` |
