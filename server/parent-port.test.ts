@@ -3,7 +3,7 @@ import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
-import { createParentDispatcher, desktopParent, type ParentMessageListener } from "./parent-port.ts";
+import { claimChildChannel, createParentDispatcher, desktopParent, type ParentMessageListener } from "./parent-port.ts";
 
 /** A port that delivers as the desktop app's does: what was posted is held until the first listener is attached, then
  * handed over a turn later, once, to the listeners attached by then. */
@@ -160,6 +160,59 @@ describe("the desktop app's private port", () => {
 
   it("is absent under plain Node, where there is no app", () => {
     expect(desktopParent).toBeUndefined();
+  });
+});
+
+describe("a shell's child channel", () => {
+  function channel() {
+    const listeners: Array<(data: unknown) => void> = [];
+    const sent: object[] = [];
+    const closed: Array<() => void> = [];
+    return {
+      sent,
+      listeners,
+      close() { for (const listener of closed.splice(0)) listener(); },
+      child: {
+        send: (message: object) => { sent.push(message); },
+        on: (_event: "message", listener: (data: unknown) => void) => { listeners.push(listener); },
+        once: (_event: "disconnect", listener: () => void) => { closed.push(listener); },
+      },
+    };
+  }
+
+  it("is the desktop port for the server a shell started with it", () => {
+    const { child, listeners, sent } = channel();
+    const env: NodeJS.ProcessEnv = { OMB_DESKTOP_CHANNEL: "child" };
+    const port = claimChildChannel(child, env)!;
+    const heard: unknown[] = [];
+    port.on("message", (event) => heard.push(event.data));
+    listeners[0]({ type: "openmausbot:desktop-mutation-token", token: "t" });
+    port.postMessage({ type: "openmausbot:own-listeners" });
+    expect(heard).toEqual([{ type: "openmausbot:desktop-mutation-token", token: "t" }]);
+    expect(sent).toEqual([{ type: "openmausbot:own-listeners" }]);
+    expect(env).toEqual({});
+  });
+
+  it("is not one for a child nobody named it to, even one the desktop app's server started", () => {
+    expect(claimChildChannel(channel().child, { OMB_DESKTOP_PARENT: "1" })).toBeUndefined();
+    expect(claimChildChannel({ on() {}, once() {} }, { OMB_DESKTOP_CHANNEL: "child" })).toBeUndefined();
+  });
+
+  it("stops the server when the shell that started it is gone", () => {
+    const shell = channel();
+    const stop = vi.fn();
+    claimChildChannel(shell.child, { OMB_DESKTOP_CHANNEL: "child" }, stop);
+    expect(stop).not.toHaveBeenCalled();
+    shell.close();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a child nobody named the channel to running when its parent goes", () => {
+    const other = channel();
+    const stop = vi.fn();
+    claimChildChannel(other.child, {}, stop);
+    other.close();
+    expect(stop).not.toHaveBeenCalled();
   });
 });
 

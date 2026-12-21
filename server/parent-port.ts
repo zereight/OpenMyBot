@@ -7,7 +7,11 @@
 // instead. Each receiver is handed every message in arrival order, including the ones that arrived before it
 // registered, and none can consume or drop a message meant for another.
 //
-// Plain Node (`openmausbot serve`, a Cloud home) has no such port: `desktopParent` is undefined and nothing is kept.
+// A desktop shell that is not Electron starts the server with Node's own child channel (NODE_CHANNEL_FD) and
+// OMB_DESKTOP_CHANNEL=child; that channel is then the port. Node holds what the shell wrote until the first listener.
+// The variable is removed as it is read, so nothing this server starts takes its own parent for the desktop app.
+//
+// Plain Node (`openmausbot serve`, a Cloud home) has neither: `desktopParent` is undefined and nothing is kept.
 
 export type ParentMessageEvent = { data?: unknown };
 export type ParentMessageListener = (event: ParentMessageEvent) => void;
@@ -68,7 +72,30 @@ export function createParentDispatcher(port: ParentPortLike, options: { defer?: 
   };
 }
 
-const port = (process as NodeJS.Process & { parentPort?: ParentPortLike }).parentPort;
+type ChildChannel = {
+  send?: (message: object) => unknown;
+  on(event: "message", listener: (data: unknown) => void): unknown;
+  once(event: "disconnect", listener: () => void): unknown;
+};
 
-/** Only Electron's utility process supplies the port, private to the desktop main process; plain Node leaves it absent. */
+/** Node's child channel as the desktop port, claimed once by the server a shell started with OMB_DESKTOP_CHANNEL=child. */
+export function claimChildChannel(
+  child: ChildChannel,
+  env: NodeJS.ProcessEnv,
+  shellGone: () => void = () => { process.kill(process.pid, "SIGTERM"); },
+): ParentPortLike | undefined {
+  const named = env.OMB_DESKTOP_CHANNEL === "child";
+  delete env.OMB_DESKTOP_CHANNEL;
+  const send = child.send?.bind(child);
+  if (!named || !send) return undefined;
+  child.once("disconnect", shellGone);
+  return {
+    on(_event, listener) { child.on("message", (data) => listener({ data })); },
+    postMessage(message) { send(message); },
+  };
+}
+
+const port = (process as NodeJS.Process & { parentPort?: ParentPortLike }).parentPort ?? claimChildChannel(process, process.env);
+
+/** Private to whoever started this server as the desktop app's: Electron's utility process, or a shell's child channel. */
 export const desktopParent: DesktopParent | undefined = port ? createParentDispatcher(port) : undefined;

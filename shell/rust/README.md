@@ -1,0 +1,108 @@
+# omb-shell
+
+A desktop shell for OpenMyBot in Rust: one window on the system web view (WKWebView through `wry`) around the same
+server and the same built UI. It is not wired into the app or the packaging; the Electron shell is still what ships.
+Apple silicon Macs only.
+
+```sh
+pnpm build && pnpm build:server
+cargo run --release --manifest-path shell/rust/Cargo.toml -- --server dist-server/index.js --ui dist
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--server <file>` | The server's entry point, run with `node`. Required. |
+| `--ui <dir>` | The built UI the server serves. Required. |
+| `--port <n>` | The server's port. Default 8799, the app's own: stop the app first, or pass another. |
+| `--node <path>` | The Node to run the server with. Default `node` from `PATH`. |
+| `--user-data <dir>` | The desktop app's own folder, where its saved keys are. Default `~/Library/Application Support/openmausbot`. |
+
+The server reads its data folder from `OMB_DATA_DIR` as always, so the shell opens the same data the app does.
+
+## Saved keys
+
+The desktop app keeps pasted keys in `credentials.bin` in its own folder, encrypted by Electron's `safeStorage`
+(`v10`: AES-128-CBC under a PBKDF2-SHA1 key derived from a password in the login keychain). The shell opens that file
+when it starts and hands the server the same variables the app does. It never writes the file.
+
+- The keychain item is `<folder name> Safe Storage`, account `<folder name> Key`: the folder is named after the app,
+  as Electron names both. macOS lets the program that made the item read it without asking; this shell is another
+  program, so the first read of the app's item asks for the login password, and a rebuilt binary asks again unless it
+  is signed with the same identity each time.
+- No `credentials.bin` is an empty store and the keychain is not touched. A file that cannot be opened (the keychain
+  refused, another key, not the app's format) is reported on standard error and to the server as unreadable, never as
+  empty: MCP sign-ins sealed by the app stay locked instead of being kept in plain text beside them.
+- The file is read once. A key changed in the desktop app reaches this shell's server at the next start.
+- Saving or removing a key from this window is refused (`window.ogb.setCredential` rejects). Without that the page
+  would write the key into `config.json` in plain text, and the stored copy would win again at the next start.
+- The cloud computer sign-in is read from the store; the server's later reads get the value from start, and its writes
+  are refused.
+- A sign-in key, cloud computer sign-in or connected-apps token in the shell's own environment is not passed on.
+
+## This computer
+
+A bot works on this Mac through CuaDriver (`/Applications/CuaDriver.app`), the same separate program the desktop app
+attaches to when it runs from source. CuaDriver is running when its socket in `~/Library/Caches/cua-driver` accepts a
+connection. The shell looks when it starts and every 15 seconds after, and tells the server each time the answer
+changes: a running driver is handed over as This computer (the first time right after the owner capability, so the
+server offers it from its first request), a stopped one as "CuaDriver is not running", which a bot that asks for this
+computer hears.
+
+- The shell never starts CuaDriver. Opening it brings This computer back within 15 seconds.
+- A turn already working on this computer keeps the driver it started with; a driver that stops under it fails that
+  turn's next screen call, and the server stops offering This computer within 15 seconds.
+- A driver that still accepts connections but no longer answers counts as running.
+- Screen Recording and Accessibility belong to CuaDriver, not to this shell.
+- The driver is not built into the shell, so a Mac without CuaDriver has no This computer here.
+
+## What it does
+
+1. Starts the server as its child, as the desktop app's server (`OMB_DESKTOP_PARENT=1`), over Node's child channel on
+   a socket pair only the two of them hold (`NODE_CHANNEL_FD`, `OMB_DESKTOP_CHANNEL=child`). The first thing written
+   to it is the owner capability, 32 random bytes made for this run. From then on the server lets a local program
+   change something only when it presents that capability, so a `curl` from a bot's shell is refused where it was
+   let through. Then it waits for `/api/health` to answer as OpenMyBot.
+2. Signs the window in: asks the server for a pairing code with the capability, redeems it for a session cookie, and
+   puts that cookie in the web view before the first page loads. The page never holds the capability. A cookie left by an earlier run is sent along, so the server replaces
+   that session instead of keeping both.
+3. Loads the UI with a small `window.ogb`, put only in the window's own frame on the server's own pages. A call is
+   answered only when the frame that sent it is one of the server's pages.
+
+   | Member | In this shell |
+   | --- | --- |
+   | `platform`, `getCapabilities` | A Mac with a native title bar; screen preview, dictation and local computer control reported as unavailable. |
+   | `confirm(message)` | A native warning with Cancel as the default button; true only for OK. A blank or over-long message is false without a dialog. Without this the page falls back to `window.confirm`, which the web view answers false without showing anything. |
+   | `pickFolder(current)` | The system folder picker, opened at `current`; the chosen path, or null. |
+   | `openExternal(url)` | Opens an `http` or `https` address without credentials in the default browser; rejects anything else. |
+   | `permOpenSettings(pane)` | Opens Privacy & Security at `mic`, `screen`, `speech` or `accessibility`; any other name opens the section itself. |
+   | `permStatus`, `permRequestMic`, `speech*`, `screenFrame`, `localControl`, `beginScreenPreviewIntent`, `onCapabilitiesChanged` | Present because the page expects them; they report unknown, false, nothing, or reject. |
+4. A link that asks for a new window opens in the default browser when it is an `http` or `https` address without
+   credentials, and is refused otherwise.
+5. When the window itself lands on a page that is not the server's, the shell loads the UI again. `wry` reports a
+   navigation without saying which frame asked, and the UI embeds other sites in frames, so the navigation cannot be
+   refused up front; the page load it reports is the window's own.
+6. Closing the window, `SIGINT` or `SIGTERM` stops the server (`SIGTERM`, then `SIGKILL` after 10 s), also while a
+   dialog is open. When the server
+   exits on its own the shell exits with code 1. When the shell is killed outright its end of the private channel
+   closes, and the server stops itself as it does on `SIGTERM`.
+
+## What it does not do yet
+
+- The rest of the desktop bridge (`window.ogb`): no updater, tray, companion, dictation, screen preview.
+- The window is a session, not the desktop owner, so what the server grants only to the app's own window is off:
+  the terminal sign-in for Claude, the browser extension's sign-in list.
+- What the server asks its desktop parent for is named on standard error and left unanswered: phone secrets, the browser pane, the sign-in
+  import from your own browsers.
+- Saved keys cannot be changed here, and a store with no MCP sign-in key yet does not get one: sign-ins are then kept
+  in the owner-only plain file, as when the app runs from source.
+- The managed connected-apps service is not reached: its address and token are not handed to the server, so connected
+  apps without a key of your own report the service as unavailable.
+- A keychain that is busy at launch is not retried, as the desktop app does.
+- `mailto:` and `obsidian:` links are refused.
+- Microphone and camera are not granted.
+
+## Probing a run
+
+A build with `--features probe` reads `OMB_SHELL_PROBE=<file.js>`, runs that script in every page before its own
+scripts, and prints what the script passes to `window.ipc.postMessage` on standard output unless it is a bridge call. The shipped build has
+neither.

@@ -38,6 +38,7 @@ import { closeMessageDb,
   attachmentNameIndex,
   threadsReferencing,
   threadsWithCardsSince,
+  threadMayHoldCard,
   updateMessage, describeMissingFts5 } from "./message-db.ts";
 import type { NotificationLogEntry } from "../shared/notification.ts";
 import { withPeerProvenance } from "./peer-provenance.ts";
@@ -638,6 +639,20 @@ describe("start-up reads on their indexes", () => {
     expect(threadsWithCardsSince(10)).toEqual(["asks"]);
     const plan = (prepared("EXPLAIN QUERY PLAN SELECT thread_id FROM messages INDEXED BY messages_routine_asks WHERE kind = 'text' AND json_extract(json, '$.automation.needsYou') IS NOT NULL AND json_extract(json, '$.automation.copyOf') IS NULL AND at >= ?").all(10) as Array<{ detail: string }>).map((row) => row.detail).join("\n");
     expect(plan).toContain("messages_routine_asks");
+  });
+});
+
+describe("threadMayHoldCard", () => {
+  it("is true only for a conversation that stores a card's kind of row, or stores nothing yet", () => {
+    insertMessage("plain", msg("a", "hello"));
+    insertMessage("plain", msg("b", "reply", { role: "bot" }));
+    expect(threadMayHoldCard("plain")).toBe(false);
+    for (const kind of ["options", "secret", "signin", "connector"] as const) {
+      insertMessage(`with-${kind}`, msg("a", "hello"));
+      insertMessage(`with-${kind}`, msg("b", "", { role: "bot", kind }));
+      expect(threadMayHoldCard(`with-${kind}`)).toBe(true);
+    }
+    expect(threadMayHoldCard("only-in-the-legacy-file")).toBe(true);
   });
 });
 

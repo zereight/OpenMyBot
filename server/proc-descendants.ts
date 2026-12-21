@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync, type ChildProcess } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 
 /** `start` tells a process from a later one that reuses its pid: the kernel's start tick on Linux, ps's lstart elsewhere. */
@@ -92,4 +92,46 @@ export async function stopTree(tree: readonly TreeProcess[], graceMs: number, pl
     if (!left.length) return;
   }
   signalTree(left, "SIGKILL");
+}
+
+/** Windows has no process-group signal: taskkill /T /F ends `child` and everything below it. False when `child` outlives `timeoutMs`. */
+export function taskkillTree(child: ChildProcess, timeoutMs = 5_000): Promise<boolean> {
+  const pid = child.pid;
+  const exited = () => child.exitCode !== null || child.signalCode !== null;
+  if (!pid || exited()) return Promise.resolve(true);
+
+  return new Promise((resolve) => {
+    let timer: NodeJS.Timeout;
+    let finished = false;
+    const done = (stopped: boolean) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      child.off("close", closed);
+      child.off("exit", closed);
+      resolve(stopped);
+    };
+    const closed = () => done(true);
+    child.once("close", closed);
+    timer = setTimeout(() => done(false), timeoutMs);
+    timer.unref?.();
+
+    execFile("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true }, (err) => {
+      if (finished) return;
+      if (!err) {
+        // taskkill can finish before Node sees the exit, and callers may rename the executable at once: wait for both, not for inherited pipes.
+        if (exited()) done(true);
+        else child.once("exit", closed);
+        return;
+      }
+      try {
+        child.kill();
+      } catch {
+      }
+      // taskkill /T also fails when one process in the tree could not be stopped; that one may still hold the pipes the CLI
+      // inherited, so "close" never comes. The CLI itself exiting is what counts.
+      if (exited()) done(true);
+      else child.once("exit", closed);
+    });
+  });
 }
