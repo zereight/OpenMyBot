@@ -161,7 +161,7 @@ fn text_number(text: &str) -> f64 {
     }
 }
 
-fn js_string(value: Option<&Value>) -> String {
+pub(crate) fn js_string(value: Option<&Value>) -> String {
     match value {
         None => "undefined".into(),
         Some(Value::Null) => "null".into(),
@@ -1670,11 +1670,11 @@ fn frame(id: Option<&Value>, key: &str, body: Value) -> Value {
     Value::Object(message)
 }
 
-fn ok(id: Option<&Value>, result: Value) {
+pub(crate) fn ok(id: Option<&Value>, result: Value) {
     send(frame(id, "result", result));
 }
 
-fn rpc_error(id: Option<&Value>, code: i64, message: String) {
+pub(crate) fn rpc_error(id: Option<&Value>, code: i64, message: String) {
     send(frame(
         id,
         "error",

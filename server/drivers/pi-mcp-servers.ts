@@ -4,7 +4,7 @@ import { OWN_APPS_SERVER } from "../../shared/own-apps.ts";
 import type { SendTurnInput } from "../contracts.ts";
 import { appMountFor, customServerGate, gateServer, mcpStdioServer } from "../mcp-gate-config.ts";
 import { remoteMcpSpec } from "../mcp-http.ts";
-import { SPAWNED_PROXIES } from "../proxy-paths.ts";
+import { MCP_GATE } from "../proxy-paths.ts";
 import { turnGuardrailFiles } from "./tool-guardrails-runtime.ts";
 import { CALL_TOOL } from "../mcp-directory.ts";
 import type { PiToolMenu } from "./pi-mcp-extension.ts";
@@ -58,11 +58,7 @@ export function buildMcpServers(turn: SendTurnInput): Record<string, unknown> | 
   if (turn.integrations?.agents) servers.agents = { ...turn.integrations.agents };
   if (turn.integrations?.phone) servers.phone = { ...turn.integrations.phone };
   if (turn.integrations?.dweb) {
-    servers.dweb = {
-      command: process.execPath,
-      args: [SPAWNED_PROXIES.dweb],
-      env: { ...NODE_ENV_FLAG, DWEB_URL: turn.integrations.dweb.url },
-    };
+    servers.dweb = { command: MCP_GATE, args: ["dweb"], env: { DWEB_URL: turn.integrations.dweb.url } };
   }
   if (turn.integrations?.browser) servers.browser = { ...turn.integrations.browser };
   for (const name of ["data", "email", "device"] as const) if (turn.integrations?.[name]) servers[name] = { ...turn.integrations[name] };

@@ -1,10 +1,9 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer, type Server } from "node:http";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-const PROXY = join(dirname(fileURLToPath(import.meta.url)), "dweb-proxy.ts");
+import { MCP_GATE } from "./proxy-paths.ts";
+
 
 let stub: Server;
 let stubPort = 0;
@@ -58,7 +57,7 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => stub.listen(0, "127.0.0.1", resolve));
   stubPort = (stub.address() as { port: number }).port;
 
-  child = spawn(process.execPath, [PROXY], {
+  child = spawn(MCP_GATE, ["dweb"], {
     env: { ...process.env, DWEB_URL: `http://127.0.0.1:${stubPort}` },
     stdio: ["pipe", "pipe", "inherit"],
   });
@@ -82,7 +81,7 @@ afterAll(async () => {
   await new Promise<void>((resolve) => stub.close(() => resolve()));
 });
 
-describe("dweb-proxy MCP surface", () => {
+describe("dweb MCP server", () => {
   it("answers the handshake and lists all dweb tools", async () => {
     const init = await rpc("initialize", { protocolVersion: "2024-11-05" });
     expect(init.result.serverInfo.name).toBe("dweb-proxy");

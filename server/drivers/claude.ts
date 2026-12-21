@@ -60,7 +60,7 @@ import { appendNative } from "./native.ts";
 import type { KeepWarmContract } from "./claude-keepwarm.ts"; import { claudeForks } from "./claude-warm-summary.ts";
 import { BACKGROUND_CALL_TIMEOUT_MS, backgroundCallOptions, backgroundIsolated } from "./claude-background.ts"; import { CLAUDE_BUNDLED_SKILL_LISTING } from "./claude-bundled-skills.ts"; import { botBox } from "../bot-box/box.ts"; import { withEndpointFolder } from "./claude-endpoint-folder.ts";
 import { permissionLaunchCwd, shellRequest } from "./permission-command.ts"; import { readToolPaths } from "../own-file-reads.ts";
-import { builtHookHelper, SPAWNED_PROXIES } from "../proxy-paths.ts"; import { OWN_APPS_SERVER } from "../../shared/own-apps.ts";
+import { builtHookHelper, MCP_GATE } from "../proxy-paths.ts"; import { OWN_APPS_SERVER } from "../../shared/own-apps.ts";
 import { isOwnScreenToolName, ownScreenMounts } from "../mcp-tool-images.ts"; import { claudeToolDraft } from "./tool-progress.ts"; import { redactSecretsInText } from "../../shared/redact.ts"; import { foldTranscriptImages, imageFoldTarget, transcriptImagesOver } from "./claude-transcript-images.ts"; import { claudeSubagentFrame, createClaudeSubagents, handleClaudeUserFrame } from "./claude-subagents.ts";
 import {
   ASK_USER_QUESTION_TOOL,
@@ -256,7 +256,6 @@ export function readClaudeModelCatalog(env: Record<string, string | undefined> =
   return { default: official.default, options };
 }
 
-const DWEB_PROXY_PATH = SPAWNED_PROXIES.dweb;
 // In the packaged app process.execPath is the Electron binary; this makes it run as plain node.
 const NODE_ENV_FLAG = { ELECTRON_RUN_AS_NODE: "1" };
 
@@ -776,14 +775,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
       }
       if (turn.integrations?.email) { mcpServers.email = { ...turn.integrations.email }; allowed.push(...EMAIL_READ_TOOL_NAMES.map((tool) => `mcp__email__${tool}`)); } // Only its reads: a send or move asks as any tool of a person's own server does.
       if (turn.integrations?.dweb) {
-        mcpServers.dweb = {
-          command: process.execPath,
-          args: [DWEB_PROXY_PATH],
-          env: {
-            ...NODE_ENV_FLAG,
-            DWEB_URL: turn.integrations.dweb.url,
-          },
-        };
+        mcpServers.dweb = { command: MCP_GATE, args: ["dweb"], env: { DWEB_URL: turn.integrations.dweb.url } };
         allowed.push("mcp__dweb");
       }
       // User servers are not pre-allowed, so acceptEdits routes each call to an approval card. Remote entries are already

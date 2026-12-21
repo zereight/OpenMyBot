@@ -29,7 +29,6 @@ export const SPAWNED_PROXIES = {
   containerMcp: resolveProxy("container-mcp"),
   vpsContainerMcp: resolveProxy("vps-container-mcp"),
   agents: resolveProxy("drivers/agents-proxy"),
-  dweb: resolveProxy("drivers/dweb-proxy"),
   connectors: resolveProxy("connector-proxy"),
   piMcpExtension: resolveProxy("drivers/pi-mcp-extension"),
 } as const;

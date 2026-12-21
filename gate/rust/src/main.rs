@@ -1524,6 +1524,9 @@ fn main() {
     if std::env::args().skip(1).eq(["phone"]) {
         omb_gate::phone::run();
     }
+    if std::env::args().skip(1).eq(["dweb"]) {
+        omb_gate::dweb::run();
+    }
     let gate = thread::Builder::new()
         .stack_size(STACK_BYTES)
         .spawn(start)

@@ -2,6 +2,7 @@ pub mod apps;
 pub mod argument_check;
 pub mod browser_launch;
 pub mod directory;
+pub mod dweb;
 pub mod guard;
 pub mod guardrail_log;
 pub mod guardrails;

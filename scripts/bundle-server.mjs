@@ -71,7 +71,6 @@ const ENTRY_POINTS = [
   "connector-proxy.ts",
   "harness-mcp-proxy.ts",
   "drivers/agents-proxy.ts",
-  "drivers/dweb-proxy.ts",
   // Grok Build's engine process: it loads @cursor/sdk from the native module tree at run time
   "drivers/grok-build/bridge.ts",
   // the bot box self-check run by hand or installer
