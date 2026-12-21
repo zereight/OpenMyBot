@@ -1,9 +1,10 @@
+mod bridge;
 mod channel;
 mod links;
 mod server;
 mod sign_in;
 
-use std::{path::PathBuf, process::Command};
+use std::path::PathBuf;
 
 use signal_hook::{
     consts::{SIGINT, SIGTERM},
@@ -24,8 +25,8 @@ const USAGE: &str =
 
 enum Wake {
     ServerExited(Option<i32>),
+    Asked(bridge::Call),
     LeftApp,
-    Quit,
 }
 
 struct Args {
@@ -85,12 +86,13 @@ fn main() {
         fail(message)
     };
 
-    let wake = event_loop.create_proxy();
     let mut signals =
         Signals::new([SIGINT, SIGTERM]).unwrap_or_else(|error| stop_and_fail(error.to_string()));
+    let stopped = server.clone();
     std::thread::spawn(move || {
         if signals.forever().next().is_some() {
-            let _ = wake.send_event(Wake::Quit);
+            stopped.stop();
+            std::process::exit(0);
         }
     });
 
@@ -112,16 +114,29 @@ fn main() {
         }
     });
     let builder = builder.with_new_window_req_handler(|url, _| {
-        match links::external_web_url(&url) {
-            Some(url) => {
-                if let Err(error) = Command::new("/usr/bin/open").arg(&url).spawn() {
-                    eprintln!("omb-shell: could not open {url}: {error}");
-                }
-            }
-            None => eprintln!("omb-shell: refused to open a link that is not a web address"),
+        let opened = links::external_web_url(&url)
+            .ok_or_else(|| "refused to open a link that is not a web address".to_owned())
+            .and_then(|url| bridge::open(&url));
+        if let Err(message) = opened {
+            eprintln!("omb-shell: {message}");
         }
         NewWindowResponse::Deny
     });
+    let wake = event_loop.create_proxy();
+    let app = origin.clone();
+    let builder = builder
+        .with_initialization_script(bridge::script(&origin))
+        .with_ipc_handler(move |request| {
+            let from = request.uri().to_string();
+            if !links::within(&app, &from) {
+                eprintln!("omb-shell: refused a call from {from}");
+                return;
+            }
+            match bridge::Call::parse(request.body()) {
+                Some(call) => drop(wake.send_event(Wake::Asked(call))),
+                None => heard(request.body()),
+            }
+        });
     #[cfg(feature = "probe")]
     let builder = probe(builder);
     let webview = builder
@@ -148,9 +163,13 @@ fn main() {
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..
-            }
-            | Event::UserEvent(Wake::Quit) => {
+            } => {
                 *control_flow = ControlFlow::Exit;
+            }
+            Event::UserEvent(Wake::Asked(call)) => {
+                if let Err(error) = webview.evaluate_script(&call.answer(&window)) {
+                    eprintln!("omb-shell: could not answer the page: {error}");
+                }
             }
             Event::UserEvent(Wake::LeftApp) => {
                 eprintln!("omb-shell: the window left the app; returning to it");
@@ -175,13 +194,21 @@ fn main() {
 }
 
 #[cfg(feature = "probe")]
+fn heard(body: &str) {
+    println!("{body}");
+}
+
+#[cfg(not(feature = "probe"))]
+fn heard(_body: &str) {
+    eprintln!("omb-shell: the page sent something that is not a call");
+}
+
+#[cfg(feature = "probe")]
 fn probe(builder: WebViewBuilder<'_>) -> WebViewBuilder<'_> {
     let Ok(path) = std::env::var("OMB_SHELL_PROBE") else {
         return builder;
     };
     let script = std::fs::read_to_string(&path)
         .unwrap_or_else(|error| fail(format!("OMB_SHELL_PROBE {path}: {error}")));
-    builder
-        .with_initialization_script(script)
-        .with_ipc_handler(|request| println!("{}", request.body()))
+    builder.with_initialization_script(script)
 }
