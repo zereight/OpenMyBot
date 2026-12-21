@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::{channel::Channel, keychain, saved_keys};
+use crate::{channel::Channel, computer, keychain, saved_keys};
 
 const BOOT_TIMEOUT: Duration = Duration::from_secs(120);
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
@@ -27,6 +27,7 @@ impl Server {
         entry: &Path,
         ui: &Path,
         user_data: &Path,
+        home: &Path,
         port: u16,
         exited: impl FnOnce(Option<i32>) + Send + 'static,
     ) -> io::Result<Self> {
@@ -49,7 +50,7 @@ impl Server {
         command.envs(saved.server_env());
         channel.hand_to(&mut command);
         let mut child = command.spawn()?;
-        let owner_token = channel.start(saved.boat_sign_in())?;
+        let owner_token = channel.start(saved.boat_sign_in(), &computer::grant(home))?;
         let pid = child.id() as i32;
         let exit = Arc::new(OnceLock::new());
         let seen = exit.clone();
