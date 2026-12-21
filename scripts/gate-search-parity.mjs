@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
+import { createServer } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,9 +11,9 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const HELP = `Usage: node scripts/gate-search-parity.mjs [--bin <omb-gate>] [setting ...]
 
 Runs the same conversation through server/mcp-gate.ts and the Rust gate under each OMB_GATE_SEARCH, OMB_TOOL_LIMIT,
-OMB_TOOL_SCHEMA_PROFILE and OMB_TOOL_LIST_SHARE setting and compares
+OMB_TOOL_SCHEMA_PROFILE, OMB_TOOL_LIST_SHARE and OMB_GATE_APPS setting and compares
 everything each gate did: every line it answered, every frame its upstream server received, the files OMB_GATE_RECORD
-and OMB_TOOL_LIST_RECORD name, its exit code and what it wrote to stderr. Prints one JSON object with one row per setting and exits 1 when a
+and OMB_TOOL_LIST_RECORD name, every app report it posted, its exit code and what it wrote to stderr. Prints one JSON object with one row per setting and exits 1 when a
 setting differs. For a differing setting both transcripts are kept and their paths are in the row.
 
   --bin <path>   the Rust gate (default gate/rust/target/release/omb-gate; build it with
@@ -38,6 +39,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   const message = JSON.parse(line);
   if (message.id === undefined) return;
   const reply = (body) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: message.id, ...body }) + "\\n");
+  if (message.method === "initialize" && process.env.REFUSE_EXTENSION && message.params?.capabilities?.extensions) return reply({ error: { code: -32602, message: "unknown capability" } });
   if (message.method === "initialize") return reply({ result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "shop", version: "1" } } });
   if (message.method === "tools/list") {
     const at = message.params?.cursor ? Number(message.params.cursor.slice(1)) : 0;
@@ -62,6 +64,8 @@ const profiled = [...shop, tool("rooted", "Root anyOf.", {}), tool("wordy", "Lon
   tool("nested", "Nested fields.", Object.fromEntries(Array.from({ length: 30 }, (_, index) => [`group_${index}`, { type: "object", description: wordy(8), properties: { rows: { type: "array" }, pick: { enum: ["a", 1] }, "x-order": { type: "string", title: "Order" } } }]))),
   tool("wide", "Left out.", Object.fromEntries(Array.from({ length: 14 }, (_, index) => [`choice_${index}`, { enum: ["e".repeat(1_000)] }]))), tool("payments_list", "Listed twice.")];
 profiled[4].inputSchema = { anyOf: [{ required: ["pid"] }, { properties: { name: { type: "string" } }, required: ["name"] }], properties: { pid: { type: "integer" } } };
+const viewed = (listed, uri, more = {}) => ({ ...listed, _meta: { ui: { resourceUri: uri, ...more } } });
+const board = [viewed(shop[0], "ui://shop/payments"), shop[1], viewed(tool("view_only", "For the app's view."), "ui://shop/view", { visibility: ["app"] }), viewed(shop[2], "https://shop/not-a-view"), shop[3]];
 const search = (mode, more = {}) => ({ OMB_GATE_SEARCH: mode, OMB_GATE_BUDGET: "0", ...more });
 const noRefunds = { rules: [{ id: "no-refund", tools: ["mcp:shop:payments_refund"], message: "Refunds are off." }], protectedPaths: [] };
 
@@ -109,6 +113,13 @@ const SETTINGS = {
     env: (scratch) => search("always", { OMB_GATE_BUDGET: "500", OMB_TOOL_SCHEMA_PROFILE: "gemini", OMB_TOOL_LIST_SHARE: "500", OMB_TOOL_LIST_RECORD: join(scratch, "listed.json"), OMB_GATE_RECORD: join(scratch, "record.json") }) },
   "a list share that is not a count": { pages: [profiled], env: () => ({ OMB_GATE_BUDGET: "0", OMB_TOOL_LIST_SHARE: "7e2" }) },
   "a list with a nameless tool, shared and recorded": { pages: [[...shop, { description: "nameless" }]], env: (scratch) => ({ OMB_GATE_BUDGET: "0", OMB_TOOL_LIST_SHARE: "100", OMB_TOOL_LIST_RECORD: join(scratch, "listed.json") }) },
+  "an app server": { pages: [board], apps: { extension: true }, env: () => ({ OMB_GATE_BUDGET: "0" }) },
+  "an app server that refuses the extension": { pages: [board], apps: { extension: true }, env: () => ({ OMB_GATE_BUDGET: "0" }), upstream: { REFUSE_EXTENSION: "1" } },
+  "an app server asked without the extension": { pages: [board], apps: { extension: false }, env: () => ({ OMB_GATE_BUDGET: "500" }), upstream: { REFUSE_EXTENSION: "1" } },
+  "always, an app server under a tool selection": { pages: [board], apps: { extension: true },
+    env: () => search("always", { OMB_GATE_TOOL_SCOPE: JSON.stringify({ allow: ["mcp:shop:*"], deny: ["mcp:shop:members_ban"] }) }) },
+  "an app server whose reports are refused": { pages: [board], apps: { extension: true, status: 500 }, env: () => ({ OMB_GATE_BUDGET: "0" }) },
+  "an app mount that cannot be read": { pages: [board], env: () => ({ OMB_GATE_BUDGET: "0", OMB_GATE_APPS: "{" }) },
   "a value that is not a mode": { pages: [shop], env: (scratch) => search("sometimes", { OMB_GATE_RECORD: join(scratch, "unused.json") }) },
 };
 
@@ -149,6 +160,19 @@ async function conversation(command, argv, setting, scratch) {
   const seen = join(scratch, "seen");
   writeFileSync(upstream, UPSTREAM);
   const env = setting.env(scratch);
+  const posted = [];
+  const harness = setting.apps && createServer((request, response) => {
+    const chunks = [];
+    request.on("data", (chunk) => chunks.push(chunk)).on("end", () => {
+      const body = Buffer.concat(chunks);
+      posted.push({ method: request.method, path: request.url, authorization: request.headers.authorization, type: request.headers["content-type"], lengthMatches: Number(request.headers["content-length"]) === body.length, body: body.toString() });
+      response.writeHead(setting.apps.status ?? 201, { "content-type": "application/json" }).end("{}");
+    });
+  });
+  if (harness) {
+    await new Promise((resolve) => harness.listen(0, "127.0.0.1", resolve));
+    env.OMB_GATE_APPS = JSON.stringify({ server: "shop", harnessUrl: `http://127.0.0.1:${harness.address().port}/ignored/path`, token: "report-token", extension: setting.apps.extension });
+  }
   const gate = spawn(command, argv, { stdio: ["pipe", "pipe", "pipe"], env: { PATH: process.env.PATH, HOME: process.env.HOME, OMB_GATE_NAME: "shop", OMB_GATE_SPILL_DIR: join(scratch, "spill"),
     OMB_GATE_UPSTREAM: JSON.stringify({ command: process.execPath, args: [upstream], env: { PAGES: JSON.stringify(setting.pages), SEEN: seen, ...setting.upstream } }), ...env } });
   const exited = new Promise((resolve) => gate.on("exit", resolve));
@@ -167,10 +191,12 @@ async function conversation(command, argv, setting, scratch) {
     await new Promise((resolve) => setTimeout(resolve, 30));
     answers.push({ sent: frame.id ?? null, got: lines.slice(before).map((line) => line.replaceAll(scratch, "<scratch>")) });
   }
+  if (harness) await new Promise((resolve) => setTimeout(resolve, 400));
   gate.stdin.end();
   const code = await exited;
+  if (harness) await new Promise((resolve) => harness.close(resolve));
   const [record, listed] = [env.OMB_GATE_RECORD, env.OMB_TOOL_LIST_RECORD].map((file) => file && existsSync(file) ? readFileSync(file, "utf8") : null);
-  return { answers, listed, upstreamSaw: existsSync(seen) ? readFileSync(seen, "utf8").split("\n").filter(Boolean) : [], record, code, stderr: stderr.replaceAll(scratch, "<scratch>") };
+  return { answers, listed, posted: posted.toSorted((a, b) => a.body.localeCompare(b.body)), upstreamSaw: existsSync(seen) ? readFileSync(seen, "utf8").split("\n").filter(Boolean) : [], record, code, stderr: stderr.replaceAll(scratch, "<scratch>") };
 }
 
 const scratch = mkdtempSync(join(tmpdir(), "omb-gate-search-parity-"));
@@ -187,7 +213,7 @@ for (const [name, setting] of Object.entries(SETTINGS)) {
   rmSync(join(scratch, "node"), { recursive: true, force: true });
   rmSync(join(scratch, "rust"), { recursive: true, force: true });
   const same = JSON.stringify(node) === JSON.stringify(rust);
-  const row = { setting: name, same, answers: node.answers.reduce((sum, step) => sum + step.got.length, 0), upstreamSaw: node.upstreamSaw.length, recorded: node.record !== null || node.listed !== null, exit: [node.code, rust.code] };
+  const row = { setting: name, same, answers: node.answers.reduce((sum, step) => sum + step.got.length, 0), upstreamSaw: node.upstreamSaw.length, recorded: node.record !== null || node.listed !== null, posted: node.posted.length, exit: [node.code, rust.code] };
   if (!same) {
     const kept = join(scratch, `differs-${rows.length}`);
     mkdirSync(kept);

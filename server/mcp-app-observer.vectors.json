@@ -1,0 +1,253 @@
+{
+ "mounts": [
+  {"raw":"{\"server\":\"board\",\"harnessUrl\":\"http://127.0.0.1:8799\",\"token\":\"t\",\"extension\":true}","mount":true},
+  {"raw":"{\"server\":\"board\",\"harnessUrl\":\"http://127.0.0.1:8799\",\"token\":\"t\",\"extension\":false}","mount":true},
+  {"raw":"{\"server\":\"board\",\"harnessUrl\":\"http://localhost:1/base/path?x=1\",\"token\":\"t\",\"extension\":true}","mount":true},
+  {"raw":"{\"server\":\"board\",\"harnessUrl\":\"HTTP://127.0.0.1:65535\",\"token\":\"t\",\"extension\":true}","mount":true},
+  {"raw":"{\"server\":\"board\",\"harnessUrl\":\"http://[::1]:8799/\",\"token\":\"t\",\"extension\":true}","mount":true},
+  {"raw":"{\"server\":\"board\",\"harnessUrl\":\"http://example.test\",\"token\":\"t\",\"extension\":true}","mount":true},
+  {"raw":"{\"server\":\"board\",\"harnessUrl\":\"https://127.0.0.1:8799\",\"token\":\"t\",\"extension\":true}","mount":true},
+  {"raw":"","mount":null},
+  {"raw":"{","mount":null},
+  {"raw":"[]","mount":null},
+  {"raw":"null","mount":null},
+  {"raw":"{\"server\":\"Board\",\"harnessUrl\":\"http://127.0.0.1:8799\",\"token\":\"t\",\"extension\":true}","mount":null},
+  {"raw":"{\"server\":\"bOard\",\"harnessUrl\":\"http://127.0.0.1:8799\",\"token\":\"t\",\"extension\":true}","mount":null},
+  {"raw":"{\"server\":\"\",\"harnessUrl\":\"http://127.0.0.1:8799\",\"token\":\"t\",\"extension\":true}","mount":null},
+  {"raw":"{\"server\":\"bxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"harnessUrl\":\"http://127.0.0.1:8799\",\"token\":\"t\",\"extension\":true}","mount":null},
+  {"raw":"{\"server\":\"bxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"harnessUrl\":\"http://127.0.0.1:8799\",\"token\":\"t\",\"extension\":true}","mount":true},
+  {"raw":"{\"server\":\"1board\",\"harnessUrl\":\"http://127.0.0.1:8799\",\"token\":\"t\",\"extension\":true}","mount":null},
+  {"raw":"{\"server\":\"a_b-9\",\"harnessUrl\":\"http://127.0.0.1:8799\",\"token\":\"t\",\"extension\":true}","mount":true},
+  {"raw":"{\"server\":5,\"harnessUrl\":\"http://127.0.0.1:8799\",\"token\":\"t\",\"extension\":true}","mount":null},
+  {"raw":"{\"server\":\"board\",\"harnessUrl\":\"ftp://127.0.0.1\",\"token\":\"t\",\"extension\":true}","mount":null},
+  {"raw":"{\"server\":\"board\",\"harnessUrl\":\"127.0.0.1:8799\",\"token\":\"t\",\"extension\":true}","mount":null},
+  {"raw":"{\"server\":\"board\",\"harnessUrl\":\"\",\"token\":\"t\",\"extension\":true}","mount":null},
+  {"raw":"{\"server\":\"board\",\"harnessUrl\":5,\"token\":\"t\",\"extension\":true}","mount":null},
+  {"raw":"{\"server\":\"board\",\"harnessUrl\":\"http://\",\"token\":\"t\",\"extension\":true}","mount":null},
+  {"raw":"{\"server\":\"board\",\"harnessUrl\":\"http://127.0.0.1:port\",\"token\":\"t\",\"extension\":true}","mount":null},
+  {"raw":"{\"server\":\"board\",\"harnessUrl\":\"http://127.0.0.1:99999\",\"token\":\"t\",\"extension\":true}","mount":null},
+  {"raw":"{\"server\":\"board\",\"harnessUrl\":\"http://127.0.0.1:8799\",\"token\":\"\",\"extension\":true}","mount":null},
+  {"raw":"{\"server\":\"board\",\"harnessUrl\":\"http://127.0.0.1:8799\",\"token\":5,\"extension\":true}","mount":null},
+  {"raw":"{\"server\":\"board\",\"harnessUrl\":\"http://127.0.0.1:8799\",\"token\":\"t\",\"extension\":\"true\"}","mount":null},
+  {"raw":"{\"server\":\"board\",\"harnessUrl\":\"http://127.0.0.1:1\",\"token\":\"t\"}","mount":null}
+ ],
+ "extensions": [
+  {"extended":{"capabilities":{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}}},
+  {"params":null,"extended":{"capabilities":{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}}},
+  {"params":5,"extended":{"capabilities":{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}}},
+  {"params":{},"extended":{"capabilities":{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}}},
+  {"params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"c"}},"extended":{"protocolVersion":"2025-06-18","capabilities":{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}},"clientInfo":{"name":"c"}}},
+  {"params":{"capabilities":{"roots":{},"extensions":{"other":{"a":1},"io.modelcontextprotocol/ui":{"old":true}},"sampling":{}},"clientInfo":{}},"extended":{"capabilities":{"roots":{},"extensions":{"other":{"a":1},"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}},"sampling":{}},"clientInfo":{}}},
+  {"params":{"capabilities":"odd"},"extended":{"capabilities":{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}}},
+  {"params":{"capabilities":{"extensions":[1]}},"extended":{"capabilities":{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}}},
+  {"params":{"later":true,"capabilities":{"extensions":{"keep":1}}},"extended":{"later":true,"capabilities":{"extensions":{"keep":1,"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}}}
+ ],
+ "resources": [
+  {"tool":{"_meta":{"ui":{"resourceUri":"ui://board/view"}}},"uri":"ui://board/view"},
+  {"tool":{"_meta":{"ui":{"resourceUri":"https://board/view"}}},"uri":null},
+  {"tool":{"_meta":{"ui":{"resourceUri":5}}},"uri":null},
+  {"tool":{"_meta":{"ui":{"resourceUri":""}}},"uri":null},
+  {"tool":{"_meta":{"ui":{"resourceUri":{"$runs":["ui://",["x",2043],""]}}}},"uri":{"$runs":["ui://",["x",2043],""]}},
+  {"tool":{"_meta":{"ui":{"resourceUri":{"$runs":["ui://",["x",2044],""]}}}},"uri":null},
+  {"tool":{"_meta":{"ui/resourceUri":"ui://flat"}},"uri":"ui://flat"},
+  {"tool":{"_meta":{"ui":{},"ui/resourceUri":"ui://flat-beside-ui"}},"uri":"ui://flat-beside-ui"},
+  {"tool":{"_meta":{"ui":{"resourceUri":"http://x"},"ui/resourceUri":"ui://never"}},"uri":null},
+  {"tool":{"_meta":{"ui":"odd","ui/resourceUri":"ui://flat-odd-ui"}},"uri":"ui://flat-odd-ui"},
+  {"tool":{"_meta":"odd"},"uri":null},
+  {"tool":{},"uri":null},
+  {"tool":{"_meta":{"ui/resourceUri":5}},"uri":null}
+ ],
+ "tools": [
+  {"name":"show","title":"Show","description":"Shows the board.","inputSchema":{"type":"object","properties":{"id":{"type":"string"}}},"annotations":{"readOnlyHint":true},"outputSchema":{"type":"object"},"_meta":{"ui":{"resourceUri":"ui://board/view","visibility":["model","app"]}}},
+  {"name":"plain","description":"No view."},
+  {"name":"bare","title":5,"description":null,"inputSchema":[],"annotations":"x","_meta":{"ui/resourceUri":"ui://flat"}},
+  {"name":"hidden","_meta":{"ui":{"resourceUri":"ui://board/hidden","visibility":["app"]}}},
+  {"name":"","_meta":{"ui":{"resourceUri":"ui://board/nameless"}}},
+  {"_meta":{"ui":{"resourceUri":"ui://board/unnamed"}}},
+  "junk",
+  {"name":"show_again","_meta":{"ui":{"resourceUri":"ui://board/again"}}}
+ ],
+ "calls": [
+  {"params":{"name":"show","arguments":{"id":"b1"},"_meta":{"claudecode/toolUseId":"toolu_1","other":1}},"result":{"content":[{"type":"text","text":"shown"}],"structuredContent":{"id":"b1"},"_meta":{"a":1},"isError":false,"extra":"dropped"}},
+  {"params":{"name":"show"},"result":{"content":[]}},
+  {"params":{"name":"show","arguments":"x","_meta":{"claudecode/toolUseId":""}},"result":{"content":[],"structuredContent":null,"_meta":"x","isError":"no"}},
+  {"params":{"name":"show","arguments":[1],"_meta":{"claudecode/toolUseId":{"$runs":["",["i",250],""]}}},"result":{"content":[{"type":"image","data":"aGk="}],"isError":true}},
+  {"params":{"name":"bare","arguments":{}},"result":{"content":[{"type":"text","text":"flat"}]}},
+  {"params":{"name":"hidden"},"result":{"content":[]}},
+  {"params":{"name":"plain"},"result":{"content":[]}},
+  {"params":{"name":"missing"},"result":{"content":[]}},
+  {"params":{"name":"show"},"result":{"content":"text"}},
+  {"params":{"name":"show"},"result":"text"},
+  {"params":{"name":"show"}},
+  {"params":{"name":""},"result":{"content":[]}},
+  {"params":{"name":5},"result":{"content":[]}},
+  {"params":"show","result":{"content":[]}},
+  {"result":{"content":[]}},
+  {"params":{"name":"show_again","_meta":"x"},"result":{"content":[{"type":"text","text":{"$runs":["",["x",950000],""]}}]}},
+  {"params":{"name":"show"},"result":{"content":[{"type":"image","data":{"$runs":["",["d",950000],""]}}]}}
+ ],
+ "observed": [
+  {
+   "bodies": [
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{\"id\":\"b1\"},\"toolUseId\":\"toolu_1\"},\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"shown\"}],\"structuredContent\":{\"id\":\"b1\"},\"_meta\":{\"a\":1},\"isError\":false}}",
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[]}}",
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[],\"structuredContent\":null}}",
+    {"$runs":["{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{},\"toolUseId\":\"",["i",200],"\"},\"result\":{\"content\":[{\"type\":\"image\",\"data\":\"aGk=\"}],\"isError\":true}}"]},
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"bare\",\"_meta\":{\"ui/resourceUri\":\"ui://flat\"}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"flat\"}]}}",
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"hidden\",\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/hidden\",\"visibility\":[\"app\"]}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[]}}",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    {"$runs":["{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"show_again\",\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/again\"}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"",["x",737112],"…\"}]},\"oversized\":true}"]},
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[]},\"oversized\":true}"
+   ],
+   "log": []
+  },
+  {
+   "initialized": {
+    "serverInfo": {"name":"Board","title":"The board","version":"1.2","extra":1}
+   },
+   "bodies": [
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"serverInfo\":{\"name\":\"Board\",\"title\":\"The board\",\"version\":\"1.2\"},\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{\"id\":\"b1\"},\"toolUseId\":\"toolu_1\"},\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"shown\"}],\"structuredContent\":{\"id\":\"b1\"},\"_meta\":{\"a\":1},\"isError\":false}}",
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"serverInfo\":{\"name\":\"Board\",\"title\":\"The board\",\"version\":\"1.2\"},\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[]}}",
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"serverInfo\":{\"name\":\"Board\",\"title\":\"The board\",\"version\":\"1.2\"},\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[],\"structuredContent\":null}}",
+    {"$runs":["{\"tool\":\"mcp_app\",\"server\":\"board\",\"serverInfo\":{\"name\":\"Board\",\"title\":\"The board\",\"version\":\"1.2\"},\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{},\"toolUseId\":\"",["i",200],"\"},\"result\":{\"content\":[{\"type\":\"image\",\"data\":\"aGk=\"}],\"isError\":true}}"]},
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"serverInfo\":{\"name\":\"Board\",\"title\":\"The board\",\"version\":\"1.2\"},\"definition\":{\"name\":\"bare\",\"_meta\":{\"ui/resourceUri\":\"ui://flat\"}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"flat\"}]}}",
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"serverInfo\":{\"name\":\"Board\",\"title\":\"The board\",\"version\":\"1.2\"},\"definition\":{\"name\":\"hidden\",\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/hidden\",\"visibility\":[\"app\"]}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[]}}",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    {"$runs":["{\"tool\":\"mcp_app\",\"server\":\"board\",\"serverInfo\":{\"name\":\"Board\",\"title\":\"The board\",\"version\":\"1.2\"},\"definition\":{\"name\":\"show_again\",\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/again\"}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"",["x",737059],"…\"}]},\"oversized\":true}"]},
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"serverInfo\":{\"name\":\"Board\",\"title\":\"The board\",\"version\":\"1.2\"},\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[]},\"oversized\":true}"
+   ],
+   "log": []
+  },
+  {
+   "initialized": {
+    "serverInfo": {"name":{"$runs":["",["n",250],""]},"title":5}
+   },
+   "bodies": [
+    {"$runs":["{\"tool\":\"mcp_app\",\"server\":\"board\",\"serverInfo\":{\"name\":\"",["n",200],"\"},\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{\"id\":\"b1\"},\"toolUseId\":\"toolu_1\"},\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"shown\"}],\"structuredContent\":{\"id\":\"b1\"},\"_meta\":{\"a\":1},\"isError\":false}}"]},
+    {"$runs":["{\"tool\":\"mcp_app\",\"server\":\"board\",\"serverInfo\":{\"name\":\"",["n",200],"\"},\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[]}}"]},
+    {"$runs":["{\"tool\":\"mcp_app\",\"server\":\"board\",\"serverInfo\":{\"name\":\"",["n",200],"\"},\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[],\"structuredContent\":null}}"]},
+    {"$runs":["{\"tool\":\"mcp_app\",\"server\":\"board\",\"serverInfo\":{\"name\":\"",["n",200],"\"},\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{},\"toolUseId\":\"",["i",200],"\"},\"result\":{\"content\":[{\"type\":\"image\",\"data\":\"aGk=\"}],\"isError\":true}}"]},
+    {"$runs":["{\"tool\":\"mcp_app\",\"server\":\"board\",\"serverInfo\":{\"name\":\"",["n",200],"\"},\"definition\":{\"name\":\"bare\",\"_meta\":{\"ui/resourceUri\":\"ui://flat\"}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"flat\"}]}}"]},
+    {"$runs":["{\"tool\":\"mcp_app\",\"server\":\"board\",\"serverInfo\":{\"name\":\"",["n",200],"\"},\"definition\":{\"name\":\"hidden\",\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/hidden\",\"visibility\":[\"app\"]}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[]}}"]},
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    {"$runs":["{\"tool\":\"mcp_app\",\"server\":\"board\",\"serverInfo\":{\"name\":\"",["n",200],"\"},\"definition\":{\"name\":\"show_again\",\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/again\"}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"",["x",736932],"…\"}]},\"oversized\":true}"]},
+    {"$runs":["{\"tool\":\"mcp_app\",\"server\":\"board\",\"serverInfo\":{\"name\":\"",["n",200],"\"},\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[]},\"oversized\":true}"]}
+   ],
+   "log": []
+  },
+  {
+   "initialized": {
+    "serverInfo": {}
+   },
+   "bodies": [
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{\"id\":\"b1\"},\"toolUseId\":\"toolu_1\"},\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"shown\"}],\"structuredContent\":{\"id\":\"b1\"},\"_meta\":{\"a\":1},\"isError\":false}}",
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[]}}",
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[],\"structuredContent\":null}}",
+    {"$runs":["{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{},\"toolUseId\":\"",["i",200],"\"},\"result\":{\"content\":[{\"type\":\"image\",\"data\":\"aGk=\"}],\"isError\":true}}"]},
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"bare\",\"_meta\":{\"ui/resourceUri\":\"ui://flat\"}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"flat\"}]}}",
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"hidden\",\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/hidden\",\"visibility\":[\"app\"]}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[]}}",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    {"$runs":["{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"show_again\",\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/again\"}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"",["x",737112],"…\"}]},\"oversized\":true}"]},
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[]},\"oversized\":true}"
+   ],
+   "log": []
+  },
+  {
+   "initialized": {
+    "serverInfo": "x"
+   },
+   "bodies": [
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{\"id\":\"b1\"},\"toolUseId\":\"toolu_1\"},\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"shown\"}],\"structuredContent\":{\"id\":\"b1\"},\"_meta\":{\"a\":1},\"isError\":false}}",
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[]}}",
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[],\"structuredContent\":null}}",
+    {"$runs":["{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{},\"toolUseId\":\"",["i",200],"\"},\"result\":{\"content\":[{\"type\":\"image\",\"data\":\"aGk=\"}],\"isError\":true}}"]},
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"bare\",\"_meta\":{\"ui/resourceUri\":\"ui://flat\"}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"flat\"}]}}",
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"hidden\",\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/hidden\",\"visibility\":[\"app\"]}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[]}}",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    {"$runs":["{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"show_again\",\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/again\"}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"",["x",737112],"…\"}]},\"oversized\":true}"]},
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[]},\"oversized\":true}"
+   ],
+   "log": []
+  },
+  {
+   "initialized": {
+    "serverInfo": {"version":"2"}
+   },
+   "bodies": [
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"serverInfo\":{\"version\":\"2\"},\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{\"id\":\"b1\"},\"toolUseId\":\"toolu_1\"},\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"shown\"}],\"structuredContent\":{\"id\":\"b1\"},\"_meta\":{\"a\":1},\"isError\":false}}",
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"serverInfo\":{\"version\":\"2\"},\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[]}}",
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"serverInfo\":{\"version\":\"2\"},\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[],\"structuredContent\":null}}",
+    {"$runs":["{\"tool\":\"mcp_app\",\"server\":\"board\",\"serverInfo\":{\"version\":\"2\"},\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{},\"toolUseId\":\"",["i",200],"\"},\"result\":{\"content\":[{\"type\":\"image\",\"data\":\"aGk=\"}],\"isError\":true}}"]},
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"serverInfo\":{\"version\":\"2\"},\"definition\":{\"name\":\"bare\",\"_meta\":{\"ui/resourceUri\":\"ui://flat\"}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"flat\"}]}}",
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"serverInfo\":{\"version\":\"2\"},\"definition\":{\"name\":\"hidden\",\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/hidden\",\"visibility\":[\"app\"]}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[]}}",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    {"$runs":["{\"tool\":\"mcp_app\",\"server\":\"board\",\"serverInfo\":{\"version\":\"2\"},\"definition\":{\"name\":\"show_again\",\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/again\"}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"",["x",737088],"…\"}]},\"oversized\":true}"]},
+    "{\"tool\":\"mcp_app\",\"server\":\"board\",\"serverInfo\":{\"version\":\"2\"},\"definition\":{\"name\":\"show\",\"title\":\"Show\",\"description\":\"Shows the board.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"ui\":{\"resourceUri\":\"ui://board/view\",\"visibility\":[\"model\",\"app\"]}}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[]},\"oversized\":true}"
+   ],
+   "log": []
+  }
+ ],
+ "sized": [
+  {"report":{"tool":"mcp_app","server":"board","definition":{"name":"show","_meta":{}},"call":{"arguments":{}},"result":{"content":[{"type":"text","text":"small"}],"structuredContent":{"a":1},"_meta":{"kept":true}}},"max":10000,"body":"{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"show\",\"_meta\":{}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"small\"}],\"structuredContent\":{\"a\":1},\"_meta\":{\"kept\":true}}}"},
+  {"report":{"tool":"mcp_app","server":"board","definition":{"name":"show","_meta":{}},"call":{"arguments":{}},"result":{"content":[{"type":"text","text":"small"}],"structuredContent":{"big":{"$runs":["",["s",2000],""]}},"_meta":{"kept":true}}},"max":1000,"body":"{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"show\",\"_meta\":{}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"small\"}],\"_meta\":{\"kept\":true}},\"oversized\":true}"},
+  {"report":{"tool":"mcp_app","server":"board","definition":{"name":"show","_meta":{}},"call":{"arguments":{}},"result":{"content":[{"type":"text","text":{"$runs":["",["t",600],""]}},{"type":"image","data":{"$runs":["",["d",2000],""]}},{"type":"text","text":{"$runs":["",["u",300],""]},"annotations":{"a":1}}],"structuredContent":{"big":{"$runs":["",["s",2000],""]}},"_meta":{"kept":true}}},"max":1200,"body":{"$runs":["{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"show\",\"_meta\":{}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"",["t",600],"\"},{\"type\":\"text\",\"text\":\"",["u",300],"\",\"annotations\":{\"a\":1}}],\"_meta\":{\"kept\":true}},\"oversized\":true}"]}},
+  {"report":{"tool":"mcp_app","server":"board","definition":{"name":"show","_meta":{}},"call":{"arguments":{}},"result":{"content":[{"type":"text","text":{"$runs":["",["t",3000],""]}},{"type":"image","data":{"$runs":["",["d",2000],""]}},{"type":"text","text":{"$runs":["",["u",1000],""]},"annotations":{"a":1}},{"type":"text","text":""}],"structuredContent":{"big":{"$runs":["",["s",2000],""]}},"_meta":{"kept":true}}},"max":1500,"body":{"$runs":["{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"show\",\"_meta\":{}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"",["t",929],"…\"},{\"type\":\"text\",\"text\":\"",["u",309],"…\"},{\"type\":\"text\",\"text\":\"…\"}],\"_meta\":{\"kept\":true}},\"oversized\":true}"]}},
+  {"report":{"tool":"mcp_app","server":"board","definition":{"name":"show","_meta":{}},"call":{"arguments":{}},"result":{"content":[{"type":"text","text":{"$runs":["",["\"",3000],""]}},{"type":"text","text":{"$runs":["",["é",800],""]}},{"type":"text","text":{"$runs":["",["한",400],""]}}],"_meta":{"kept":true}}},"max":2000,"body":null},
+  {"report":{"tool":"mcp_app","server":"board","definition":{"name":"show","_meta":{}},"call":{"arguments":{}},"result":{"content":[{"type":"text","text":{"$runs":["",["t",3000],""]}}],"_meta":{"kept":true}}},"max":150,"body":null},
+  {"report":{"tool":"mcp_app","server":"board","definition":{"name":"show","_meta":{}},"call":{"arguments":{}},"result":{"content":[{"type":"image","data":{"$runs":["",["d",3000],""]}}],"_meta":{"kept":true}}},"max":500,"body":"{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"show\",\"_meta\":{}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[],\"_meta\":{\"kept\":true}},\"oversized\":true}"},
+  {"report":{"tool":"mcp_app","server":"board","definition":{"name":"show","_meta":{}},"call":{"arguments":{}},"result":{"content":[{"type":"text","text":{"$runs":["",["t",100],""]}}],"_meta":{"kept":true}}},"max":250,"body":"{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"show\",\"_meta\":{}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"tttttttttttttttttttttttttttttttttttttttttttttttttt…\"}],\"_meta\":{\"kept\":true}},\"oversized\":true}"},
+  {"report":{"tool":"mcp_app","server":"board","definition":{"name":"show","_meta":{}},"call":{"arguments":{}},"result":{"content":[{"type":"text","text":{"$runs":["",["\\",2000],""]}}],"_meta":{"kept":true}}},"max":400,"body":null},
+  {"report":{"tool":"mcp_app","server":"board","definition":{"name":"show","_meta":{}},"call":{"arguments":{}},"result":{"content":[{"type":"text","text":{"$runs":["",["\u0001",900],""]}},{"type":"text","text":"ok"}],"_meta":{"kept":true}}},"max":700,"body":null},
+  {"report":{"tool":"mcp_app","server":"board","definition":{"name":"show","_meta":{}},"call":{"arguments":{}},"result":{"content":[{"type":"text","text":{"$runs":["",["\u0001",1000],"",["a",6000],""]}}],"_meta":{"kept":true}}},"max":5300,"body":"{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"show\",\"_meta\":{}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001…\"}],\"_meta\":{\"kept\":true}},\"oversized\":true}"},
+  {"report":{"tool":"mcp_app","server":"board","definition":{"name":"show","_meta":{}},"call":{"arguments":{}},"result":{"content":[{"type":"text","text":{"$runs":["",["é",3000],""]}}],"_meta":{"kept":true}}},"max":2000,"body":{"$runs":["{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"show\",\"_meta\":{}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"",["é",725],"…\"}],\"_meta\":{\"kept\":true}},\"oversized\":true}"]}},
+  {"report":{"tool":"mcp_app","server":"board","definition":{"name":"show","_meta":{}},"call":{"arguments":{}},"result":{"content":[{"type":"text","text":{"$runs":["",["t",900],""]}},{"type":"text","text":5,"data":{"$runs":["",["d",900],""]}},{"type":"text"}],"_meta":{"kept":true}}},"max":1300,"body":{"$runs":["{\"tool\":\"mcp_app\",\"server\":\"board\",\"definition\":{\"name\":\"show\",\"_meta\":{}},\"call\":{\"arguments\":{}},\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"",["t",900],"\"}],\"_meta\":{\"kept\":true}},\"oversized\":true}"]}}
+ ]
+}

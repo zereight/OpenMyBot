@@ -18,12 +18,12 @@ A Rust port of `server/mcp-gate.ts`, the process that sits between an engine and
 | `OMB_GATE_SEARCH`: reading every page of the tool list, listing `search_tools`, `describe_tool` and `call_tool` in place of a large catalog, answering them, and judging `call_tool` by the tool it runs | ported |
 | `OMB_GATE_RECORD`: the tool list kept for the next turn | ported |
 | `OMB_TOOL_LIMIT`: the first tools of the list, up to the model's tool limit, as one page | ported |
-| `OMB_GATE_APPS` | not ported: the gate exits 1 naming the setting |
+| `OMB_GATE_APPS`: asking the server for the MCP Apps extension (and again without it when refused), and posting each call of a tool with a view to the app's server, sized to 900 KB | ported for an `http:` harness; an `https:` one makes the gate exit 1 naming it |
 | `OMB_TOOL_SCHEMA_PROFILE` (`moonshot`, `gemini`): each listed tool's parameters given a plain object root and fitted to the provider's size and depth, or the tool left out | ported |
 | `OMB_TOOL_LIST_SHARE`: the list fitted into the session's share in bytes (schemas compacted, annotations, parameter and tool descriptions shortened, nested fields left out, then the largest tools left out) | ported |
 | `OMB_TOOL_LIST_RECORD`: the list as relayed, kept for the next session to size the share | ported |
 
-A setting that is not ported never degrades to pass-through.
+Every setting `server/mcp-gate.ts` reads is read. What is not ported never degrades to pass-through.
 
 ## Known differences from `server/mcp-gate.ts`
 
@@ -37,6 +37,7 @@ A setting that is not ported never degrades to pass-through.
 - A frame nested more than 128 levels deep is not read (`serde_json`'s limit): it is relayed as it came, and on a restricted connection the gate exits as for any unreadable frame. `JSON.parse` has no such limit.
 - Fitting a list into `OMB_TOOL_LIST_SHARE` tries many cut lengths, so a description that holds a character outside the BMP is likely to meet a cut that splits it: the Rust gate drops the character, `server/tool-list-budget.ts` keeps its half, and since sizes then differ the two lists can differ beyond that description. In a tagged union a field named like a member of `Object.prototype` (`constructor`, `toString`) is merged as any other field; `server/advertised-schema.ts` lists a `null` choice for it.
 - Fitting a schema to `OMB_TOOL_SCHEMA_PROFILE`: a description cut where it would split a character outside the BMP drops that character, where `server/tool-schema-profile.ts` keeps its half; a key named `__proto__` is an ordinary key, where JavaScript assigns the object's prototype; a schema whose refs inline more than 1,000 levels deep counts as one that cannot be inlined, where JavaScript decides that by running out of stack; and a schema whose root `$ref` points at a JSON `null` is fitted as one that cannot be inlined, where `server/mcp-gate.ts` throws.
+- An app report is posted over a plain TCP connection with `Connection: close`, on its own thread; `server/mcp-app-observer.ts` posts with `node:http`. The words after `app report failed:` are the operating system's, not Node's. A harness URL that `new URL` reads and this gate's reader does not (user info, a port outside 0 to 65535 written oddly) makes the gate exit 1 as for any unreadable apps setting.
 - A guardrail's regex runs on `regress`, an ECMAScript regex engine, over UTF-8. A pattern `new RegExp` accepts and `regress` does not makes the policy invalid, which blocks; a pattern that tells the two halves of a surrogate pair apart can answer differently.
 
 ## Measured
@@ -62,11 +63,11 @@ OMB_GATE_BIN=$PWD/gate/rust/target/release/omb-gate pnpm exec vitest run server/
 # The same generated frames through both gates, compared byte for byte.
 node scripts/gate-parity.mjs
 
-# The same conversation through both gates under each OMB_GATE_SEARCH, OMB_TOOL_LIMIT, OMB_TOOL_SCHEMA_PROFILE and OMB_TOOL_LIST_SHARE setting: answers, what the upstream received, the recorded lists, exit code.
+# The same conversation through both gates under each OMB_GATE_SEARCH, OMB_TOOL_LIMIT, OMB_TOOL_SCHEMA_PROFILE, OMB_TOOL_LIST_SHARE and OMB_GATE_APPS setting: answers, what the upstream received, the recorded lists, the app reports posted, exit code.
 node scripts/gate-search-parity.mjs
 ```
 
-Tool selection, guardrails, the saved lists, the masking of secrets, the catalog search and the fitting of schemas and lists are decided by two implementations until the TypeScript ones are deleted. A vectors file holds the answers both must give, checked on each side:
+Tool selection, guardrails, the saved lists, the masking of secrets, the catalog search, the fitting of schemas and lists and the app reports are decided by two implementations until the TypeScript ones are deleted. A vectors file holds the answers both must give, checked on each side:
 
 | | TypeScript | Rust |
 |---|---|---|
@@ -78,3 +79,4 @@ Tool selection, guardrails, the saved lists, the masking of secrets, the catalog
 | `server/mcp-directory.vectors.json` | `mcp-directory-vectors.test.ts` checks `mcp-directory.ts` | `tests/directory_vectors.rs` checks `src/directory.rs` |
 | `server/mcp-tool-schema.vectors.json` | `mcp-tool-schema-vectors.test.ts` checks `mcp-tool-schema.ts` and `tool-schema-profile.ts` | `tests/schema_fit_vectors.rs` checks `src/schema_fit.rs` |
 | `server/tool-list-share.vectors.json` | `tool-list-share-vectors.test.ts` checks `tool-list-share.ts`, `tool-list-budget.ts` and `advertised-schema.ts` | `tests/list_share_vectors.rs` checks `src/list_share.rs` |
+| `server/mcp-app-observer.vectors.json` | `mcp-app-observer-vectors.test.ts` checks `mcp-app-observer.ts` | `tests/apps_vectors.rs` checks `src/apps.rs` |

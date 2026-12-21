@@ -10,6 +10,10 @@ use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use omb_gate::apps::{
+    APP_ONLY_REFUSAL, AppObserver, MountError, Report, parse_app_mount, post_app_report,
+    with_ui_extension,
+};
 use omb_gate::directory::{
     CALL_TOOL, Called, DESCRIBE_TOOL, SEARCH_TOOL, ToolDirectory, is_directory_tool,
     searches_catalog,
@@ -43,7 +47,6 @@ const GATE_ENV_KEYS: [&str; 11] = [
     "OMB_GATE_RECORD",
     "OMB_GATE_APPS",
 ];
-const UNPORTED_GATE_SETTINGS: [&str; 1] = ["OMB_GATE_APPS"];
 const UPSTREAM_HIDDEN: [&str; 4] = [
     "OMB_TOOL_LIST_SHARE",
     "OMB_TOOL_LIST_RECORD",
@@ -56,7 +59,6 @@ const SPILL_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 const END_OF_INPUT_GRACE: Duration = Duration::from_secs(5);
 const TREE_STOP_GRACE: Duration = Duration::from_millis(1_500);
 const LAST_FRAMES_GRACE: Duration = Duration::from_millis(500);
-const APP_ONLY_REFUSAL: &str = "This tool belongs to an app view.";
 
 static NAME: OnceLock<String> = OnceLock::new();
 static CHILD_PID: AtomicI32 = AtomicI32::new(0);
@@ -347,6 +349,10 @@ enum Pending {
     Call {
         tool: String,
         trim: bool,
+        params: Option<Value>,
+    },
+    Initialize {
+        original: Option<String>,
     },
     List,
     Page {
@@ -417,6 +423,7 @@ struct Gate {
     spilled: usize,
     pending: HashMap<String, Pending>,
     app_only: HashSet<String>,
+    observer: Option<AppObserver>,
     output_schemas: HashMap<String, bool>,
     upstream: Option<ChildStdin>,
     outbox: Vec<String>,
@@ -785,11 +792,16 @@ impl Gate {
                             params.insert("name".to_owned(), json!(name));
                             params.insert("arguments".to_owned(), arguments);
                         }
+                        let params = forwarded
+                            .get("params")
+                            .filter(|_| self.observer.is_some())
+                            .cloned();
                         self.pending.insert(
                             id.clone(),
                             Pending::Call {
                                 tool: name,
                                 trim: true,
+                                params,
                             },
                         );
                         return self.forward(&stringify(&forwarded));
@@ -810,8 +822,30 @@ impl Gate {
                 let pending = Pending::Call {
                     tool: target.unwrap_or(called).to_owned(),
                     trim: target.is_some(),
+                    params: params
+                        .filter(|_| self.observer.is_some())
+                        .map(|params| Value::Object(params.clone())),
                 };
                 self.pending.insert(id, pending);
+            } else if method == "initialize"
+                && let Some(observer) = &self.observer
+            {
+                if observer.mount.extension {
+                    let mut extended = message.clone().unwrap_or_default();
+                    extended.insert(
+                        "params".to_owned(),
+                        with_ui_extension(extended.get("params")),
+                    );
+                    self.pending.insert(
+                        id,
+                        Pending::Initialize {
+                            original: Some(line.to_owned()),
+                        },
+                    );
+                    return self.forward(&stringify(&extended));
+                }
+                self.pending
+                    .insert(id, Pending::Initialize { original: None });
             } else if method == "tools/list" {
                 self.pending.insert(id, Pending::List);
             } else if restricted {
@@ -870,6 +904,23 @@ impl Gate {
             fail("unrequested upstream response on a restricted connection");
         }
         let answered = !message.contains_key("error");
+        if !answered
+            && let Some(id) = &id
+            && let Some(Pending::Initialize {
+                original: Some(original),
+            }) = &request
+        {
+            note("the server refused the MCP Apps extension; connecting without it");
+            let original = original.clone();
+            self.pending
+                .insert(id.clone(), Pending::Initialize { original: None });
+            return self.forward(&original);
+        }
+        if let Some(Pending::Initialize { .. }) = &request
+            && let Some(observer) = self.observer.as_mut()
+        {
+            observer.initialized(message.get("result"));
+        }
         if let Some(search) = self.search.as_mut()
             && answered
             && matches!(request, Some(Pending::List | Pending::Page { .. }))
@@ -926,6 +977,9 @@ impl Gate {
                 .get_mut("result")
                 .and_then(|result| result.get_mut("tools"))
         {
+            if let Some(observer) = self.observer.as_mut() {
+                observer.listed(tools);
+            }
             for tool in tools.iter() {
                 let Some(tool_name) = tool
                     .as_object()
@@ -1058,7 +1112,25 @@ impl Gate {
                 *tools = fitted.tools;
             }
         }
-        if let Some(Pending::Call { tool, trim }) = &request
+        if answered
+            && let Some(Pending::Call { params, .. }) = &request
+            && let Some(observer) = &self.observer
+            && let Some(result) = message.get("result")
+        {
+            match observer.returned(params.as_ref(), result) {
+                Some(Report::Send(body)) => {
+                    let mount = observer.mount.clone();
+                    thread::spawn(move || {
+                        if let Err(problem) = post_app_report(&mount, &body) {
+                            note(&problem);
+                        }
+                    });
+                }
+                Some(Report::TooLarge(problem)) => note(&problem),
+                None => {}
+            }
+        }
+        if let Some(Pending::Call { tool, trim, .. }) = &request
             && let Some(Value::Object(result)) = message.get_mut("result")
         {
             if self.text_only && answered && without_result_images(result) {
@@ -1227,13 +1299,6 @@ fn main() {
             .cloned()
             .unwrap_or_else(|| "mcp".into()),
     );
-    for setting in UNPORTED_GATE_SETTINGS {
-        if gate_env.contains_key(setting) {
-            fail(&format!(
-                "{setting} is not ported to the Rust gate yet; this mount needs server/mcp-gate.ts"
-            ));
-        }
-    }
     let scope = gate_env.get("OMB_GATE_TOOL_SCOPE").map(|raw| {
         let Ok(value) = serde_json::from_str::<Value>(raw) else {
             fail("invalid tool selection JSON")
@@ -1255,6 +1320,15 @@ fn main() {
             fail(&format!("invalid tool guardrails policy: {error}"));
         }
     }
+    let observer = gate_env.get("OMB_GATE_APPS").map(|raw| {
+        match parse_app_mount(raw) {
+            Ok(mount) => AppObserver::new(mount),
+            Err(MountError::Invalid) => fail("invalid MCP apps configuration"),
+            Err(MountError::Https) => fail(
+                "an https harness URL in OMB_GATE_APPS is not ported to the Rust gate; this mount needs server/mcp-gate.ts",
+            ),
+        }
+    });
     let spec = upstream_spec(gate_env.get("OMB_GATE_UPSTREAM"));
     let spill_dir = gate_env
         .get("OMB_GATE_SPILL_DIR")
@@ -1289,7 +1363,7 @@ fn main() {
     .unwrap_or(DEFAULT_WAIT_MS);
     let front = ListFront::new(
         std::env::var_os("OMB_MCP_LIST_CACHE")
-            .filter(|file| !file.is_empty())
+            .filter(|file| !file.is_empty() && observer.is_none())
             .map(Into::into),
         "This tool server",
         secrets,
@@ -1414,6 +1488,7 @@ fn main() {
             spilled: 0,
             pending: HashMap::new(),
             app_only: HashSet::new(),
+            observer,
             output_schemas: HashMap::new(),
             upstream: stdin,
             outbox: Vec::new(),
