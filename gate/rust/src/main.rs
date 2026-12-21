@@ -23,6 +23,8 @@ use omb_gate::guardrails::{Tool, format_block, read_policy_file};
 use omb_gate::json::{STACK_BYTES, is_js_space, parse, request_key, stringify, utf16_len};
 use omb_gate::list_front::{DEFAULT_WAIT_MS, ListFront, Out, secret_values};
 use omb_gate::list_share::{fit_tool_list_to_share, is_tool, unfit_note};
+use omb_gate::remote::{RemoteSpec, remote_spec, spawn as spawn_roomy};
+use omb_gate::remote_bridge;
 use omb_gate::schema_fit::{Profile, fit_tool_list, profile as schema_profile};
 use omb_gate::scope::{ToolScope, allows_tool, is_server_name, parse_tool_scope};
 use omb_gate::shape::{ResultStore, answer_query, query_tool};
@@ -177,16 +179,32 @@ fn js_number(text: Option<&String>) -> f64 {
     }
 }
 
-struct Upstream {
+struct CommandSpec {
     command: String,
     args: Vec<String>,
     env: Vec<(String, String)>,
+}
+
+enum Upstream {
+    Command(CommandSpec),
+    Remote(Box<RemoteSpec>),
+}
+
+enum Sink {
+    Child(ChildStdin),
+    Remote(Sender<String>),
 }
 
 fn upstream_spec(raw: Option<&String>) -> Upstream {
     let Ok(parsed) = serde_json::from_str::<Value>(raw.map(String::as_str).unwrap_or("")) else {
         fail("OMB_GATE_UPSTREAM is not valid JSON")
     };
+    if let Some(remote) = parsed.get("remote") {
+        return match remote_spec(remote) {
+            Some(spec) => Upstream::Remote(Box::new(spec)),
+            None => fail("OMB_GATE_UPSTREAM names an invalid remote server"),
+        };
+    }
     let command = parsed.get("command").and_then(Value::as_str).unwrap_or("");
     if command.is_empty() {
         fail("OMB_GATE_UPSTREAM needs a command");
@@ -209,11 +227,11 @@ fn upstream_spec(raw: Option<&String>) -> Upstream {
     let (Some(args), Some(env)) = (args, env) else {
         fail("OMB_GATE_UPSTREAM needs string args and env")
     };
-    Upstream {
+    Upstream::Command(CommandSpec {
         command: command.to_owned(),
         args,
         env,
-    }
+    })
 }
 
 fn split_command(cli: &str) -> Vec<String> {
@@ -425,7 +443,7 @@ struct Gate {
     app_only: HashSet<String>,
     observer: Option<AppObserver>,
     output_schemas: HashMap<String, bool>,
-    upstream: Option<ChildStdin>,
+    upstream: Option<Sink>,
     outbox: Vec<String>,
 }
 
@@ -435,11 +453,17 @@ impl Gate {
     }
 
     fn forward(&mut self, line: &str) {
-        if let Some(upstream) = self.upstream.as_mut() {
-            let _ = upstream
-                .write_all(line.as_bytes())
-                .and_then(|()| upstream.write_all(b"\n"))
-                .and_then(|()| upstream.flush());
+        match self.upstream.as_mut() {
+            Some(Sink::Child(upstream)) => {
+                let _ = upstream
+                    .write_all(line.as_bytes())
+                    .and_then(|()| upstream.write_all(b"\n"))
+                    .and_then(|()| upstream.flush());
+            }
+            Some(Sink::Remote(frames)) => {
+                let _ = frames.send(line.to_owned());
+            }
+            None => {}
         }
     }
 
@@ -1293,6 +1317,59 @@ fn run(mut gate: Gate, mut front: ListFront, events: Receiver<Event>) -> ! {
     }
 }
 
+fn spawn_command(
+    spec: CommandSpec,
+    gate_env: &HashMap<String, String>,
+    events: &Sender<Event>,
+) -> Option<Sink> {
+    let (command, args) = resolve_spawn(&spec.command, spec.args);
+    let mut upstream = Command::new(&command);
+    upstream
+        .args(args)
+        .envs(spec.env)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit());
+    for (key, _) in std::env::vars_os() {
+        if key.to_string_lossy().starts_with("OMB_GATE_") {
+            upstream.env_remove(key);
+        }
+    }
+    for key in gate_env
+        .keys()
+        .filter(|key| key.starts_with("OMB_GATE_"))
+        .map(String::as_str)
+        .chain(UPSTREAM_HIDDEN)
+    {
+        upstream.env_remove(key);
+    }
+    let mut child = match upstream.spawn() {
+        Ok(child) => child,
+        Err(error) => fail(&format!("could not start {command}: {error}")),
+    };
+    CHILD_PID.store(child.id() as i32, Ordering::SeqCst);
+    let stdin = child.stdin.take();
+    if let Some(stdout) = child.stdout.take() {
+        read_lines(
+            stdout,
+            events.clone(),
+            Event::Upstream,
+            Event::UpstreamEnded,
+        );
+    }
+    let exits = events.clone();
+    thread::spawn(move || {
+        let code = child
+            .wait()
+            .ok()
+            .and_then(|status| status.code())
+            .unwrap_or(1);
+        CHILD_DONE.store(true, Ordering::SeqCst);
+        let _ = exits.send(Event::Exited(code));
+    });
+    stdin.map(Sink::Child)
+}
+
 fn main() {
     let gate = thread::Builder::new()
         .stack_size(STACK_BYTES)
@@ -1359,7 +1436,9 @@ fn start() {
                 )
             })
             .collect();
-        env.extend(spec.env.iter().cloned());
+        if let Upstream::Command(command) = &spec {
+            env.extend(command.env.iter().cloned());
+        }
         if let Some(upstream) = gate_env.get("OMB_GATE_UPSTREAM") {
             env.insert("OMB_GATE_UPSTREAM".into(), upstream.clone());
         }
@@ -1383,59 +1462,34 @@ fn start() {
         now_ms(),
     );
 
-    let (command, args) = resolve_spawn(&spec.command, spec.args);
-    let mut upstream = Command::new(&command);
-    upstream
-        .args(args)
-        .envs(spec.env)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit());
-    for (key, _) in std::env::vars_os() {
-        if key.to_string_lossy().starts_with("OMB_GATE_") {
-            upstream.env_remove(key);
-        }
-    }
-    for key in gate_env
-        .keys()
-        .filter(|key| key.starts_with("OMB_GATE_"))
-        .map(String::as_str)
-        .chain(UPSTREAM_HIDDEN)
-    {
-        upstream.env_remove(key);
-    }
-    let mut child = match upstream.spawn() {
-        Ok(child) => child,
-        Err(error) => fail(&format!("could not start {command}: {error}")),
-    };
-    CHILD_PID.store(child.id() as i32, Ordering::SeqCst);
-
     let (events, received) = channel();
-    let stdin = child.stdin.take();
-    if let Some(stdout) = child.stdout.take() {
-        read_lines(
-            stdout,
-            events.clone(),
-            Event::Upstream,
-            Event::UpstreamEnded,
-        );
-    }
+    let sink = match spec {
+        Upstream::Command(spec) => spawn_command(spec, &gate_env, &events),
+        Upstream::Remote(spec) => {
+            let (frames, framed) = channel();
+            let (lines, ended) = (events.clone(), events.clone());
+            spawn_roomy(move || {
+                remote_bridge::serve(
+                    *spec,
+                    &|name| std::env::var(name).ok(),
+                    framed,
+                    move |line| {
+                        let _ = lines.send(Event::Upstream(line));
+                    },
+                    |line| note(&line),
+                );
+                let _ = ended.send(Event::UpstreamEnded);
+                let _ = ended.send(Event::Exited(0));
+            });
+            Some(Sink::Remote(frames))
+        }
+    };
     read_lines(
         std::io::stdin(),
         events.clone(),
         Event::Client,
         Event::ClientEnded,
     );
-    let exits = events.clone();
-    thread::spawn(move || {
-        let code = child
-            .wait()
-            .ok()
-            .and_then(|status| status.code())
-            .unwrap_or(1);
-        CHILD_DONE.store(true, Ordering::SeqCst);
-        let _ = exits.send(Event::Exited(code));
-    });
     match signal_hook::iterator::Signals::new([libc::SIGTERM, libc::SIGINT]) {
         Ok(mut signals) => {
             thread::spawn(move || {
@@ -1502,7 +1556,7 @@ fn start() {
             app_only: HashSet::new(),
             observer,
             output_schemas: HashMap::new(),
-            upstream: stdin,
+            upstream: sink,
             outbox: Vec::new(),
         },
         front,

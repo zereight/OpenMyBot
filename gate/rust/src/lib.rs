@@ -12,6 +12,7 @@ pub mod plain_proxy;
 pub mod plan_token;
 pub mod redact;
 pub mod remote;
+pub mod remote_bridge;
 pub mod schema_fit;
 pub mod scope;
 pub mod shape;

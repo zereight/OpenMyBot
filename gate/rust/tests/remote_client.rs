@@ -682,3 +682,112 @@ fn an_address_is_http_or_https_without_credentials_and_resolves_references_on_it
     assert!(base.resolve("\\\\evil.test/m").is_none());
     assert!(base.resolve("javascript:alert(1)").is_none());
 }
+
+#[test]
+fn the_gate_serves_a_remote_server_itself_and_never_echoes_its_address_or_token() {
+    use std::process::{Command, Stdio};
+    let server = Server::start(|seen| {
+        match (
+            seen.method(),
+            seen.body["params"]["arguments"]["fail"].as_str(),
+        ) {
+            ("initialize", _) => initialized(&seen.body["id"]),
+            ("tools/call", Some("rpc")) => json_answer(
+                json!({ "jsonrpc": "2.0", "id": seen.body["id"], "error": { "code": -32000, "message": "denied for tok-0123456789 at /private-path-0123456789/mcp" } }),
+            ),
+            ("tools/call", Some("status")) => Answer::Fixed(
+                418,
+                vec![("content-type", "application/json".into())],
+                json!({ "detail": "tok-0123456789 is a teapot" }).to_string(),
+            ),
+            ("tools/call", Some("hold")) => Answer::Hang,
+            ("tools/call", _) => json_answer(
+                json!({ "jsonrpc": "2.0", "id": seen.body["id"], "result": { "content": [{ "type": "text", "text": "done" }] } }),
+            ),
+            _ => Answer::Fixed(202, vec![], String::new()),
+        }
+    });
+    let upstream = json!({ "remote": { "type": "http", "url": server.url("/private-path-0123456789/mcp"), "headers": { "Authorization": "Bearer tok-0123456789" } } });
+    let mut gate = Command::new(env!("CARGO_BIN_EXE_omb-gate"))
+        .env_clear()
+        .env("OMB_GATE_NAME", "fixture")
+        .env("OMB_GATE_BUDGET", "0")
+        .env("OMB_GATE_UPSTREAM", upstream.to_string())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = gate.stdin.take().unwrap();
+    let mut output = BufReader::new(gate.stdout.take().unwrap());
+    let mut say = |frame: Value| writeln!(input, "{frame}").unwrap();
+    let mut hear = || -> Value {
+        let mut line = String::new();
+        output.read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap()
+    };
+    let call = |id: u64, fail: &str| json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": { "name": "x", "arguments": { "fail": fail }, "_meta": { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } } });
+    let hello = {
+        say(
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2026-07-28", "capabilities": { "roots": {} }, "clientInfo": { "name": "engine", "version": "9" } } }),
+        );
+        hear()
+    };
+    assert_eq!(hello["result"]["serverInfo"]["name"], "fake");
+    assert_eq!(
+        {
+            say(call(2, ""));
+            hear()
+        }["result"]["content"][0]["text"],
+        "done"
+    );
+    assert_eq!(
+        {
+            say(call(3, "rpc"));
+            hear()
+        }["error"],
+        json!({ "code": -32000, "message": "denied for «redacted» at «redacted»" })
+    );
+    assert_eq!(
+        {
+            say(call(4, "status"));
+            hear()
+        }["error"],
+        json!({ "code": -32603, "message": "Remote MCP request failed (HTTP 418): «redacted» is a teapot" })
+    );
+    say(call(5, "hold"));
+    server.wait_for(|seen| seen.body["params"]["arguments"]["fail"] == "hold");
+    let cancelled = {
+        say(
+            json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": 5 } }),
+        );
+        hear()
+    };
+    assert_eq!(
+        cancelled,
+        json!({ "jsonrpc": "2.0", "id": 5, "error": { "code": -32800, "message": "MCP request cancelled" } })
+    );
+    let _ = (say, hear);
+    drop(input);
+    let finished = gate.wait_with_output().unwrap();
+    assert_eq!(finished.status.code(), Some(0));
+    let noted = String::from_utf8_lossy(&finished.stderr);
+    assert!(
+        !noted.contains("tok-0123456789") && !noted.contains("private-path"),
+        "{noted}"
+    );
+    let seen = server.seen();
+    assert_eq!(
+        seen[0].body["params"],
+        json!({ "protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": { "name": "OpenMyBot tool proxy", "version": "1" } })
+    );
+    assert!(
+        seen.iter()
+            .all(|seen| seen.body["params"].get("_meta").is_none())
+    );
+    assert!(
+        seen.iter()
+            .any(|seen| seen.method() == "notifications/cancelled")
+    );
+    assert!(seen.iter().any(|seen| seen.line.starts_with("DELETE ")));
+}

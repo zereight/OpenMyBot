@@ -37,6 +37,13 @@ pub enum Failure {
     },
 }
 
+const THREAD_STACK: usize = 64 * 1024 * 1024;
+
+/// A thread with room for the deepest JSON a frame may nest.
+pub fn spawn(work: impl FnOnce() + Send + 'static) {
+    let _ = thread::Builder::new().stack_size(THREAD_STACK).spawn(work);
+}
+
 const ABORTED: Failure = Failure::Network("aborted");
 
 /// One request's cancellation: its caller aborts it, or its deadline passes.
@@ -703,7 +710,7 @@ impl RemoteClient {
                 .insert(id, reply.clone());
         }
         let (client, exchange) = (Arc::clone(self), Arc::clone(signal));
-        thread::spawn(move || {
+        spawn(move || {
             if legacy {
                 if let Err(failure) = client.sse_post(&frame, &exchange) {
                     client.stream.lock().unwrap().pending.remove(&id);
@@ -726,7 +733,7 @@ impl RemoteClient {
         self.stream.lock().unwrap().pending.remove(&id);
         if method != "initialize" {
             let client = Arc::clone(self);
-            thread::spawn(move || {
+            spawn(move || {
                 let _ = client.notify(
                     "notifications/cancelled",
                     Some(json!({ "requestId": id, "reason": "Request cancelled" })),
@@ -1036,7 +1043,7 @@ impl RemoteClient {
             if matches!(stream.endpoint, Endpoint::Unopened) {
                 stream.endpoint = Endpoint::Opening;
                 let client = Arc::clone(self);
-                thread::spawn(move || {
+                spawn(move || {
                     let failure = client.read_stream();
                     client.fail_stream(failure);
                 });
@@ -1082,7 +1089,7 @@ impl RemoteClient {
                         json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "Method not supported by this client" } })
                     };
                     let client = Arc::clone(self);
-                    thread::spawn(move || {
+                    spawn(move || {
                         let _ =
                             client.send_frame(&frame, &Signal::new(Some(Duration::from_secs(10))));
                     });

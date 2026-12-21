@@ -22,8 +22,19 @@ The process that sits between an engine and each stdio MCP server: `gateServer()
 | `OMB_TOOL_SCHEMA_PROFILE` (`moonshot`, `gemini`): each listed tool's parameters given a plain object root and fitted to the provider's size and depth, or the tool left out | ported |
 | `OMB_TOOL_LIST_SHARE`: the list fitted into the session's share in bytes (schemas compacted, annotations, parameter and tool descriptions shortened, nested fields left out, then the largest tools left out) | ported |
 | `OMB_TOOL_LIST_RECORD`: the list as relayed, kept for the next session to size the share | ported |
+| `OMB_GATE_UPSTREAM` naming a URL server (`{"remote":{"type":"http"\|"sse","url":…,"headers":…}}`): the gate speaks streamable HTTP or the legacy event stream to it itself, with its own handshake, and no Node process runs | new; nothing sets it yet (`server/mcp-gate-config.ts` still starts `server/mcp-remote-proxy.ts`) |
 
 Every setting `server/mcp-gate.ts` read is read.
+
+## A URL server as the upstream
+
+With `"remote"` in `OMB_GATE_UPSTREAM` the gate does what `server/mcp-remote-proxy.ts` does for a server without a tool search: its own `initialize` (the engine's is never forwarded; only the MCP Apps extension the gate itself asked for is offered, and again without it when refused), requests relayed with the client's `_meta` protocol revision taken out (`server/discover` keeps it), `ping` from the server answered and its other requests refused, `notifications/cancelled` passed on, and every failure told in words that carry no configured address part or header value. The same 30 frames sent to both, against one fake server in each of the three transports, gave the same replies, the same exit code and the same requests at the server.
+
+- TLS trusts the roots this computer trusts (the keychain on macOS). With `NODE_EXTRA_CA_CERTS` it trusts the system's certificates (or `SSL_CERT_FILE` / `SSL_CERT_DIR` in their place) and the ones in that file. Node trusts its bundled Mozilla roots and that file.
+- `HTTPS_PROXY` is tunnelled through (`CONNECT`); `HTTP_PROXY` gets a plain `http:` request whole, as curl sends it. `NO_PROXY` follows curl's rules for both, and loopback is never proxied.
+- A cancelled or timed-out request is answered at once and the server is told; the exchange itself is left to end on its own thread, where Node aborts the connection.
+- A refused request's JSON reason is read within the request's own deadline; `server/mcp-http.ts` gives it one second.
+- `call_tool` arguments are not checked against the tool's schema before the call (`server/mcp-remote-proxy.ts` checks them with `ajv`): the server's own answer is relayed.
 
 ## `omb-hook`
 
