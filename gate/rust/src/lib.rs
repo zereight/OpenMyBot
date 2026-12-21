@@ -13,5 +13,6 @@ pub mod redact;
 pub mod schema_fit;
 pub mod scope;
 pub mod shape;
+pub mod sse;
 pub mod tree;
 pub mod trim;
