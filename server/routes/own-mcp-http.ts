@@ -1,10 +1,11 @@
-// OpenMyBot's own MCP servers (agents, browser, computer, data, Email, phone) over MCP's Streamable HTTP transport, for
+// OpenMyBot's own MCP servers (agents, browser, computer, data, Email, phone, and the connected apps for a gate) over MCP's Streamable HTTP transport, for
 // engines that reach MCP servers by URL: one endpoint in this process instead of a stdio proxy process per server in
 // every session. The turn's capability rides the Authorization header, and the endpoints behind these answers check it,
 // as they check the stdio proxies'. Each capability gets the stdio proxy's limits: 16 requests in flight per server, and
 // no more than its output cap in one answer.
 import type { IncomingHttpHeaders, ServerResponse } from "node:http";
 
+import { CONNECTORS_ENDPOINT, connectorEndpointAnswer } from "../connector-endpoint.ts";
 import { agentsMcp } from "../drivers/agents-mcp.ts";
 import { AGENTS_MCP_ENV } from "../drivers/agents-mcp-env.ts";
 import type { Json } from "../drivers/agents-client.ts";
@@ -55,7 +56,7 @@ export function createOwnMcpHttpRoutes(options: { keepaliveMs?: number; maxPendi
   return async function ownMcpHttpRoutes({ req, res, path, method, json, readBody }: RouteContext): ReturnType<RouteHandler> {
     if (!path.startsWith(OWN_MCP_HTTP_PATH)) return PASS;
     const name = path.slice(OWN_MCP_HTTP_PATH.length);
-    const kind = name === "agents" ? "agents" : parseHarnessMcpKind(name);
+    const kind = name === "agents" || name === CONNECTORS_ENDPOINT ? name : parseHarnessMcpKind(name);
     if (!kind) return json(res, 404, { error: "no such MCP server" });
     // No stream to open on its own and no session to end: a client falls back to request and response.
     if (method !== "POST") {
@@ -67,8 +68,14 @@ export function createOwnMcpHttpRoutes(options: { keepaliveMs?: number; maxPendi
     if (!token) return json(res, 401, { error: "unauthorized" });
     const body = await readBody(req, MAX_INPUT_BYTES);
     const harness = `http://127.0.0.1:${req.socket.localPort}/`;
+    // A caller that hangs up on a connected-app call ends that call's request to the service.
+    const gone = new AbortController();
+    res.once("close", () => { if (!res.writableEnded) gone.abort(); });
+    const header = (name: string) => (typeof req.headers[name] === "string" ? req.headers[name] : undefined);
     const answer: (frame: Json) => Promise<unknown> = kind === "agents"
       ? agentsMcp(agentsEnv(req.headers, token, harness.slice(0, -1)))
+      : kind === CONNECTORS_ENDPOINT
+        ? (frame) => connectorEndpointAnswer(frame, { token, harness: harness.slice(0, -1), toolLimit: header(TOOL_LIMIT_HEADER), toolShare: header(TOOL_SHARE_HEADER), gone: gone.signal })
       : (frame) => harnessMcpRequest(frame, { url: harness, token, kind, toolLimit: parseToolLimit(req.headers[TOOL_LIMIT_HEADER]),
         schemaProfile: req.headers[TOOL_SHARE_HEADER] });
     const frames: Frame[] = Array.isArray(body) ? body : [body as Frame];

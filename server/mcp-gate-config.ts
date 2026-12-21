@@ -5,6 +5,7 @@ import { parseToolScope, type ToolScope } from "../shared/tool-scope.ts";
 import { DATA_DIR } from "./config.ts";
 import type { SendTurnInput } from "./contracts.ts";
 import { unbridgedServer } from "./drivers/agents-bridge.ts";
+import { connectorsAtEndpoint } from "./connector-endpoint.ts";
 import { ownMcpOverHttp } from "./drivers/own-mcp-url.ts";
 import { TOOL_SHARE_HEADER } from "./routes/own-mcp-http-path.ts";
 import { TOOL_LIMIT_ENV, TOOL_LIMIT_HEADER } from "./tool-count-limit.ts";
@@ -183,6 +184,9 @@ export function gateServer(input: {
   schemaProfile?: ToolSchemaProfileId;
   /** The engine's provider limits how many tools a request carries: the gate lists at most OMB_TOOL_LIMIT of them. */
   limitsTools?: boolean;
+  /** The gate reaches the connected apps at their endpoint on this server and starts no connector-proxy. For an engine
+   * that writes a call's numbers itself (Pi): the proxy's check of a call's raw numeric text has nothing to catch there. */
+  connectorsAtEndpoint?: boolean;
 }): { command: string; args: string[]; env: Record<string, string> } | null {
   const { name, server, budget, apps, schemaProfile, limitsTools } = input;
   const parsed = parseToolScope(input.toolScope);
@@ -208,8 +212,8 @@ export function gateServer(input: {
   const command = spec && (restricted && name === "agents" ? unbridgedServer(spec) : spec);
   // One of OpenMyBot's own servers is reached at its endpoint on this server, with no Node process behind the gate; the
   // command stays in the record for what reads it to tell whose server this is. OMB_OWN_MCP_STDIO=1 opts out.
-  const own = command && process.env.OMB_OWN_MCP_STDIO !== "1"
-    ? ownMcpOverHttp({ command: command.command, args: command.args ?? [], env: command.env ?? {} }) : null;
+  const mounted = command && process.env.OMB_OWN_MCP_STDIO !== "1" ? { command: command.command, args: command.args ?? [], env: command.env ?? {} } : null;
+  const own = mounted && (ownMcpOverHttp(mounted) ?? (input.connectorsAtEndpoint ? connectorsAtEndpoint(mounted) : null));
   const upstream = command
     ? { command: command.command, args: command.args ?? [], env: command.env ?? {},
       ...(own ? { remote: { type: "http", url: own.url, headers: own.headers }, envHeaders: { [TOOL_LIMIT_HEADER]: TOOL_LIMIT_ENV, [TOOL_SHARE_HEADER]: TOOL_SCHEMA_PROFILE_ENV } } : {}) }
