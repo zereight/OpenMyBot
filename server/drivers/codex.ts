@@ -96,8 +96,8 @@ function decodeConfig(raw: unknown): CodexConfig {
   };
 }
 
-const PRIVATE_ENV_FAMILIES = ["OMB_GATE_CONFIG_", "OMB_REMOTE_MCP_CONFIG_"];
-const PROXY_LITERAL_ENV = ["NODE_USE_ENV_PROXY", "NO_PROXY", "no_proxy"];
+const PRIVATE_ENV_FAMILIES = ["OMB_GATE_CONFIG_"];
+const PROXY_LITERAL_ENV = ["NO_PROXY", "no_proxy"];
 const SHELL_ESSENTIALS = new Set(["PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "TERM", "LANG", "TZ"]);
 
 const DENY_TIMEOUT_NOTE =
@@ -461,7 +461,7 @@ export const CodexDriver: ProviderDriver<CodexConfig> = {
           const hash = createHash("sha256").update(mountName).digest("hex");
           // Codex starts MCP children with only a few env names.
           const proxy = !strictMcp && "url" in server
-            ? mcpStdioServer(server, { nodeEnv: { ELECTRON_RUN_AS_NODE: "1" }, ...(directory ? { directory: { name, ...directory } } : {}), configEnvName: `OMB_REMOTE_MCP_CONFIG_${hash}`, sourceEnv: env, apps })
+            ? mcpStdioServer(server, { name, ...(directory ? { directory: { name, ...directory } } : {}), configEnvName: `OMB_GATE_CONFIG_${hash}`, sourceEnv: env, apps })
             : gateServer({ name, server, threadId, budget: 0, toolScope: turn.toolScope, toolGuardrailsFile: guardrails.mcpRulesPath, nodeEnv: { ELECTRON_RUN_AS_NODE: "1" }, configEnvName: `OMB_GATE_CONFIG_${hash}`, directory, sourceEnv: env, apps });
           if (proxy && directory) directoryMounts.add(mountName);
           if (!proxy) return null;

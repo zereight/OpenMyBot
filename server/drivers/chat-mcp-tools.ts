@@ -583,7 +583,7 @@ export async function mountChatTools(integrations: SendTurnInput["integrations"]
     const remote = remoteMcpSpec(server) !== undefined;
     const apps = appMountFor(name, { integrations });
     if (apps && !remote) observers.set(name, new AppObserver(apps));
-    const stdio = mcpStdioServer(server, { nodeEnv: { ELECTRON_RUN_AS_NODE: "1" }, ...(remote ? { directory: { name, ...(scope ? { toolScope: scope } : {}) } } : {}), ...(apps && remote ? { apps } : {}) });
+    const stdio = mcpStdioServer(server, { name, ...(remote ? { directory: { name, ...(scope ? { toolScope: scope } : {}) } } : {}), ...(apps && remote ? { apps } : {}) });
     if (!stdio) throw new Error("MCP server configuration is invalid");
     if (remote) searchable.add(name);
     servers.push([name, { command: stdio.command, args: stdio.args ?? [], env: stdio.env ?? {} }]);

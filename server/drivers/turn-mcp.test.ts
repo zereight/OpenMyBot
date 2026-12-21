@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { SendTurnInput } from "../contracts.ts";
-import { MCP_GATE, SPAWNED_PROXIES } from "../proxy-paths.ts";
+import { MCP_GATE } from "../proxy-paths.ts";
 import { AGENTS_ENV_HEADER } from "../routes/own-mcp-http-path.ts";
 import { TOOL_LIMIT_ENV, TOOL_LIMIT_HEADER } from "../tool-count-limit.ts";
 import { TEXT_ONLY_TOOLS_ENV } from "../mcp-text-only.ts";
@@ -79,7 +79,8 @@ describe("the MCP servers a Kimi Code turn gets", () => {
     const notes = servers.find((server) => server.name === "notes") as { command: string; args: string[] };
     expect(notes.command).toBe(MCP_GATE);
     expect(JSON.parse(env(servers[3]!).OMB_GATE_UPSTREAM!)).toEqual({ command: "npx", args: ["-y", "notes-mcp"], env: { NOTES_KEY: "k" } });
-    expect((servers[4] as { args: string[] }).args).toEqual([SPAWNED_PROXIES.mcpRemote]);
+    expect((servers[4] as { command: string }).command).toBe(MCP_GATE);
+    expect(JSON.parse(env(servers[4]!).OMB_GATE_UPSTREAM!)).toEqual({ remote: { type: "http", url: "https://mcp.example.com/mcp", headers: {} } });
   });
 
   it("keeps the profile on every server behind a tool-selection gate too", () => {

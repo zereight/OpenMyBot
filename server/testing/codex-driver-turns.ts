@@ -67,7 +67,7 @@ export function useCodexTurns() {
     });
     recorder = recordEvents(instance.adapter);
   };
-  const record = (mount: string) => `OMB_REMOTE_MCP_CONFIG_${createHash("sha256").update(mount).digest("hex")}`;
+  const record = (mount: string) => `OMB_GATE_CONFIG_${createHash("sha256").update(mount).digest("hex")}`;
   beforeEach(() => {
     chmodSync(FAKE_CLI, 0o755);
     scratch = mkdtempSync(join(tmpdir(), "omb-codex-test-"));

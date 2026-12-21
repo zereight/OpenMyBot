@@ -185,8 +185,8 @@ describe("buildMcpServers", () => {
     } }) as Record<string, { command: string; args: string[]; env: Record<string, string> }>;
     expect(servers.motion.env.OMB_GATE_BUDGET).toBe("40000");
     expect(servers.motion.command).toBe(MCP_GATE);
-    expect(servers.shop.env).not.toHaveProperty("OMB_GATE_BUDGET");
-    expect(servers.shop.args[0]).toContain("mcp-remote-proxy");
+    expect(servers.shop.env.OMB_GATE_BUDGET).toBe("0");
+    expect(servers.shop.command).toBe(MCP_GATE);
   });
 
   it("returns null when there are no integrations", () => {
@@ -221,21 +221,19 @@ describe("buildMcpServers", () => {
     expect(servers?.computer).toEqual({ command: "node", args: ["mcp"], env: { X: "y" } });
   });
 
-  it("searches a URL server's catalog through the remote proxy, behind the gate when selected", () => {
+  it("searches a URL server's catalog through its gate, which narrows it too when selected", () => {
     const whop = { type: "http" as const, url: "https://mcp.example.test/mcp", headers: { Authorization: "Bearer disposable-pi-token" } };
     const servers = buildMcpServers({ threadId: "t", text: "hi", integrations: { custom: { whop, notes: { command: "node", args: ["notes"], env: {} } } } });
     const mounted = servers?.whop as { command: string; args: string[]; env: Record<string, string> };
-    expect(mounted).toMatchObject({ command: process.execPath, scope: "custom", directory: true });
-    expect(mounted.args[0]).toContain("mcp-remote-proxy");
-    expect(JSON.parse(mounted.env.OMB_REMOTE_MCP_DIRECTORY)).toEqual({ name: "whop" });
+    expect(mounted).toMatchObject({ command: MCP_GATE, scope: "custom", directory: true });
+    expect(mounted.env).toMatchObject({ OMB_GATE_NAME: "whop", OMB_GATE_SEARCH: "auto", OMB_GATE_UPSTREAM: JSON.stringify({ remote: whop }) });
     expect(JSON.stringify(mounted.args)).not.toContain("disposable-pi-token");
     expect(servers?.notes).not.toHaveProperty("directory");
     const toolScope = { allow: ["mcp:whop:*"], deny: ["mcp:whop:payments_create"] };
     const scoped = buildMcpServers({ threadId: "t", text: "hi", toolScope, integrations: { custom: { whop } } })?.whop as { command: string; args: string[]; env: Record<string, string> };
     expect(scoped).toMatchObject({ directory: true });
     expect(scoped.command).toBe(MCP_GATE);
-    expect(scoped.env.OMB_GATE_DIRECTORY).toBe("1");
-    expect(JSON.parse(JSON.parse(scoped.env.OMB_GATE_UPSTREAM).env.OMB_REMOTE_MCP_DIRECTORY)).toEqual({ name: "whop", toolScope });
+    expect(scoped.env).toMatchObject({ OMB_GATE_SEARCH: "auto", OMB_GATE_TOOL_SCOPE: JSON.stringify(toolScope), OMB_GATE_UPSTREAM: JSON.stringify({ remote: whop }) });
   });
 
   it("marks a host computer with scope so the extension gates its tools", () => {

@@ -61,8 +61,7 @@ function shown(planned: AcpMcpServer[]): Record<string, ListedTool[]> {
   return Object.fromEntries(planned.map((server) => {
     const env = envOf(server);
     if (server.name in OWN) return [server.name, toolsForShareProfile(OWN[server.name]!, env[TOOL_SCHEMA_PROFILE_ENV]) as ListedTool[]];
-    const remote = env.OMB_REMOTE_MCP_DIRECTORY ? JSON.parse(env.OMB_REMOTE_MCP_DIRECTORY) as { always?: boolean; record?: string } : undefined;
-    const search = env.OMB_GATE_SEARCH === "always" ? { record: env.OMB_GATE_RECORD } : remote?.always ? remote : undefined;
+    const search = env.OMB_GATE_SEARCH === "always" ? { record: env.OMB_GATE_RECORD } : undefined;
     if (search?.record) recordToolList(search.record, LISTS[server.name]!);
     const listed = search ? new ToolDirectory(LISTS[server.name]! as readonly CatalogTool[]).listed({ server: server.name }) : LISTS[server.name]!;
     const tools = toolsForSessionShare(listed, env);
@@ -226,19 +225,22 @@ describe("the session's tool budget over every server", () => {
     }
   });
 
-  it("a URL server's proxy searches too, keeping its tool selection; core servers and other names never do", () => {
+  it("a URL server's gate searches too, keeping its tool selection; core servers and other names never do", () => {
     const recordsDir = mkdtempSync(join(tmpdir(), "stb-"));
-    const scope = { allow: ["mcp:notes:*"] };
-    const notes = { ...relay("notes", SPAWNED_PROXIES.mcpRemote), env: [...relay("notes", SPAWNED_PROXIES.mcpRemote).env, { name: "OMB_REMOTE_MCP_DIRECTORY", value: JSON.stringify({ name: "notes", toolScope: scope }) }] };
-    const odd = { ...relay("Odd Name", SPAWNED_PROXIES.mcpRemote) };
+    const scope = JSON.stringify({ allow: ["mcp:notes:*"] });
+    const remote = (name: string, extra: Record<string, string> = {}): Stdio => ({ name, command: MCP_GATE, args: [], env: pairs({
+      OMB_BOT_ID: "b1", [TOOL_SCHEMA_PROFILE_ENV]: "gemini", OMB_GATE_BUDGET: "0", OMB_GATE_UPSTREAM: JSON.stringify({ remote: { type: "http", url: "https://mcp.example.com/mcp", headers: {} } }), ...extra,
+    }) });
+    const notes = remote("notes", { OMB_GATE_TOOL_SCOPE: scope });
+    const odd = remote("Odd Name");
     LISTS.notes = fitToolList(whopLikeCatalog(200), gemini) as ListedTool[];
     LISTS["Odd Name"] = fitToolList(whopLikeCatalog(5), gemini) as ListedTool[];
     try {
       shown(plan([...session, notes, odd], recordsDir).planned);
       const { planned } = plan([...session, notes, odd], recordsDir);
-      expect(JSON.parse(envOf(planned[4]!).OMB_REMOTE_MCP_DIRECTORY!)).toEqual({ toolScope: scope, name: "notes", always: true, record: toolListRecordPath(recordsDir, "b1", "notes") });
+      expect(envOf(planned[4]!)).toMatchObject({ OMB_GATE_SEARCH: "always", OMB_GATE_RECORD: toolListRecordPath(recordsDir, "b1", "notes"), OMB_GATE_TOOL_SCOPE: scope });
       expect(envOf(planned[4]!)[TOOL_LIST_RECORD_ENV]).toBeUndefined();
-      expect(envOf(planned[5]!).OMB_REMOTE_MCP_DIRECTORY).toBeUndefined();
+      expect(envOf(planned[5]!).OMB_GATE_SEARCH).toBeUndefined();
       expect(envOf(planned[3]!).OMB_GATE_SEARCH).toBeUndefined();
     } finally {
       delete LISTS.notes;

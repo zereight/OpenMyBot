@@ -36,7 +36,7 @@ const FAILURES: ReadonlyArray<readonly [RegExp, McpFailureKind]> = [
   [/^\S+(?: \d{3})? dialing /, "cant-connect"],
   [/^(?:ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH)\b/, "cant-connect"],
   [/^ETIMEDOUT\b/, "timeout"],
-  // The remote proxy's words (mcp-remote-proxy.ts) and the MCP SDK's.
+  // The gate's words for a URL server (gate/rust/src/remote_bridge.rs) and the MCP SDK's.
   [/^This MCP server refused (?:its credentials|the request)\b/, "refused"],
   [/^This MCP server's address was not found\b/, "not-found"],
   [/^Could not reach this MCP server\b/, "cant-connect"],

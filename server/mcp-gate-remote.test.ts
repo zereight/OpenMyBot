@@ -6,12 +6,10 @@ import { connect, type AddressInfo, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { build } from "esbuild";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 
 import { CALL_TOOL, DESCRIBE_TOOL, INSTRUCTIONS_CHARS, SEARCH_TOOL, SIGNATURE_CHARS } from "./mcp-directory.ts";
 import { gateServer, mcpStdioServer } from "./mcp-gate-config.ts";
-import { MCP_GATE, SERVER_ROOT } from "./proxy-paths.ts";
 import { removeTempDir } from "./testing/cleanup.ts";
 import { startFakeHttpMcp, type FakeHttpMcp } from "./testing/fake-http-mcp-server.ts";
 import { makeTestTls, TEST_TLS_HOST } from "./testing/test-tls.ts";
@@ -106,12 +104,11 @@ async function remoteFixture(mode: "http" | "event-stream" | "sse", options: { s
 }
 
 const launchArgs = (descriptor: { command: string; args?: string[] }) =>
-  descriptor.command === MCP_GATE ? descriptor.args ?? [] : ["--experimental-strip-types", "--no-warnings", ...(descriptor.args ?? [])];
+  descriptor.args ?? [];
 
 describe("scoped remote MCP subprocess", () => {
   let child: ChildProcessWithoutNullStreams | undefined;
   let fixture: Awaited<ReturnType<typeof remoteFixture>> | undefined;
-  let scratch: string | undefined;
   let lines: string[];
   let waiter: ((line: string) => void) | undefined;
   let stderr: string;
@@ -150,8 +147,6 @@ describe("scoped remote MCP subprocess", () => {
     }
     child = undefined;
     await fixture?.close(); fixture = undefined;
-    if (scratch) await removeTempDir(scratch);
-    scratch = undefined;
   });
 
   it.each(["http", "event-stream", "sse"] as const)("filters and executes over %s with private headers and orderly shutdown", async (mode) => {
@@ -299,7 +294,7 @@ describe("scoped remote MCP subprocess", () => {
     send({ id: 2, method: "tools/call", params: { name: "read", arguments: { status: 400 } } });
     const reply = await answer();
     expect(reply.error.message).toContain("HTTP 400");
-    expect(stderr).toContain("mcp-remote-proxy: tools/call failed: Remote MCP request failed (HTTP 400)");
+    expect(stderr).toContain("mcp-gate(notes): tools/call failed: Remote MCP request failed (HTTP 400)");
     expect(stderr).not.toContain(TOKEN);
   });
 
@@ -326,7 +321,7 @@ describe("scoped remote MCP subprocess", () => {
     });
     const reply = await answer();
     expect(reply.error.message).toBe("Remote MCP request failed (HTTP 400): Unsupported protocol version for «redacted» (supported: 2025-11-25)");
-    expect(stderr).toContain("mcp-remote-proxy: tools/call failed: Remote MCP request failed (HTTP 400): Unsupported protocol version for «redacted» (supported: 2025-11-25)");
+    expect(stderr).toContain("mcp-gate(notes): tools/call failed: Remote MCP request failed (HTTP 400): Unsupported protocol version for «redacted» (supported: 2025-11-25)");
     expect(stderr).not.toContain(TOKEN);
 
     send({
@@ -387,15 +382,9 @@ describe("scoped remote MCP subprocess", () => {
     }
   });
 
-  it("runs the shipped helpers without a TypeScript source tree", async () => {
+  it("relays a two-megabyte result whole when nothing limits it", async () => {
     fixture = await remoteFixture("http");
-    scratch = mkdtempSync(join(tmpdir(), "omb-remote-bundle-"));
-    await build({ entryPoints: [join(SERVER_ROOT, "mcp-remote-proxy.ts")], outdir: scratch, bundle: true, platform: "node", format: "esm", logLevel: "silent" });
-    const gated = gateServer({ name: "notes", server: fixture.spec, budget: 0, threadId: "fixture", toolScope: { allow: ["mcp:notes:read"] } })!;
-    const upstream = JSON.parse(gated.env.OMB_GATE_UPSTREAM);
-    upstream.args = [join(scratch, "mcp-remote-proxy.js")];
-    gated.env.OMB_GATE_UPSTREAM = JSON.stringify(upstream);
-    start(gated);
+    start(gateServer({ name: "notes", server: fixture.spec, budget: 0, threadId: "fixture", toolScope: { allow: ["mcp:notes:read"] } })!);
     await initialize();
     send({ id: 2, method: "tools/call", params: { name: "read", arguments: { large: true } } });
     expect((await answer()).result.content[0].text).toHaveLength(2_000_000);
@@ -572,7 +561,7 @@ describe("remote MCP tool directory", () => {
     fake = await startFakeHttpMcp({ tools: whopLikeCatalog(150), ...paging });
     start(mcpStdioServer(spec(fake.url), { directory: { name: "whop" } })!);
     await initialize();
-    expect((await request("tools/list")).error).toEqual({ code: -32603, message: "Remote MCP request failed" });
+    expect((await request("tools/list")).error).toEqual({ code: -32603, message: "Invalid tool catalog" });
     expect(fake.toolsLists).toBe(reads);
   });
 
@@ -639,7 +628,7 @@ describe("remote MCP tool directory", () => {
     expect(found).not.toContain("payments_create");
     expect(found).toContain("payments_update");
     expect((await call(DESCRIBE_TOOL, { name: "payments_create" })).result.isError).toBe(true);
-    expect((await call(CALL_TOOL, { name: "payments_create", arguments: { company_id: "biz_1" } })).result.isError).toBe(true);
+    expect((await call(CALL_TOOL, { name: "payments_create", arguments: { company_id: "biz_1" } })).error?.code).toBe(-32602);
     expect((await call("payments_create", { company_id: "biz_1" })).error?.code).toBe(-32602);
     expect(fake.calls).toEqual([]);
   });
@@ -652,7 +641,7 @@ describe("remote MCP tool directory", () => {
     fake = await startFakeHttpMcp({ tools: padded, callResult: () => ({ content: [{ type: "text", text: "r".repeat(5_000) }] }) });
     const gated = gateServer({ name: "whop", server: spec(fake.url), threadId: "directory-fixture", budget: 600,
       toolScope: { allow: selected.map((name) => `mcp:whop:${name}`) }, directory: true });
-    expect(gated!.env.OMB_GATE_DIRECTORY).toBe("1");
+    expect(gated!.env.OMB_GATE_SEARCH).toBe("auto");
     start(gated!);
     await initialize();
     const listed = (await request("tools/list")).result.tools;
@@ -688,9 +677,9 @@ describe("remote MCP tool directory", () => {
 
   it("reads its settings from a private record when mounts share one environment", async () => {
     fake = await startFakeHttpMcp({ tools: catalog });
-    const record = `OMB_REMOTE_MCP_CONFIG_${"a".repeat(64)}`;
+    const record = `OMB_GATE_CONFIG_${"a".repeat(64)}`;
     const descriptor = mcpStdioServer(spec(fake.url), { sourceEnv: {}, directory: { name: "whop" }, configEnvName: record })!;
-    expect(descriptor.args!.slice(1)).toEqual(["--config-env", record]);
+    expect(descriptor.args).toEqual(["--config-env", record]);
     expect(Object.keys(descriptor.env!)).toEqual([record]);
     expect(descriptor.args!.join(" ")).not.toContain("directory-fixture-token");
     start(descriptor);
@@ -705,7 +694,6 @@ describe("remote MCP tool directory", () => {
   const tls = makeTestTls(tlsDir);
   afterAll(() => removeTempDir(tlsDir));
 
-  // The proxy switch is set for https:// servers only, through CONNECT, which works on Node 24 and 26 alike.
   it.skipIf(!tls)("reaches an internet https server through the person's proxy", async () => {
     fake = await startFakeHttpMcp({ tools: catalog, tls });
     const port = Number(new URL(fake.url).port);
@@ -771,7 +759,6 @@ describe("remote MCP tool directory", () => {
       [fake.url.replace("127.0.0.1", "localhost"), { HTTPS_PROXY: unreachable, HTTP_PROXY: unreachable }],
     ] as const) {
       const descriptor = mcpStdioServer(spec(url), { directory: { name: "whop" }, sourceEnv: { ...sourceEnv, ...trust } })!;
-      expect(descriptor.env!.NODE_USE_ENV_PROXY).toBe("1");
       start(descriptor, withoutProxies());
       await initialize();
       expect((await request("tools/list")).result.tools).toHaveLength(3);
@@ -779,7 +766,6 @@ describe("remote MCP tool directory", () => {
     }
   });
 
-  // Node's env-proxy matcher compares an IPv6 host bracketed, so only the "[::1]" NO_PROXY entry keeps https://[::1] direct.
   it.skipIf(!tls)("reaches an https server on IPv6 loopback directly, never through the proxy", async (ctx) => {
     try {
       fake = await startFakeHttpMcp({ tools: catalog, tls, host: "::1" });
@@ -794,26 +780,22 @@ describe("remote MCP tool directory", () => {
     try {
       const via = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
       const descriptor = mcpStdioServer(spec(fake.url), { directory: { name: "whop" }, sourceEnv: { HTTPS_PROXY: via, NODE_EXTRA_CA_CERTS: tls!.certPath } })!;
-      expect(descriptor.env!.NODE_USE_ENV_PROXY).toBe("1");
       start(descriptor, withoutProxies());
       const answer = await request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fixture", version: "1" } });
       expect(tunnels).toEqual([]);
-      // Node 24's fetch checks an https://[::1] certificate against "::1." and refuses it; Node 26 connects.
-      if (Number(process.versions.node.split(".")[0]) >= 26) expect(answer.result.serverInfo.name).toBe("fake-http-mcp");
+      expect(answer.result.serverInfo.name).toBe("fake-http-mcp");
     } finally {
       proxy.closeAllConnections();
       await new Promise<void>((resolve) => proxy.close(() => resolve()));
     }
   });
 
-  // The gate and some engines hand the proxy child this whole environment; Node 24 fails an http:// request through the proxy.
-  it("reaches an http server directly when this process turns the proxy switch on", async () => {
+  it("reaches an http server on this computer directly whatever proxy this process inherits", async () => {
     fake = await startFakeHttpMcp({ tools: catalog });
     const unreachable = "http://127.0.0.1:9";
     const inherited = { ...withoutProxies(), NODE_USE_ENV_PROXY: "1", HTTP_PROXY: unreachable, HTTPS_PROXY: unreachable };
     for (const sourceEnv of [inherited, { NODE_USE_ENV_PROXY: "1" }]) {
       const descriptor = mcpStdioServer(spec(fake.url), { directory: { name: "whop" }, sourceEnv })!;
-      expect(descriptor.env!.NODE_USE_ENV_PROXY).toBe("0");
       start(descriptor, inherited);
       await initialize();
       expect((await request("tools/list")).result.tools).toHaveLength(3);
@@ -821,27 +803,10 @@ describe("remote MCP tool directory", () => {
     }
   });
 
-  it("runs from the shipped bundle, schema checks included", async () => {
-    fake = await startFakeHttpMcp({ tools: catalog });
-    const scratch = mkdtempSync(join(tmpdir(), "omb-directory-bundle-"));
-    try {
-      await build({ entryPoints: [join(SERVER_ROOT, "mcp-remote-proxy.ts")], outdir: scratch, bundle: true, platform: "node", format: "esm", logLevel: "silent" });
-      const descriptor = mcpStdioServer(spec(fake.url), { directory: { name: "whop" } })!;
-      start({ ...descriptor, args: [join(scratch, "mcp-remote-proxy.js")] });
-      await initialize();
-      expect((await request("tools/list")).result.tools).toHaveLength(3);
-      const misfit = (await call(CALL_TOOL, { name: "payments_list", arguments: { first: "ten" } })).result;
-      expect(JSON.parse(misfit.content[0].text).problems).toContain("first: must be integer");
-      expect(fake.calls).toEqual([]);
-    } finally {
-      await removeTempDir(scratch);
-    }
-  });
-
   it("refuses to start on tool directory settings it cannot read", async () => {
     fake = await startFakeHttpMcp({ tools: catalog });
-    const descriptor = mcpStdioServer(spec(fake.url))!;
-    start({ ...descriptor, env: { ...descriptor.env, OMB_REMOTE_MCP_DIRECTORY: JSON.stringify({ name: "whop", toolScope: { allow: null } }) } });
+    const descriptor = mcpStdioServer(spec(fake.url), { directory: { name: "whop" } })!;
+    start({ ...descriptor, env: { ...descriptor.env, OMB_GATE_TOOL_SCOPE: JSON.stringify({ allow: null }) } });
     const [code] = await once(child!, "close");
     expect(code).toBe(1);
     expect(fake.seenHeaders).toEqual([]);

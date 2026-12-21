@@ -28,6 +28,7 @@ import { forgetTextOnlyTools } from "../../mcp-text-only.ts";
 import { TurnWatchdog } from "../../turn-watchdog.ts";
 import { startFakeHttpMcp } from "../../testing/fake-http-mcp-server.ts";
 import { wideSchema } from "../../testing/oversized-tool-schema.ts";
+import { MCP_GATE } from "../../proxy-paths.ts";
 import * as procs from "../../procs.ts";
 import * as quietStatus from "./quiet-status.ts";
 
@@ -1461,8 +1462,8 @@ describe("ACP turns (fake CLI)", () => {
   };
 
   const proxied = (server: { command?: string; args?: string[]; env?: Array<{ name: string; value: string }> }) => {
-    const value = server.env?.find((entry) => entry.name === "OMB_REMOTE_MCP_SERVER")?.value;
-    return value === undefined ? undefined : JSON.parse(value);
+    const value = server.env?.find((entry) => entry.name === "OMB_GATE_UPSTREAM")?.value;
+    return value === undefined ? undefined : JSON.parse(value).remote;
   };
 
   it.each([
@@ -1480,10 +1481,10 @@ describe("ACP turns (fake CLI)", () => {
       expect(seen.mcpServers.map((server: { name: string }) => server.name)).toEqual(["docs", "legacy", "notes"]);
       expect(seen.mcpServers.some((server: object) => "url" in server || "type" in server)).toBe(false);
       const docs = seen.mcpServers.find((server: { name: string }) => server.name === "docs");
-      expect(docs.args.join(" ")).toContain("mcp-remote-proxy");
+      expect(docs.command).toBe(MCP_GATE);
       expect(docs.args.join(" ")).not.toContain("tok-docs");
       expect(proxied(docs)).toEqual(remoteServers.docs);
-      expect(docs.env.some((entry: { name: string }) => entry.name === "OMB_REMOTE_MCP_DIRECTORY")).toBe(false);
+      expect(docs.env.some((entry: { name: string }) => entry.name === "OMB_GATE_SEARCH")).toBe(false);
       expect(proxied(seen.mcpServers.find((server: { name: string }) => server.name === "legacy"))).toEqual(remoteServers.legacy);
     } finally {
       delete process.env.FAKE_ACP_MCP_TRANSPORTS;

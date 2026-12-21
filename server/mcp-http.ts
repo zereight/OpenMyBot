@@ -1,8 +1,4 @@
 // This client never logs a header value.
-import { request as httpRequest, type IncomingMessage } from "node:http";
-import { request as httpsRequest } from "node:https";
-import { BlockList, isIP } from "node:net";
-import { Readable } from "node:stream";
 
 import type { RemoteMcpSpec } from "./contracts.ts";
 
@@ -43,9 +39,6 @@ const ERROR_BODY_MAX_BYTES = 4_096;
 const ERROR_BODY_TIMEOUT_MS = 1_000;
 
 export const REMOTE_MCP_STARTUP_MS = 30_000;
-
-/** Only this name reaches argv, never the address or a header value. */
-export const REMOTE_MCP_CONFIG_ENV = /^OMB_REMOTE_MCP_CONFIG_[a-f0-9]{64}$/;
 
 interface JsonRpcMessage {
   jsonrpc?: unknown;
@@ -567,98 +560,4 @@ export class RemoteMcpClient {
     } catch {
     }
   }
-}
-
-// Node 24's fetch hangs on plain http:// through its env proxy, so such a request goes to HTTP_PROXY in absolute form, as curl does.
-
-function isLoopback(host: string): boolean {
-  return host === "localhost" || host.endsWith(".localhost") || host === "::1" || /^127\.\d+\.\d+\.\d+$/.test(host);
-}
-
-/** NO_PROXY by curl's rules: names match themselves and subdomains, IP literals match same-family CIDR entries, `*` matches all, and a port must match. */
-export function bypassesProxy(target: URL, noProxy: string): boolean {
-  const host = target.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  if (isLoopback(host)) return true;
-  const port = target.port || (target.protocol === "https:" ? "443" : "80");
-  for (const raw of noProxy.split(/[\s,]+/)) {
-    const entry = raw.trim().toLowerCase();
-    if (!entry) continue;
-    if (entry === "*") return true;
-    const cidr = /^([^/%]+)\/(\d+)$/.exec(entry);
-    if (cidr) {
-      const family = isIP(cidr[1]);
-      const prefix = Number(cidr[2]);
-      if (family && isIP(host) === family && prefix <= (family === 4 ? 32 : 128)) {
-        const type = family === 4 ? "ipv4" : "ipv6";
-        const subnet = new BlockList();
-        subnet.addSubnet(cidr[1], prefix, type);
-        if (subnet.check(host, type)) return true;
-      }
-      continue;
-    }
-    const bracketed = /^\[([^\]]+)\](?::(\d+))?$/.exec(entry);
-    const hostPort = !bracketed && entry.split(":").length === 2 ? entry.split(":") : undefined;
-    const name = (bracketed?.[1] ?? hostPort?.[0] ?? entry).replace(/^\*?\./, "");
-    const entryPort = bracketed?.[2] ?? hostPort?.[1];
-    if (entryPort && entryPort !== port) continue;
-    if (name && (host === name || host.endsWith(`.${name}`))) return true;
-  }
-  return false;
-}
-
-const decoded = (value: string): string => { try { return decodeURIComponent(value); } catch { return value; } };
-
-export function plainHttpProxyFetch(env: Record<string, string | undefined>, fallback: typeof fetch = fetch): typeof fetch | undefined {
-  const configured = env.http_proxy || env.HTTP_PROXY;
-  if (!configured) return undefined;
-  let proxy: URL;
-  try {
-    proxy = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(configured) ? configured : `http://${configured}`);
-    if (proxy.protocol !== "http:" && proxy.protocol !== "https:") return undefined;
-  } catch { return undefined; }
-  const noProxy = [env.no_proxy, env.NO_PROXY].filter(Boolean).join(",");
-  const authorization = proxy.username
-    ? `Basic ${Buffer.from(`${decoded(proxy.username)}:${decoded(proxy.password)}`).toString("base64")}`
-    : undefined;
-  const proxied = (input: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
-    const target = new URL(input instanceof Request ? input.url : String(input));
-    const body = init.body;
-    if (input instanceof Request || target.protocol !== "http:" || bypassesProxy(target, noProxy) || (body != null && typeof body !== "string")) {
-      return fallback(input, init);
-    }
-    const headers: Record<string, string> = {};
-    new Headers(init.headers).forEach((value, name) => { headers[name] = value; });
-    headers.host = target.host;
-    if (authorization) headers["proxy-authorization"] = authorization;
-    if (typeof body === "string") headers["content-length"] = String(Buffer.byteLength(body));
-    return new Promise<Response>((resolve, reject) => {
-      const send = proxy.protocol === "https:" ? httpsRequest : httpRequest;
-      const request = send({
-        host: proxy.hostname.replace(/^\[|\]$/g, ""),
-        port: proxy.port || (proxy.protocol === "https:" ? 443 : 80),
-        method: init.method ?? "GET",
-        path: target.href,
-        headers,
-        ...(init.signal ? { signal: init.signal } : {}),
-      });
-      request.on("response", (response: IncomingMessage) => {
-        const status = response.statusCode ?? 502;
-        const received = new Headers();
-        for (const [name, value] of Object.entries(response.headers)) {
-          for (const entry of Array.isArray(value) ? value : value === undefined ? [] : [value]) received.append(name, entry);
-        }
-        const empty = status === 204 || status === 205 || status === 304;
-        if (empty) response.resume();
-        try {
-          resolve(new Response(empty ? null : Readable.toWeb(response) as ReadableStream<Uint8Array>, { status, statusText: response.statusMessage, headers: received }));
-        } catch (error) {
-          response.destroy();
-          reject(error instanceof Error ? error : new Error(String(error)));
-        }
-      });
-      request.on("error", reject);
-      request.end(body ?? undefined);
-    });
-  };
-  return proxied as typeof fetch;
 }

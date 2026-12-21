@@ -615,15 +615,15 @@ engine can mount custom MCP servers gets the enabled tools on its next task.
   variables from the same environment it runs the bot's shell commands in,
   so each variable a server needs there is excluded from that shell; a value
   you already had in your own environment, like a proxy setting, stays.
-- **Proxies.** Where OpenMyBot's own remote proxy connects to a URL
-  server, an `https://` server goes through your `HTTPS_PROXY` /
-  `HTTP_PROXY` (CONNECT), with this computer's loopback names always added
-  to `NO_PROXY` (`[::1]` included). An `http://` server goes through your
-  `http_proxy` / `HTTP_PROXY`, sent by the connector itself in absolute form
-  (Node's own env-proxy switch stays off, `NODE_USE_ENV_PROXY=0`, since
-  Node 24's fetch hangs on a plain http request sent through it); loopback
-  and `NO_PROXY` hosts are reached directly. Proxies set only in macOS
-  System Settings are not read.
+- **Proxies.** Where OpenMyBot's own gate connects to a URL server, an
+  `https://` server goes through your `HTTPS_PROXY` (CONNECT) and an
+  `http://` server through your `http_proxy` / `HTTP_PROXY`, sent in
+  absolute form as curl sends it. Loopback and `NO_PROXY` hosts are reached
+  directly, by curl's rules (names and their subdomains, CIDR ranges, a
+  port when one is given). The proxy itself is reached over `http://`.
+  Proxies set only in macOS System Settings are not read.
+- **Certificates.** The gate trusts what this computer trusts (the keychain
+  on macOS), and the certificates in `NODE_EXTRA_CA_CERTS` beside them.
 - **Testing is bounded.** A command is stopped after the handshake (or eight
   seconds), its output is capped, and its stderr is never sent to the UI. It
   inherits none of OpenMyBot's workspace or provider credentials; only the

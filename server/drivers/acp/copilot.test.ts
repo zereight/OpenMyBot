@@ -9,7 +9,7 @@ import type { ProviderInstance } from "../../contracts.ts";
 import { recordEvents, type EventRecorder } from "../../testing/events.ts";
 import { removeTempDir } from "../../testing/cleanup.ts";
 import { BUILT_IN_DRIVERS } from "../builtIn.ts";
-import { SPAWNED_PROXIES } from "../../proxy-paths.ts";
+import { MCP_GATE, SPAWNED_PROXIES } from "../../proxy-paths.ts";
 import { startFakeHttpMcp } from "../../testing/fake-http-mcp-server.ts";
 import {
   classifyCopilotError, CopilotAgentDriver, copilotModelLabel, copilotServerNames, copilotSignedIn, forgetCopilotDiscoverySession, resolveCopilotModels,
@@ -280,8 +280,8 @@ describe("GitHub Copilot ACP driver", () => {
         integrations: {
           agents: { command: process.execPath, args: [SPAWNED_PROXIES.agents],
             env: { OMB_HARNESS_URL: "http://127.0.0.1:1", OMB_COMMS_TOKEN: "fixture-token", OMB_BOT_ID: "fixture" } },
-          browser: { command: process.execPath, args: [SPAWNED_PROXIES.mcpRemote],
-            env: { OMB_REMOTE_MCP_SERVER: JSON.stringify({ type: "http", url: browser.url }) } },
+          browser: { command: MCP_GATE, args: [],
+            env: { OMB_GATE_BUDGET: "0", OMB_GATE_UPSTREAM: JSON.stringify({ remote: { type: "http", url: browser.url } }) } },
         },
       });
       expect(await recorder.until((event) => event.type === "turn.completed" && event.turnId === turnId)).toMatchObject({ ok: true });

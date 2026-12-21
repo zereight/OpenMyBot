@@ -42,15 +42,12 @@ function withoutProxies(): NodeJS.ProcessEnv {
   return env;
 }
 
-/** Every AbortSignal.timeout in the proxy fifty times shorter: its two minutes take 2.4 s here. */
-const FAST_CLOCK = ["--import", `data:text/javascript,${encodeURIComponent("const t = AbortSignal.timeout.bind(AbortSignal); AbortSignal.timeout = (ms) => t(ms / 50);")}`];
-
 describe("strict initialize fixture", () => {
   let fake: FakeHttpMcp | undefined;
   let child: ChildProcessWithoutNullStreams | undefined;
   let forwarder: Server | undefined;
-  const startProxy = (descriptor: StdioServer, flags: string[] = [], env: NodeJS.ProcessEnv = process.env) => {
-    child = spawn(descriptor.command, ["--experimental-strip-types", "--no-warnings", ...flags, ...descriptor.args!], { stdio: "pipe", env: { ...env, ...descriptor.env } });
+  const startProxy = (descriptor: StdioServer, env: NodeJS.ProcessEnv = process.env) => {
+    child = spawn(descriptor.command, descriptor.args ?? [], { stdio: "pipe", env: { ...env, ...descriptor.env } });
     const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
     return async (id: number, method: string, params?: unknown): Promise<Reply> => {
       child!.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, ...(params ? { params } : {}) })}\n`);
@@ -111,7 +108,7 @@ describe("strict initialize fixture", () => {
   ])("serves %s's handshake through OMB's stdio proxy, forwarding none of its fields", async (_name, handshake) => {
     fake = await startFakeHttpMcp({ strictInitialize: "http-400", tools: TOOLS });
     const descriptor = mcpStdioServer({ type: "http", url: fake.url, headers: {} })!;
-    child = spawn(descriptor.command, ["--experimental-strip-types", "--no-warnings", ...descriptor.args!], { stdio: "pipe", env: { ...process.env, ...descriptor.env } });
+    child = spawn(descriptor.command, descriptor.args ?? [], { stdio: "pipe", env: { ...process.env, ...descriptor.env } });
     const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
     const ask = async (id: number, method: string, params?: unknown) => {
       child!.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, ...(params ? { params } : {}) })}\n`);
@@ -152,7 +149,7 @@ describe("strict initialize fixture", () => {
       },
     });
     url = fake.url;
-    const ask = startProxy(mcpStdioServer({ type: "http", url: fake.url, headers: { "x-api-key": key } }, { nodeEnv: { ELECTRON_RUN_AS_NODE: "1" } })!);
+    const ask = startProxy(mcpStdioServer({ type: "http", url: fake.url, headers: { "x-api-key": key } })!);
     await ask(1, "initialize", CODEX);
     expect((await ask(2, "tools/call", { name: "report", arguments: {} })).error).toEqual({ code: -32602, message: "bad arg" });
     const echoed = (await ask(3, "tools/call", { name: "report", arguments: { campaignId: "echo" } })).error!;
@@ -163,15 +160,11 @@ describe("strict initialize fixture", () => {
     expect((await ask(4, "tools/call", { name: "report", arguments: { campaignId: "c-1" } })).result.content[0].text).toBe("remote execution recorded");
   });
 
-  it("lets a long call finish through an ACP mount; only the tool directory keeps its two minutes", async () => {
+  it("lets a call that takes seconds finish", async () => {
     fake = await startFakeHttpMcp({ tools: TOOLS, callDelayMs: 3_000 });
-    const acp = startProxy(mcpStdioServer({ type: "http", url: fake.url, headers: {} }, { nodeEnv: { ELECTRON_RUN_AS_NODE: "1" } })!, FAST_CLOCK);
+    const acp = startProxy(mcpStdioServer({ type: "http", url: fake.url, headers: {} })!);
     await acp(1, "initialize", CODEX);
     expect((await acp(2, "tools/call", { name: "report", arguments: {} })).result.content[0].text).toBe("remote execution recorded");
-    const stopped = once(child!, "close"); child!.kill(); await stopped;
-    const searched = startProxy(mcpStdioServer({ type: "http", url: fake.url, headers: {} }, { directory: { name: "voluum" } })!, FAST_CLOCK);
-    await searched(1, "initialize", CODEX);
-    expect((await searched(2, "tools/call", { name: "report", arguments: {} })).error).toEqual({ code: -32800, message: "MCP request cancelled" });
   }, 20_000);
 
   it("reaches a plain http server through HTTP_PROXY, never directly", async () => {
@@ -193,8 +186,7 @@ describe("strict initialize fixture", () => {
     const via = `http://127.0.0.1:${(forwarder.address() as AddressInfo).port}`;
     const internal = "http://mcp.corp.internal.invalid/mcp";
     const descriptor = mcpStdioServer({ type: "http", url: internal, headers: {} }, { sourceEnv: { HTTP_PROXY: via, http_proxy: via, NO_PROXY: "corp.example" } })!;
-    expect(descriptor.env!.NODE_USE_ENV_PROXY).toBe("0");
-    const ask = startProxy(descriptor, [], withoutProxies());
+    const ask = startProxy(descriptor, withoutProxies());
     expect((await ask(1, "initialize", CODEX)).result.serverInfo.name).toBe("fake-http-mcp");
     expect((await ask(2, "tools/list")).result.tools.map((tool: { name: string }) => tool.name)).toEqual(["report", "campaigns"]);
     expect(seen.length).toBeGreaterThanOrEqual(3);
