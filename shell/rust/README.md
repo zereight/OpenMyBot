@@ -15,8 +15,29 @@ cargo run --release --manifest-path shell/rust/Cargo.toml -- --server dist-serve
 | `--ui <dir>` | The built UI the server serves. Required. |
 | `--port <n>` | The server's port. Default 8799, the app's own: stop the app first, or pass another. |
 | `--node <path>` | The Node to run the server with. Default `node` from `PATH`. |
+| `--user-data <dir>` | The desktop app's own folder, where its saved keys are. Default `~/Library/Application Support/openmausbot`. |
 
 The server reads its data folder from `OMB_DATA_DIR` as always, so the shell opens the same data the app does.
+
+## Saved keys
+
+The desktop app keeps pasted keys in `credentials.bin` in its own folder, encrypted by Electron's `safeStorage`
+(`v10`: AES-128-CBC under a PBKDF2-SHA1 key derived from a password in the login keychain). The shell opens that file
+when it starts and hands the server the same variables the app does. It never writes the file.
+
+- The keychain item is `<folder name> Safe Storage`, account `<folder name> Key`: the folder is named after the app,
+  as Electron names both. macOS lets the program that made the item read it without asking; this shell is another
+  program, so the first read of the app's item asks for the login password, and a rebuilt binary asks again unless it
+  is signed with the same identity each time.
+- No `credentials.bin` is an empty store and the keychain is not touched. A file that cannot be opened (the keychain
+  refused, another key, not the app's format) is reported on standard error and to the server as unreadable, never as
+  empty: MCP sign-ins sealed by the app stay locked instead of being kept in plain text beside them.
+- The file is read once. A key changed in the desktop app reaches this shell's server at the next start.
+- Saving or removing a key from this window is refused (`window.ogb.setCredential` rejects). Without that the page
+  would write the key into `config.json` in plain text, and the stored copy would win again at the next start.
+- The cloud computer sign-in is read from the store; the server's later reads get the value from start, and its writes
+  are refused.
+- A sign-in key, cloud computer sign-in or connected-apps token in the shell's own environment is not passed on.
 
 ## What it does
 
@@ -50,13 +71,16 @@ The server reads its data folder from `OMB_DATA_DIR` as always, so the shell ope
 
 ## What it does not do yet
 
-- The rest of the desktop bridge (`window.ogb`): no keychain, updater, tray, companion, dictation, screen preview.
+- The rest of the desktop bridge (`window.ogb`): no updater, tray, companion, dictation, screen preview.
 - The window is a session, not the desktop owner, so what the server grants only to the app's own window is off:
   the terminal sign-in for Claude, the browser extension's sign-in list.
-- What the server asks its desktop parent for is named on standard error and left unanswered: local computer control, phone secrets, the cloud computer sign-in store, the browser pane, the sign-in
+- What the server asks its desktop parent for is named on standard error and left unanswered: local computer control, phone secrets, the browser pane, the sign-in
   import from your own browsers.
-- The server takes saved keys from the desktop app's credential store, which this shell does not read: an engine key
-  set in the environment is ignored, and connected apps report the service as unavailable instead of not set up.
+- Saved keys cannot be changed here, and a store with no MCP sign-in key yet does not get one: sign-ins are then kept
+  in the owner-only plain file, as when the app runs from source.
+- The managed connected-apps service is not reached: its address and token are not handed to the server, so connected
+  apps without a key of your own report the service as unavailable.
+- A keychain that is busy at launch is not retried, as the desktop app does.
 - The server is not stopped when the shell is killed outright.
 - `mailto:` and `obsidian:` links are refused.
 - Microphone and camera are not granted.

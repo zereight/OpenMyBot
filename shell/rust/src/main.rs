@@ -1,6 +1,9 @@
 mod bridge;
 mod channel;
+mod keychain;
 mod links;
+mod safe_storage;
+mod saved_keys;
 mod server;
 mod sign_in;
 
@@ -20,8 +23,7 @@ use wry::{NewWindowResponse, PageLoadEvent, WebViewBuilder};
 
 use server::Server;
 
-const USAGE: &str =
-    "usage: omb-shell --server <dist-server/index.js> --ui <dist> [--port 8799] [--node node]";
+const USAGE: &str = "usage: omb-shell --server <dist-server/index.js> --ui <dist> [--port 8799] [--node node] [--user-data <dir>]";
 
 enum Wake {
     ServerExited(Option<i32>),
@@ -34,10 +36,12 @@ struct Args {
     ui: PathBuf,
     port: u16,
     node: PathBuf,
+    user_data: PathBuf,
 }
 
 fn args() -> Result<Args, String> {
     let (mut server, mut ui, mut port, mut node) = (None, None, 8799, PathBuf::from("node"));
+    let mut user_data = None;
     let mut given = std::env::args().skip(1);
     while let Some(flag) = given.next() {
         let value = given
@@ -52,6 +56,7 @@ fn args() -> Result<Args, String> {
                     .map_err(|_| format!("--port takes a port number, not {value}"))?
             }
             "--node" => node = PathBuf::from(value),
+            "--user-data" => user_data = Some(PathBuf::from(value)),
             _ => return Err(format!("unknown option {flag}\n{USAGE}")),
         }
     }
@@ -64,6 +69,11 @@ fn args() -> Result<Args, String> {
         ui: present(ui, "--ui")?,
         port,
         node,
+        user_data: match user_data {
+            Some(folder) => folder,
+            None => PathBuf::from(std::env::var_os("HOME").ok_or("HOME is not set")?)
+                .join("Library/Application Support/openmausbot"),
+        },
     })
 }
 
@@ -77,9 +87,16 @@ fn main() {
     let event_loop = EventLoopBuilder::<Wake>::with_user_event().build();
 
     let wake = event_loop.create_proxy();
-    let server = Server::start(&args.node, &args.server, &args.ui, args.port, move |code| {
-        let _ = wake.send_event(Wake::ServerExited(code));
-    })
+    let server = Server::start(
+        &args.node,
+        &args.server,
+        &args.ui,
+        &args.user_data,
+        args.port,
+        move |code| {
+            let _ = wake.send_event(Wake::ServerExited(code));
+        },
+    )
     .unwrap_or_else(|error| fail(format!("could not start {}: {error}", args.node.display())));
     let stop_and_fail = |message: String| -> ! {
         server.stop();

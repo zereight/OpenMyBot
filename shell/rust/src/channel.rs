@@ -46,7 +46,7 @@ impl Channel {
         }
     }
 
-    pub fn start(self) -> io::Result<String> {
+    pub fn start(self, boat_sign_in: Option<String>) -> io::Result<String> {
         let Self {
             mut ours,
             theirs,
@@ -55,16 +55,33 @@ impl Channel {
         drop(theirs);
         let grant = json!({ "type": "openmausbot:desktop-mutation-token", "token": owner_token });
         ours.write_all(format!("{grant}\n").as_bytes())?;
+        let mut answers = ours.try_clone()?;
         thread::spawn(move || {
             for line in BufReader::new(ours).lines().map_while(Result::ok) {
-                eprintln!(
-                    "omb-shell: the server asked for {}, which this shell does not do",
-                    asked(&line)
-                );
+                match boat_store_answer(&line, boat_sign_in.as_deref()) {
+                    Some(answer) => drop(answers.write_all(format!("{answer}\n").as_bytes())),
+                    None => eprintln!(
+                        "omb-shell: the server asked for {}, which this shell does not do",
+                        asked(&line)
+                    ),
+                }
             }
         });
         Ok(owner_token)
     }
+}
+
+fn boat_store_answer(line: &str, held: Option<&str>) -> Option<Value> {
+    let request = serde_json::from_str::<Value>(line).ok()?;
+    if request["type"] != "openmausbot:boat-sign-in-store" {
+        return None;
+    }
+    let id = request["requestId"].as_str()?;
+    let result = "openmausbot:boat-sign-in-store-result";
+    Some(match request["op"].as_str() {
+        Some("read") => json!({ "type": result, "requestId": id, "ok": true, "value": held }),
+        _ => json!({ "type": result, "requestId": id, "ok": false }),
+    })
 }
 
 fn asked(line: &str) -> String {
@@ -76,7 +93,35 @@ fn asked(line: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::asked;
+    use serde_json::json;
+
+    use super::{asked, boat_store_answer};
+
+    #[test]
+    fn answers_the_cloud_computer_sign_in_store_read_only() {
+        let ask = |op: &str| {
+            format!(
+                r#"{{"type":"openmausbot:boat-sign-in-store","requestId":"r1","op":"{op}","value":"new"}}"#
+            )
+        };
+        let result = "openmausbot:boat-sign-in-store-result";
+        assert_eq!(
+            boat_store_answer(&ask("read"), Some("held")),
+            Some(json!({ "type": result, "requestId": "r1", "ok": true, "value": "held" }))
+        );
+        assert_eq!(
+            boat_store_answer(&ask("read"), None),
+            Some(json!({ "type": result, "requestId": "r1", "ok": true, "value": null }))
+        );
+        assert_eq!(
+            boat_store_answer(&ask("write"), Some("held")),
+            Some(json!({ "type": result, "requestId": "r1", "ok": false }))
+        );
+        assert_eq!(
+            boat_store_answer(r#"{"type":"openmausbot:phone-secret-save"}"#, None),
+            None
+        );
+    }
 
     #[test]
     fn names_what_the_server_asked_for() {
