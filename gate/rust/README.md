@@ -12,7 +12,9 @@ A Rust port of `server/mcp-gate.ts`, the process that sits between an engine and
 | Result budget: trimming, spill files, `structuredContent`, `query_result` | ported |
 | `OMB_GATE_DIRECTORY=1` (judging `call_tool` by the tool it runs), app-only tools, `OMB_MCP_TEXT_ONLY`, `OMB_MCP_CLOCK_DIR` | ported |
 | Stopping the upstream and everything below it on SIGTERM, SIGINT and end of input | ported (macOS `ps`) |
-| `OMB_GATE_SEARCH`, `OMB_GATE_GUARDRAILS_FILE`, `OMB_GATE_APPS` | not ported: the gate exits 1 naming the setting |
+| `OMB_GATE_GUARDRAILS_FILE`: enforced rules, read again for every call | ported |
+| `OMB_GATE_GUARDRAILS_FILE`: a policy with an active log-mode rule | not ported: the gate exits 1, and a policy that gains one mid-session blocks every call |
+| `OMB_GATE_SEARCH`, `OMB_GATE_APPS` | not ported: the gate exits 1 naming the setting |
 | `OMB_TOOL_SCHEMA_PROFILE`, `OMB_TOOL_LIMIT`, `OMB_TOOL_LIST_SHARE`, `OMB_TOOL_LIST_RECORD`, `OMB_MCP_LIST_CACHE` | not ported: the gate exits 1 naming the setting |
 
 A setting that is not ported never degrades to pass-through.
@@ -22,7 +24,8 @@ A setting that is not ported never degrades to pass-through.
 - `query_result` answers list object keys alphabetically (the `jmespath` crate keeps objects in a `BTreeMap`), so `keys(@)` and projected records come back in another order. The JMESPath error wording differs too.
 - A held result is kept as its text and parsed when queried; `server/mcp-gate.ts` keeps the parsed value.
 - Numbers are written as `serde_json` writes them, except that a whole float is written without a fraction, as `JSON.stringify` does.
-- An object key that looks like an integer keeps its place; `JSON.parse` moves such keys first.
+- An object key that looks like an integer keeps its place in what the gate writes; `JSON.parse` moves such keys first. A guardrail reads a call's arguments in `JSON.parse`'s order.
+- A guardrail's regex runs on `regress`, an ECMAScript regex engine, over UTF-8. A pattern `new RegExp` accepts and `regress` does not makes the policy invalid, which blocks; a pattern that tells the two halves of a surrogate pair apart can answer differently.
 
 ## Measured
 
@@ -48,4 +51,9 @@ OMB_GATE_BIN=$PWD/gate/rust/target/release/omb-gate pnpm exec vitest run server/
 node scripts/gate-parity.mjs
 ```
 
-Tool selection is decided by two implementations until the TypeScript one is deleted. `shared/tool-scope.vectors.json` holds the answers both must give: `tool-scope-vectors.test.ts` checks `tool-scope.ts` against it and `tests/tool_scope_vectors.rs` checks `src/scope.rs`.
+Tool selection and guardrails are decided by two implementations until the TypeScript ones are deleted. A vectors file holds the answers both must give, checked on each side:
+
+| | TypeScript | Rust |
+|---|---|---|
+| `shared/tool-scope.vectors.json` | `tool-scope-vectors.test.ts` checks `tool-scope.ts` | `tests/tool_scope_vectors.rs` checks `src/scope.rs` |
+| `shared/tool-guardrails.vectors.json` | `tool-guardrails-vectors.test.ts` checks `tool-guardrails.ts` | `tests/guardrail_vectors.rs` checks `src/guardrails.rs` |

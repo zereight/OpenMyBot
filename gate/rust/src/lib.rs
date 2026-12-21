@@ -1,3 +1,4 @@
+pub mod guardrails;
 pub mod json;
 pub mod scope;
 pub mod shape;
