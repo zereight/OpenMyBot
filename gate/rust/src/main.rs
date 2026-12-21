@@ -1,0 +1,1047 @@
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::Path;
+use std::process::{ChildStdin, Command, Stdio, exit};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Mutex, OnceLock};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use omb_gate::json::{stringify, utf16_len};
+use omb_gate::scope::{ToolScope, allows_tool, is_server_name, parse_tool_scope};
+use omb_gate::shape::{ResultStore, answer_query, query_tool};
+use omb_gate::tree::{TreeProcess, descendants_of, signal_tree, stop_tree};
+use omb_gate::trim::{
+    QUERY_TOOL_NAME, TrimInput, normalize_result_budget, trim_result_text, trim_structured,
+};
+use serde_json::{Map, Value, json};
+
+type Json = Map<String, Value>;
+
+const GATE_ENV_KEYS: [&str; 11] = [
+    "OMB_GATE_NAME",
+    "OMB_GATE_SPILL_DIR",
+    "OMB_GATE_BUDGET",
+    "OMB_GATE_UPSTREAM",
+    "OMB_GATE_SPILL_HINT",
+    "OMB_GATE_TOOL_SCOPE",
+    "OMB_GATE_GUARDRAILS_FILE",
+    "OMB_GATE_DIRECTORY",
+    "OMB_GATE_SEARCH",
+    "OMB_GATE_RECORD",
+    "OMB_GATE_APPS",
+];
+const UNPORTED_GATE_SETTINGS: [&str; 3] = [
+    "OMB_GATE_GUARDRAILS_FILE",
+    "OMB_GATE_SEARCH",
+    "OMB_GATE_APPS",
+];
+const UNPORTED_PROCESS_SETTINGS: [&str; 5] = [
+    "OMB_TOOL_SCHEMA_PROFILE",
+    "OMB_TOOL_LIMIT",
+    "OMB_TOOL_LIST_SHARE",
+    "OMB_TOOL_LIST_RECORD",
+    "OMB_MCP_LIST_CACHE",
+];
+const UPSTREAM_HIDDEN: [&str; 4] = [
+    "OMB_TOOL_LIST_SHARE",
+    "OMB_TOOL_LIST_RECORD",
+    "OMB_MCP_CLOCK_DIR",
+    "OMB_MCP_LIST_CACHE",
+];
+const DIRECTORY_TOOLS: [&str; 3] = ["search_tools", "describe_tool", "call_tool"];
+const SPILL_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+const END_OF_INPUT_GRACE: Duration = Duration::from_secs(5);
+const TREE_STOP_GRACE: Duration = Duration::from_millis(1_500);
+const LAST_FRAMES_GRACE: Duration = Duration::from_millis(500);
+const APP_ONLY_REFUSAL: &str = "This tool belongs to an app view.";
+
+static NAME: OnceLock<String> = OnceLock::new();
+static CHILD_PID: AtomicI32 = AtomicI32::new(0);
+static CHILD_DONE: AtomicBool = AtomicBool::new(false);
+static TREE: Mutex<Vec<TreeProcess>> = Mutex::new(Vec::new());
+
+fn name() -> &'static str {
+    NAME.get().map(String::as_str).unwrap_or("mcp")
+}
+
+fn note(message: &str) {
+    eprintln!("mcp-gate({}): {message}", name());
+}
+
+fn capture_tree() -> Vec<TreeProcess> {
+    let pid = CHILD_PID.load(Ordering::SeqCst);
+    let mut tree = TREE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if pid > 0 {
+        for one in descendants_of(pid) {
+            if !tree.contains(&one) {
+                tree.push(one);
+            }
+        }
+    }
+    tree.clone()
+}
+
+fn signal_child(signal: i32) {
+    let pid = CHILD_PID.load(Ordering::SeqCst);
+    if pid > 0 && !CHILD_DONE.load(Ordering::SeqCst) {
+        unsafe { libc::kill(pid, signal) };
+    }
+}
+
+fn leave(code: i32) -> ! {
+    let tree = capture_tree();
+    signal_child(libc::SIGTERM);
+    stop_tree(&tree, TREE_STOP_GRACE);
+    signal_child(libc::SIGKILL);
+    exit(code)
+}
+
+fn fail(message: &str) -> ! {
+    note(message);
+    let tree = capture_tree();
+    signal_child(libc::SIGTERM);
+    signal_tree(&tree, libc::SIGTERM);
+    exit(1)
+}
+
+fn gate_environment() -> HashMap<String, String> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.is_empty() {
+        return std::env::vars().collect();
+    }
+    let private = || -> Option<HashMap<String, String>> {
+        let [flag, key] = args.as_slice() else {
+            return None;
+        };
+        let hash = key.strip_prefix("OMB_GATE_CONFIG_")?;
+        if flag != "--config-env"
+            || hash.len() != 64
+            || !hash
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        {
+            return None;
+        }
+        let value: Value = serde_json::from_str(&std::env::var(key).ok()?).ok()?;
+        let record = value.as_object()?;
+        let text = |name: &str| record.get(name).is_some_and(Value::is_string);
+        if !text("OMB_GATE_NAME")
+            || !text("OMB_GATE_UPSTREAM")
+            || ![
+                "OMB_GATE_TOOL_SCOPE",
+                "OMB_GATE_GUARDRAILS_FILE",
+                "OMB_GATE_APPS",
+                "OMB_GATE_SEARCH",
+            ]
+            .into_iter()
+            .any(text)
+        {
+            return None;
+        }
+        record
+            .iter()
+            .map(|(name, setting)| {
+                Some((
+                    GATE_ENV_KEYS
+                        .contains(&name.as_str())
+                        .then(|| name.clone())?,
+                    setting.as_str()?.to_owned(),
+                ))
+            })
+            .collect()
+    };
+    private().unwrap_or_else(|| {
+        eprintln!("mcp-gate: invalid private configuration");
+        exit(1)
+    })
+}
+
+fn js_number(text: Option<&String>) -> f64 {
+    let Some(text) = text else { return f64::NAN };
+    let text = text.trim();
+    if text.is_empty() {
+        return 0.0;
+    }
+    if text
+        .bytes()
+        .all(|byte| byte.is_ascii_digit() || matches!(byte, b'.' | b'e' | b'E' | b'+' | b'-'))
+    {
+        text.parse().unwrap_or(f64::NAN)
+    } else {
+        f64::NAN
+    }
+}
+
+struct Upstream {
+    command: String,
+    args: Vec<String>,
+    env: Vec<(String, String)>,
+}
+
+fn upstream_spec(raw: Option<&String>) -> Upstream {
+    let Ok(parsed) = serde_json::from_str::<Value>(raw.map(String::as_str).unwrap_or("")) else {
+        fail("OMB_GATE_UPSTREAM is not valid JSON")
+    };
+    let command = parsed.get("command").and_then(Value::as_str).unwrap_or("");
+    if command.is_empty() {
+        fail("OMB_GATE_UPSTREAM needs a command");
+    }
+    let strings = |value: &Value| value.as_str().map(str::to_owned);
+    let args = match parsed.get("args") {
+        None | Some(Value::Null) => Some(Vec::new()),
+        Some(args) => args
+            .as_array()
+            .and_then(|args| args.iter().map(strings).collect()),
+    };
+    let env = match parsed.get("env") {
+        None | Some(Value::Null) => Some(Vec::new()),
+        Some(env) => env.as_object().and_then(|env| {
+            env.iter()
+                .map(|(key, value)| Some((key.clone(), strings(value)?)))
+                .collect()
+        }),
+    };
+    let (Some(args), Some(env)) = (args, env) else {
+        fail("OMB_GATE_UPSTREAM needs string args and env")
+    };
+    Upstream {
+        command: command.to_owned(),
+        args,
+        env,
+    }
+}
+
+fn split_command(cli: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    for ch in cli.trim().chars() {
+        match quote {
+            Some(open) if ch == open => quote = None,
+            Some(_) => current.push(ch),
+            None if ch == '"' || ch == '\'' => quote = Some(ch),
+            None if ch.is_whitespace() => {
+                if !current.is_empty() {
+                    out.push(std::mem::take(&mut current));
+                }
+            }
+            None => current.push(ch),
+        }
+    }
+    if !current.is_empty() {
+        out.push(current);
+    }
+    out
+}
+
+fn resolve_spawn(command: &str, args: Vec<String>) -> (String, Vec<String>) {
+    let trimmed = command.trim();
+    if trimmed.contains(' ') && Path::new(trimmed).exists() {
+        return (trimmed.to_owned(), args);
+    }
+    let mut split = split_command(command);
+    if split.len() > 1 || split.first().map(String::as_str) != Some(trimmed) {
+        if split.is_empty() {
+            return (command.to_owned(), args);
+        }
+        let head = split.remove(0);
+        split.extend(args);
+        return (head, split);
+    }
+    (command.to_owned(), args)
+}
+
+fn sweep_spill(dir: &str) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let Some(cutoff) = SystemTime::now().checked_sub(SPILL_MAX_AGE) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry
+            .metadata()
+            .and_then(|meta| meta.modified())
+            .is_ok_and(|modified| modified < cutoff)
+        {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+fn request_key(id: Option<&Value>) -> Option<String> {
+    match id? {
+        Value::String(text) => Some(format!("string:{text}")),
+        number @ Value::Number(_) => Some(format!("number:{}", stringify(number))),
+        _ => None,
+    }
+}
+
+fn is_text_block(block: &Value) -> bool {
+    block.get("type").and_then(Value::as_str) == Some("text")
+        && block.get("text").is_some_and(Value::is_string)
+}
+
+fn block_text(block: &Value) -> &str {
+    block.get("text").and_then(Value::as_str).unwrap_or("")
+}
+
+fn same_value(a: &Value, b: &Value, depth: usize) -> bool {
+    match (a, b) {
+        (Value::Array(left), Value::Array(right)) => {
+            depth <= 200
+                && left.len() == right.len()
+                && left
+                    .iter()
+                    .zip(right)
+                    .all(|(a, b)| same_value(a, b, depth + 1))
+        }
+        (Value::Object(left), Value::Object(right)) => {
+            depth <= 200
+                && left.len() == right.len()
+                && left.iter().all(|(key, value)| {
+                    right
+                        .get(key)
+                        .is_some_and(|other| same_value(value, other, depth + 1))
+                })
+        }
+        (Value::Number(left), Value::Number(right)) => left.as_f64() == right.as_f64(),
+        _ => a == b,
+    }
+}
+
+fn model_visible(tool: &Value) -> bool {
+    match tool
+        .get("_meta")
+        .and_then(|meta| meta.get("ui"))
+        .filter(|ui| ui.is_object())
+        .and_then(|ui| ui.get("visibility"))
+        .and_then(Value::as_array)
+    {
+        Some(list) => list.iter().any(|who| who.as_str() == Some("model")),
+        None => true,
+    }
+}
+
+fn without_result_images(result: &mut Json) -> bool {
+    let Some(Value::Array(content)) = result.get_mut("content") else {
+        return false;
+    };
+    let mut replaced = false;
+    for part in content.iter_mut().filter(|part| {
+        part.is_object() && part.get("type").and_then(Value::as_str) == Some("image")
+    }) {
+        let mime = part
+            .get("mimeType")
+            .and_then(Value::as_str)
+            .unwrap_or("image");
+        let size = match part.get("data").and_then(Value::as_str) {
+            Some(data) => format!(
+                ", ~{} kB",
+                ((utf16_len(data) as f64 * 3.0 / 4.0 / 1024.0).round() as u64).max(1)
+            ),
+            None => String::new(),
+        };
+        *part = json!({ "type": "text", "text": format!("[Image from this tool's result not shown: this model reads text only ({mime}{size}).]") });
+        replaced = true;
+    }
+    replaced
+}
+
+enum Pending {
+    Call { tool: String, trim: bool },
+    List,
+    Other,
+}
+
+struct Gate {
+    budget: usize,
+    spill_dir: String,
+    spill_hint: bool,
+    directory: bool,
+    text_only: bool,
+    clock_dir: Option<String>,
+    scope: Option<ToolScope>,
+    store: ResultStore,
+    spilled: usize,
+    pending: HashMap<String, Pending>,
+    app_only: HashSet<String>,
+    output_schemas: HashMap<String, bool>,
+    upstream: Option<ChildStdin>,
+}
+
+impl Gate {
+    fn out(&self, line: &str) {
+        let mut stdout = std::io::stdout().lock();
+        if stdout
+            .write_all(line.as_bytes())
+            .and_then(|()| stdout.write_all(b"\n"))
+            .and_then(|()| stdout.flush())
+            .is_err()
+        {
+            drop(stdout);
+            leave(0);
+        }
+    }
+
+    fn forward(&mut self, line: &str) {
+        if let Some(upstream) = self.upstream.as_mut() {
+            let _ = upstream
+                .write_all(line.as_bytes())
+                .and_then(|()| upstream.write_all(b"\n"))
+                .and_then(|()| upstream.flush());
+        }
+    }
+
+    fn reject(&self, id: Option<&Value>, code: i64, message: &str) {
+        let id = if request_key(id).is_some() {
+            id.cloned()
+        } else {
+            None
+        };
+        self.out(&stringify(
+            &json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } }),
+        ));
+    }
+
+    fn call_target<'a>(&self, name: &'a str, args: Option<&'a Value>) -> Option<&'a str> {
+        if !self.directory {
+            return Some(name);
+        }
+        match name {
+            "search_tools" | "describe_tool" => None,
+            "call_tool" => args
+                .and_then(|args| args.get("name"))
+                .and_then(Value::as_str)
+                .filter(|target| !target.trim().is_empty()),
+            _ => Some(name),
+        }
+    }
+
+    fn spill(&mut self, tool: &str, text: &str) -> Option<String> {
+        if self.spill_dir.is_empty() {
+            return None;
+        }
+        let safe: String = tool
+            .chars()
+            .flat_map(|ch| {
+                if ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | '-') {
+                    vec![ch]
+                } else {
+                    vec!['-'; ch.len_utf16()]
+                }
+            })
+            .take(60)
+            .collect();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|since| since.as_millis())
+            .unwrap_or(0);
+        let path = Path::new(&self.spill_dir).join(format!(
+            "{now}-{}-{}-{}.json",
+            std::process::id(),
+            self.spilled,
+            if safe.is_empty() { "tool" } else { &safe }
+        ));
+        self.spilled += 1;
+        let written = fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&self.spill_dir)
+            .and_then(|()| {
+                fs::OpenOptions::new()
+                    .write(true)
+                    .create(true)
+                    .truncate(true)
+                    .mode(0o600)
+                    .open(&path)
+            })
+            .and_then(|mut file| file.write_all(text.as_bytes()));
+        match written {
+            Ok(()) => Some(path.to_string_lossy().into_owned()),
+            Err(error) => {
+                note(&format!("could not save the full result: {error}"));
+                None
+            }
+        }
+    }
+
+    fn trim_call_result(&mut self, result: &mut Json, tool: &str) -> bool {
+        let budget = self.budget;
+        if budget == 0 {
+            return false;
+        }
+        let Some(Value::Array(content)) = result.get("content") else {
+            return false;
+        };
+        let texts: Vec<usize> = content
+            .iter()
+            .enumerate()
+            .filter(|(_, block)| is_text_block(block))
+            .map(|(index, _)| index)
+            .collect();
+        let total: usize = texts
+            .iter()
+            .map(|&index| utf16_len(block_text(&content[index])))
+            .sum();
+        if texts.is_empty() || total <= budget {
+            return false;
+        }
+        let whole = texts
+            .iter()
+            .map(|&index| block_text(&content[index]))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let path = self.spill(tool, &whole);
+        let mut parsed = if texts.len() == 1 {
+            serde_json::from_str::<Value>(&whole).ok()
+        } else {
+            None
+        };
+        let structured = result
+            .get("structuredContent")
+            .filter(|value| value.is_object() || value.is_array());
+        let structured_is_text = matches!((&parsed, structured), (Some(parsed), Some(structured)) if same_value(parsed, structured, 0));
+        let held = match &parsed {
+            Some(value) if value.is_object() || value.is_array() => {
+                Some(self.store.put(whole, value))
+            }
+            _ => None,
+        };
+
+        let Some(Value::Array(content)) = result.get_mut("content") else {
+            return false;
+        };
+        let mut trimmed = false;
+        let mut kept_value: Option<Value> = None;
+        let mut blocks_left = texts
+            .iter()
+            .filter(|&&index| !block_text(&content[index]).is_empty())
+            .count();
+        let mut omission_pending = blocks_left > budget;
+        let mut remaining = budget as f64 - f64::from(u8::from(omission_pending));
+        for &index in &texts {
+            let Some(Value::String(text)) = content[index].get_mut("text") else {
+                continue;
+            };
+            if text.is_empty() {
+                continue;
+            }
+            let share = (remaining / blocks_left as f64).ceil();
+            blocks_left -= 1;
+            if share == 0.0 {
+                *text = if omission_pending {
+                    "…".into()
+                } else {
+                    String::new()
+                };
+                omission_pending = false;
+                trimmed = true;
+                continue;
+            }
+            let outcome = trim_result_text(TrimInput {
+                text,
+                budget: share,
+                spill_path: path.as_deref(),
+                spill_hint: self.spill_hint,
+                held: held.as_ref(),
+                parsed: parsed.take(),
+            });
+            let Some(outcome) = outcome else {
+                remaining -= utf16_len(text) as f64;
+                continue;
+            };
+            remaining -= utf16_len(&outcome.text) as f64;
+            *text = outcome.text;
+            kept_value = outcome.value;
+            trimmed = true;
+        }
+
+        if trimmed && !self.output_schemas.get(tool).copied().unwrap_or(false) {
+            result.shift_remove("structuredContent");
+        } else if trimmed
+            && let Some(structured) = result
+                .get_mut("structuredContent")
+                .filter(|value| value.is_object() || value.is_array())
+        {
+            match kept_value {
+                Some(kept) if structured_is_text && (kept.is_object() || kept.is_array()) => {
+                    *structured = kept
+                }
+                _ => {
+                    trim_structured(structured, budget);
+                }
+            }
+        }
+        trimmed
+    }
+
+    fn client_frame(&mut self, line: &str) {
+        let restricted = self.scope.is_some();
+        let mut message: Option<Json> = None;
+        if !line.trim().is_empty() {
+            match serde_json::from_str::<Value>(line) {
+                Ok(Value::Object(record)) => message = Some(record),
+                Ok(_) => {}
+                Err(_) if restricted => return self.reject(None, -32700, "Invalid JSON-RPC frame"),
+                Err(_) => {}
+            }
+            if restricted
+                && message
+                    .as_ref()
+                    .and_then(|message| message.get("jsonrpc"))
+                    .and_then(Value::as_str)
+                    != Some("2.0")
+            {
+                return self.reject(
+                    message.as_ref().and_then(|message| message.get("id")),
+                    -32600,
+                    "Invalid JSON-RPC frame",
+                );
+            }
+        }
+        let raw_id = message.as_ref().and_then(|message| message.get("id"));
+        let id = request_key(raw_id);
+        let method = message
+            .as_ref()
+            .and_then(|message| message.get("method"))
+            .and_then(Value::as_str);
+        let params = message
+            .as_ref()
+            .and_then(|message| message.get("params"))
+            .and_then(Value::as_object);
+        let called = params.and_then(|params| params.get("name"));
+        let arguments = params.and_then(|params| params.get("arguments"));
+        let is_call = method == Some("tools/call");
+
+        if self.budget > 0 && is_call && called.and_then(Value::as_str) == Some(QUERY_TOOL_NAME) {
+            if id.is_some() {
+                self.out(&stringify(&json!({ "jsonrpc": "2.0", "id": raw_id, "result": answer_query(&self.store, arguments, self.budget) })));
+            }
+            return;
+        }
+        if let Some(scope) = self.scope.as_ref().filter(|_| is_call) {
+            let (Some(_), Some(called)) = (&id, called.and_then(Value::as_str)) else {
+                return self.reject(raw_id, -32602, "Invalid tool call");
+            };
+            if arguments.is_some_and(|arguments| !arguments.is_object()) {
+                return self.reject(raw_id, -32602, "Invalid tool call");
+            }
+            let empty = json!({});
+            let inner = arguments.and_then(|arguments| arguments.get("arguments"));
+            let target = self.call_target(called, arguments);
+            let bridged = if name() == "agents" && called == "use_tool" {
+                arguments
+                    .and_then(|arguments| arguments.get("name"))
+                    .and_then(Value::as_str)
+                    .filter(|target| !target.trim().is_empty())
+            } else {
+                None
+            };
+            let targets = [
+                (
+                    target,
+                    if target == Some(called) {
+                        arguments
+                    } else {
+                        inner
+                    },
+                ),
+                (bridged, inner),
+            ];
+            if targets.iter().any(|(target, args)| {
+                target.is_some_and(|target| {
+                    !allows_tool(scope, name(), target, Some(args.unwrap_or(&empty)))
+                })
+            }) {
+                return self.reject(
+                    raw_id,
+                    -32602,
+                    "Tool selection excludes this tool. Check the bot's Access settings.",
+                );
+            }
+        }
+        if is_call
+            && let Some(called) = called.and_then(Value::as_str)
+            && self
+                .call_target(called, arguments)
+                .is_some_and(|target| self.app_only.contains(target))
+        {
+            return self.reject(raw_id, -32602, APP_ONLY_REFUSAL);
+        }
+        if restricted && method == Some("tools/list") && id.is_none() {
+            return self.reject(raw_id, -32600, "Tool listing needs a request ID");
+        }
+        if let (Some(id), Some(method)) = (id, method) {
+            if restricted && self.pending.contains_key(&id) {
+                fail("duplicate request ID on a restricted connection");
+            }
+            if is_call {
+                let called = called.and_then(Value::as_str).unwrap_or("tool");
+                let target = self.call_target(called, arguments);
+                let pending = Pending::Call {
+                    tool: target.unwrap_or(called).to_owned(),
+                    trim: target.is_some(),
+                };
+                self.pending.insert(id, pending);
+            } else if method == "tools/list" {
+                self.pending.insert(id, Pending::List);
+            } else if restricted {
+                self.pending.insert(id, Pending::Other);
+            }
+        }
+        self.forward(line);
+    }
+
+    fn note_tools_listed(&mut self) {
+        let Some(dir) = self.clock_dir.take() else {
+            return;
+        };
+        if !is_server_name(name()) {
+            return;
+        }
+        let _ = fs::DirBuilder::new().mode(0o700).create(&dir);
+        let at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|since| since.as_millis() as u64)
+            .unwrap_or(0);
+        let path = Path::new(&dir).join(format!("{}.{}.json", name(), std::process::id()));
+        if let Ok(mut file) = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(path)
+        {
+            let _ = file.write_all(stringify(&json!({ "server": name(), "at": at })).as_bytes());
+        }
+    }
+
+    fn upstream_frame(&mut self, line: &str) {
+        if line.trim().is_empty() {
+            return;
+        }
+        let restricted = self.scope.is_some();
+        let mut message = match serde_json::from_str::<Value>(line) {
+            Ok(Value::Object(record))
+                if !restricted || record.get("jsonrpc").and_then(Value::as_str) == Some("2.0") =>
+            {
+                record
+            }
+            Ok(_) if restricted => fail("invalid upstream frame on a restricted connection"),
+            Err(_) if restricted => fail("unreadable upstream frame on a restricted connection"),
+            _ => return self.out(line),
+        };
+        let id = if message.get("method").is_some_and(Value::is_string) {
+            None
+        } else {
+            request_key(message.get("id"))
+        };
+        let request = id.as_ref().and_then(|id| self.pending.remove(id));
+        if restricted && id.is_some() && request.is_none() {
+            fail("unrequested upstream response on a restricted connection");
+        }
+        let answered = !message.contains_key("error");
+        let listed = matches!(request, Some(Pending::List)) && answered;
+
+        if listed
+            && let Some(Value::Array(tools)) = message
+                .get_mut("result")
+                .and_then(|result| result.get_mut("tools"))
+        {
+            for tool in tools.iter() {
+                let Some(tool_name) = tool
+                    .as_object()
+                    .and_then(|tool| tool.get("name"))
+                    .and_then(Value::as_str)
+                else {
+                    continue;
+                };
+                self.output_schemas
+                    .insert(tool_name.to_owned(), tool.get("outputSchema").is_some());
+                if model_visible(tool) {
+                    self.app_only.remove(tool_name);
+                } else {
+                    self.app_only.insert(tool_name.to_owned());
+                }
+            }
+            tools.retain(model_visible);
+        }
+        if listed && let Some(scope) = &self.scope {
+            let result = message.get_mut("result").and_then(Value::as_object_mut);
+            let cursor_ok = result
+                .as_ref()
+                .is_some_and(|result| result.get("nextCursor").is_none_or(Value::is_string));
+            let tools = result
+                .and_then(|result| result.get_mut("tools"))
+                .and_then(Value::as_array_mut)
+                .filter(|tools| {
+                    cursor_ok
+                        && tools.iter().all(|tool| {
+                            tool.as_object()
+                                .and_then(|tool| tool.get("name"))
+                                .and_then(Value::as_str)
+                                .is_some_and(|tool| !tool.trim().is_empty())
+                        })
+                });
+            let Some(tools) = tools else {
+                return self.reject(
+                    message.get("id"),
+                    -32603,
+                    "Invalid tool catalog on a restricted connection",
+                );
+            };
+            let directory = self.directory;
+            tools.retain(|tool| {
+                let tool = tool.get("name").and_then(Value::as_str).unwrap_or("");
+                (directory && DIRECTORY_TOOLS.contains(&tool))
+                    || allows_tool(scope, name(), tool, None)
+            });
+        }
+        if listed
+            && self.budget > 0
+            && let Some(Value::Object(result)) = message.get_mut("result")
+        {
+            let last_page = !result.contains_key("nextCursor");
+            if let Some(Value::Array(tools)) = result.get_mut("tools") {
+                tools.retain(|tool| {
+                    !(tool.is_object()
+                        && tool.get("name").and_then(Value::as_str) == Some(QUERY_TOOL_NAME))
+                });
+                if last_page {
+                    tools.push(query_tool());
+                }
+            }
+        }
+        if let Some(Pending::Call { tool, trim }) = &request
+            && let Some(Value::Object(result)) = message.get_mut("result")
+        {
+            if self.text_only && answered && without_result_images(result) {
+                note(&format!(
+                    "replaced an image in {tool}'s result with a note: this model reads text only"
+                ));
+            }
+            if *trim && self.trim_call_result(result, tool) {
+                note(&format!("trimmed {tool} to {} chars", self.budget));
+            }
+        }
+        self.out(&stringify(&message));
+        if matches!(request, Some(Pending::List)) {
+            self.note_tools_listed();
+        }
+    }
+}
+
+enum Event {
+    Client(String),
+    ClientEnded,
+    Upstream(String),
+    UpstreamEnded,
+    Exited(i32),
+    Signalled,
+}
+
+fn read_lines(
+    input: impl Read + Send + 'static,
+    events: Sender<Event>,
+    line: fn(String) -> Event,
+    ended: Event,
+) {
+    thread::spawn(move || {
+        let mut reader = BufReader::with_capacity(64 * 1024, input);
+        let mut buffer = Vec::new();
+        while reader
+            .read_until(b'\n', &mut buffer)
+            .is_ok_and(|read| read > 0)
+        {
+            if buffer.last() == Some(&b'\n') {
+                buffer.pop();
+            }
+            if buffer.last() == Some(&b'\r') {
+                buffer.pop();
+            }
+            let text = String::from_utf8(std::mem::take(&mut buffer))
+                .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned());
+            if events.send(line(text)).is_err() {
+                return;
+            }
+        }
+        let _ = events.send(ended);
+    });
+}
+
+fn run(mut gate: Gate, events: Receiver<Event>) -> ! {
+    let mut deadline: Option<Instant> = None;
+    let mut exited: Option<i32> = None;
+    let mut upstream_ended = false;
+    loop {
+        let event = match deadline {
+            None => events.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            Some(at) => events.recv_timeout(at.saturating_duration_since(Instant::now())),
+        };
+        match event {
+            Ok(Event::Client(line)) => gate.client_frame(&line),
+            Ok(Event::Upstream(line)) => gate.upstream_frame(&line),
+            Ok(Event::ClientEnded) => {
+                gate.upstream = None;
+                capture_tree();
+                deadline = Some(deadline.map_or(Instant::now() + END_OF_INPUT_GRACE, |at| {
+                    at.min(Instant::now() + END_OF_INPUT_GRACE)
+                }));
+            }
+            Ok(Event::UpstreamEnded) => {
+                upstream_ended = true;
+                if let Some(code) = exited {
+                    leave(code);
+                }
+            }
+            Ok(Event::Exited(code)) => {
+                if upstream_ended {
+                    leave(code);
+                }
+                exited = Some(code);
+                deadline = Some(Instant::now() + LAST_FRAMES_GRACE);
+            }
+            Ok(Event::Signalled) => leave(0),
+            Err(_) => leave(exited.unwrap_or(0)),
+        }
+    }
+}
+
+fn main() {
+    let gate_env = gate_environment();
+    let _ = NAME.set(
+        gate_env
+            .get("OMB_GATE_NAME")
+            .filter(|name| !name.is_empty())
+            .cloned()
+            .unwrap_or_else(|| "mcp".into()),
+    );
+    for setting in UNPORTED_GATE_SETTINGS {
+        if gate_env.contains_key(setting) {
+            fail(&format!(
+                "{setting} is not ported to the Rust gate yet; this mount needs server/mcp-gate.ts"
+            ));
+        }
+    }
+    for setting in UNPORTED_PROCESS_SETTINGS {
+        if std::env::var_os(setting).is_some_and(|value| !value.is_empty()) {
+            fail(&format!(
+                "{setting} is not ported to the Rust gate yet; this mount needs server/mcp-gate.ts"
+            ));
+        }
+    }
+    let scope = gate_env.get("OMB_GATE_TOOL_SCOPE").map(|raw| {
+        let Ok(value) = serde_json::from_str::<Value>(raw) else {
+            fail("invalid tool selection JSON")
+        };
+        let Some(scope) = parse_tool_scope(&value) else {
+            fail("invalid tool selection; check the bot's Access settings")
+        };
+        if !is_server_name(name()) {
+            fail("invalid MCP server identity for tool selection");
+        }
+        scope
+    });
+    let spec = upstream_spec(gate_env.get("OMB_GATE_UPSTREAM"));
+    let spill_dir = gate_env
+        .get("OMB_GATE_SPILL_DIR")
+        .cloned()
+        .unwrap_or_default();
+    if !spill_dir.is_empty() {
+        sweep_spill(&spill_dir);
+    }
+
+    let (command, args) = resolve_spawn(&spec.command, spec.args);
+    let mut upstream = Command::new(&command);
+    upstream
+        .args(args)
+        .envs(spec.env)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit());
+    for (key, _) in std::env::vars_os() {
+        if key.to_string_lossy().starts_with("OMB_GATE_") {
+            upstream.env_remove(key);
+        }
+    }
+    for key in gate_env
+        .keys()
+        .filter(|key| key.starts_with("OMB_GATE_"))
+        .map(String::as_str)
+        .chain(UPSTREAM_HIDDEN)
+    {
+        upstream.env_remove(key);
+    }
+    let mut child = match upstream.spawn() {
+        Ok(child) => child,
+        Err(error) => fail(&format!("could not start {command}: {error}")),
+    };
+    CHILD_PID.store(child.id() as i32, Ordering::SeqCst);
+
+    let (events, received) = channel();
+    let stdin = child.stdin.take();
+    if let Some(stdout) = child.stdout.take() {
+        read_lines(
+            stdout,
+            events.clone(),
+            Event::Upstream,
+            Event::UpstreamEnded,
+        );
+    }
+    read_lines(
+        std::io::stdin(),
+        events.clone(),
+        Event::Client,
+        Event::ClientEnded,
+    );
+    let exits = events.clone();
+    thread::spawn(move || {
+        let code = child
+            .wait()
+            .ok()
+            .and_then(|status| status.code())
+            .unwrap_or(1);
+        CHILD_DONE.store(true, Ordering::SeqCst);
+        let _ = exits.send(Event::Exited(code));
+    });
+    match signal_hook::iterator::Signals::new([libc::SIGTERM, libc::SIGINT]) {
+        Ok(mut signals) => {
+            thread::spawn(move || {
+                if signals.forever().next().is_some() {
+                    let _ = events.send(Event::Signalled);
+                }
+            });
+        }
+        Err(error) => fail(&format!("could not watch for signals: {error}")),
+    }
+
+    run(
+        Gate {
+            budget: normalize_result_budget(js_number(gate_env.get("OMB_GATE_BUDGET"))),
+            spill_dir,
+            spill_hint: gate_env
+                .get("OMB_GATE_SPILL_HINT")
+                .is_some_and(|hint| hint == "1"),
+            directory: gate_env
+                .get("OMB_GATE_DIRECTORY")
+                .is_some_and(|directory| directory == "1"),
+            text_only: std::env::var("OMB_MCP_TEXT_ONLY").is_ok_and(|value| value == "1"),
+            clock_dir: std::env::var("OMB_MCP_CLOCK_DIR")
+                .ok()
+                .filter(|dir| !dir.is_empty()),
+            scope,
+            store: ResultStore::default(),
+            spilled: 0,
+            pending: HashMap::new(),
+            app_only: HashSet::new(),
+            output_schemas: HashMap::new(),
+            upstream: stdin,
+        },
+        received,
+    )
+}

@@ -32,6 +32,7 @@ cloudflare/control-plane/worker-configuration.d.ts
 relay/rust/target/
 connector/rust/target/
 shell/rust/target/
+gate/rust/target/
 
 # Release signing material. The signing keys for the mobile stores belong to the
 # maintainer and never enter this repository; these patterns are the second line

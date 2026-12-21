@@ -1,0 +1,26 @@
+[package]
+name = "omb-gate"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "omb-gate"
+path = "src/main.rs"
+
+[lib]
+name = "omb_gate"
+path = "src/lib.rs"
+
+[dependencies]
+jmespath = "0.5"
+libc = "0.2"
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+signal-hook = "0.3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"
