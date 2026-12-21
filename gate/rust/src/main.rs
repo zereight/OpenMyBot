@@ -15,8 +15,8 @@ use omb_gate::apps::{
     with_ui_extension,
 };
 use omb_gate::directory::{
-    CALL_TOOL, Called, DESCRIBE_TOOL, SEARCH_TOOL, ToolDirectory, is_directory_tool,
-    searches_catalog,
+    CALL_TOOL, Called, DESCRIBE_TOOL, DirectoryContext, INSTRUCTIONS_CHARS, SEARCH_TOOL,
+    ToolDirectory, bounded, is_directory_tool, searches_catalog,
 };
 use omb_gate::guardrail_log::record_observations;
 use omb_gate::guardrails::{Tool, format_block, read_policy_file};
@@ -132,16 +132,22 @@ fn gate_environment() -> HashMap<String, String> {
         let value: Value = serde_json::from_str(&std::env::var(key).ok()?).ok()?;
         let record = value.as_object()?;
         let text = |name: &str| record.get(name).is_some_and(Value::is_string);
-        if !text("OMB_GATE_NAME")
+        let remote = record
+            .get("OMB_GATE_UPSTREAM")
+            .and_then(Value::as_str)
+            .and_then(|upstream| serde_json::from_str::<Value>(upstream).ok())
+            .is_some_and(|upstream| upstream.get("remote").is_some());
+        if !(text("OMB_GATE_NAME") || remote)
             || !text("OMB_GATE_UPSTREAM")
-            || ![
-                "OMB_GATE_TOOL_SCOPE",
-                "OMB_GATE_GUARDRAILS_FILE",
-                "OMB_GATE_APPS",
-                "OMB_GATE_SEARCH",
-            ]
-            .into_iter()
-            .any(text)
+            || !remote
+                && ![
+                    "OMB_GATE_TOOL_SCOPE",
+                    "OMB_GATE_GUARDRAILS_FILE",
+                    "OMB_GATE_APPS",
+                    "OMB_GATE_SEARCH",
+                ]
+                .into_iter()
+                .any(text)
         {
             return None;
         }
@@ -373,10 +379,13 @@ enum Pending {
         original: Option<String>,
     },
     List,
+    Load,
     Page {
+        own: bool,
         id: Option<Value>,
         tools: Vec<Value>,
         pages: usize,
+        cursors: Vec<String>,
     },
     Other,
 }
@@ -387,6 +396,10 @@ struct Search {
     catalog: Option<ToolDirectory>,
     searching: bool,
     own_requests: usize,
+    loading: bool,
+    waiting: Vec<String>,
+    title: Option<String>,
+    instructions: Option<String>,
 }
 
 fn record_tool_list(path: &str, tools: &[Value]) {
@@ -464,6 +477,25 @@ impl Gate {
                 let _ = frames.send(line.to_owned());
             }
             None => {}
+        }
+    }
+
+    /// A catalog that could not be read whole: the request that asked for it fails, or every call that waited on the gate's own read.
+    fn catalog_failed(&mut self, own: bool, id: Option<Value>, error: Value) {
+        if !own {
+            return self.out(&stringify(
+                &json!({ "jsonrpc": "2.0", "id": id, "error": error }),
+            ));
+        }
+        let waiting = self.search.as_mut().map(|search| {
+            search.loading = false;
+            std::mem::take(&mut search.waiting)
+        });
+        for line in waiting.unwrap_or_default() {
+            let id = parse(&line).and_then(|frame| frame.get("id").cloned());
+            self.out(&stringify(
+                &json!({ "jsonrpc": "2.0", "id": id, "error": error }),
+            ));
         }
     }
 
@@ -693,6 +725,32 @@ impl Gate {
         let arguments = params.and_then(|params| params.get("arguments"));
         let is_call = method == Some("tools/call");
 
+        if is_call
+            && id.is_some()
+            && called
+                .and_then(Value::as_str)
+                .is_some_and(is_directory_tool)
+            && let Some(search) = self.search.as_mut()
+            && search.catalog.is_none()
+        {
+            search.waiting.push(line.to_owned());
+            if search.loading {
+                return;
+            }
+            search.loading = true;
+            let own = format!("omb-search-{}", search.own_requests);
+            search.own_requests += 1;
+            self.pending.insert(format!("string:{own}"), Pending::Load);
+            return self.forward(&stringify(
+                &json!({ "jsonrpc": "2.0", "id": own, "method": "tools/list" }),
+            ));
+        }
+        if self.search.is_some()
+            && method == Some("tools/list")
+            && params.is_some_and(|params| params.contains_key("cursor"))
+        {
+            return self.reject(raw_id, -32602, "Invalid cursor");
+        }
         if self.budget > 0 && is_call && called.and_then(Value::as_str) == Some(QUERY_TOOL_NAME) {
             if id.is_some() {
                 self.out(&stringify(&json!({ "jsonrpc": "2.0", "id": raw_id, "result": answer_query(&self.store, arguments, self.budget) })));
@@ -806,7 +864,7 @@ impl Gate {
                 fail("duplicate request ID on a restricted connection");
             }
             let Some(catalog) = &search.catalog else {
-                return self.reject(raw_id, -32603, "The tool list has not been read yet");
+                unreachable!("a directory call waits for the catalog")
             };
             let answer = match called {
                 SEARCH_TOOL => catalog.search(arguments),
@@ -854,10 +912,12 @@ impl Gate {
                         .map(|params| Value::Object(params.clone())),
                 };
                 self.pending.insert(id, pending);
-            } else if method == "initialize"
-                && let Some(observer) = &self.observer
-            {
-                if observer.mount.extension {
+            } else if method == "initialize" && (self.observer.is_some() || self.search.is_some()) {
+                if self
+                    .observer
+                    .as_ref()
+                    .is_some_and(|observer| observer.mount.extension)
+                {
                     let mut extended = message.clone().unwrap_or_default();
                     extended.insert(
                         "params".to_owned(),
@@ -948,9 +1008,43 @@ impl Gate {
         {
             observer.initialized(message.get("result"));
         }
+        if answered
+            && let Some(Pending::Initialize { .. }) = &request
+            && let Some(search) = self.search.as_mut()
+            && let Some(Value::Object(result)) = message.get_mut("result")
+        {
+            let info = result.get("serverInfo").filter(|info| info.is_object());
+            search.title = info
+                .and_then(|info| {
+                    let text = |key: &str| info.get(key).and_then(Value::as_str);
+                    text("title").or_else(|| text("name"))
+                })
+                .map(str::to_owned);
+            if let Some(Value::String(instructions)) = result.get_mut("instructions") {
+                search.instructions = Some(instructions.clone());
+                *instructions = bounded(instructions, INSTRUCTIONS_CHARS);
+            }
+        }
+        if message.get("method").and_then(Value::as_str) == Some("notifications/tools/list_changed")
+            && let Some(search) = self.search.as_mut()
+        {
+            search.catalog = None;
+        }
+        if !answered && matches!(request, Some(Pending::Load | Pending::Page { .. })) {
+            let error = message.get("error").cloned().unwrap_or(Value::Null);
+            return match request {
+                Some(Pending::Page { own: false, id, .. }) => self.catalog_failed(false, id, error),
+                _ => self.catalog_failed(true, None, error),
+            };
+        }
+        let mut own_load = false;
+        let mut withheld: Vec<String> = Vec::new();
         if let Some(search) = self.search.as_mut()
             && answered
-            && matches!(request, Some(Pending::List | Pending::Page { .. }))
+            && matches!(
+                request,
+                Some(Pending::List | Pending::Load | Pending::Page { .. })
+            )
             && let Some(Value::Object(result)) = message.get_mut("result")
             && result.get("tools").is_some_and(Value::is_array)
         {
@@ -958,35 +1052,57 @@ impl Gate {
                 unreachable!("the result's tools were just seen to be a list")
             };
             let cursor = result.shift_remove("nextCursor");
-            let (asked_as, mut pages) = match request {
+            let (own, asked_as, mut pages, mut cursors) = match request {
                 Some(Pending::Page {
+                    own,
                     id,
                     tools: before,
                     pages,
+                    cursors,
                 }) => {
                     tools.splice(0..0, before);
-                    (Some(id), pages)
+                    (own, id, pages, cursors)
                 }
-                _ => (None, 0),
+                Some(Pending::Load) => (true, None, 0, Vec::new()),
+                _ => (false, message.get("id").cloned(), 0, Vec::new()),
             };
             pages += 1;
-            let asked_as = asked_as.unwrap_or_else(|| message.get("id").cloned());
-            if let Some(cursor) = cursor
-                .as_ref()
-                .and_then(Value::as_str)
-                .filter(|cursor| !cursor.is_empty() && pages < MAX_PAGES)
-            {
-                let own = format!("omb-search-{}", search.own_requests);
-                search.own_requests += 1;
-                self.pending.insert(
-                    format!("string:{own}"),
-                    Pending::Page {
-                        id: asked_as,
-                        tools,
-                        pages,
-                    },
-                );
-                return self.forward(&stringify(&json!({ "jsonrpc": "2.0", "id": own, "method": "tools/list", "params": { "cursor": cursor } })));
+            let next = match cursor {
+                None | Some(Value::Null) => None,
+                Some(Value::String(cursor)) if cursor.is_empty() => None,
+                Some(Value::String(cursor)) if pages < MAX_PAGES && !cursors.contains(&cursor) => {
+                    Some(Ok(cursor))
+                }
+                Some(_) => Some(Err(())),
+            };
+            match next {
+                Some(Ok(cursor)) => {
+                    let request = stringify(
+                        &json!({ "jsonrpc": "2.0", "id": format!("omb-search-{}", search.own_requests), "method": "tools/list", "params": { "cursor": cursor } }),
+                    );
+                    let key = format!("string:omb-search-{}", search.own_requests);
+                    search.own_requests += 1;
+                    cursors.push(cursor);
+                    self.pending.insert(
+                        key,
+                        Pending::Page {
+                            own,
+                            id: asked_as,
+                            tools,
+                            pages,
+                            cursors,
+                        },
+                    );
+                    return self.forward(&request);
+                }
+                Some(Err(())) => {
+                    return self.catalog_failed(
+                        own,
+                        asked_as,
+                        json!({ "code": -32603, "message": "Invalid tool catalog" }),
+                    );
+                }
+                None => {}
             }
             if let Some(Value::Object(result)) = message.get_mut("result") {
                 result.insert("tools".to_owned(), Value::Array(tools));
@@ -995,6 +1111,7 @@ impl Gate {
                 Some(id) => message.insert("id".to_owned(), id),
                 None => message.shift_remove("id"),
             };
+            own_load = own;
             request = Some(Pending::List);
         }
         let listed = matches!(request, Some(Pending::List)) && answered;
@@ -1043,16 +1160,18 @@ impl Gate {
                         })
                 });
             let Some(tools) = tools else {
-                return self.reject(
-                    message.get("id"),
-                    -32603,
-                    "Invalid tool catalog on a restricted connection",
-                );
+                let error = json!({ "code": -32603, "message": "Invalid tool catalog on a restricted connection" });
+                return self.catalog_failed(own_load, message.get("id").cloned(), error);
             };
             let directory = self.directory;
             tools.retain(|tool| {
                 let tool = tool.get("name").and_then(Value::as_str).unwrap_or("");
-                (directory && is_directory_tool(tool)) || allows_tool(scope, name(), tool, None)
+                let kept = (directory && is_directory_tool(tool))
+                    || allows_tool(scope, name(), tool, None);
+                if !kept {
+                    withheld.push(tool.to_owned());
+                }
+                kept
             });
         }
         if listed
@@ -1074,13 +1193,27 @@ impl Gate {
                 record_tool_list(path, &tools);
             }
             search.searching |= search.always || searches_catalog(&tools);
-            let catalog = ToolDirectory::new(tools);
+            let catalog = ToolDirectory::new(tools).withholding(withheld);
             *listing = if search.searching {
-                catalog.listed(name())
+                catalog.listed(DirectoryContext {
+                    server: name(),
+                    title: search.title.as_deref(),
+                    instructions: search.instructions.as_deref(),
+                })
             } else {
                 catalog.tools().to_vec()
             };
             search.catalog = Some(catalog);
+        }
+        if own_load {
+            let waiting = self.search.as_mut().map(|search| {
+                search.loading = false;
+                std::mem::take(&mut search.waiting)
+            });
+            for line in waiting.unwrap_or_default() {
+                self.client_frame(&line);
+            }
+            return;
         }
         if listed
             && let Some(profile) = self.schema_profile
@@ -1462,6 +1595,15 @@ fn start() {
         now_ms(),
     );
 
+    let bridge = remote_bridge::Options {
+        offers_apps: observer
+            .as_ref()
+            .is_some_and(|observer| observer.mount.extension),
+        call_deadline: gate_env
+            .get("OMB_GATE_SEARCH")
+            .filter(|mode| matches!(mode.as_str(), "always" | "auto"))
+            .map(|_| Duration::from_secs(120)),
+    };
     let (events, received) = channel();
     let sink = match spec {
         Upstream::Command(spec) => spawn_command(spec, &gate_env, &events),
@@ -1473,6 +1615,7 @@ fn start() {
                     *spec,
                     &|name| std::env::var(name).ok(),
                     framed,
+                    bridge,
                     move |line| {
                         let _ = lines.send(Event::Upstream(line));
                     },
@@ -1513,6 +1656,10 @@ fn start() {
             catalog: None,
             searching: false,
             own_requests: 0,
+            loading: false,
+            waiting: Vec::new(),
+            title: None,
+            instructions: None,
         });
     run(
         Gate {

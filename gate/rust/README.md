@@ -22,19 +22,36 @@ The process that sits between an engine and each stdio MCP server: `gateServer()
 | `OMB_TOOL_SCHEMA_PROFILE` (`moonshot`, `gemini`): each listed tool's parameters given a plain object root and fitted to the provider's size and depth, or the tool left out | ported |
 | `OMB_TOOL_LIST_SHARE`: the list fitted into the session's share in bytes (schemas compacted, annotations, parameter and tool descriptions shortened, nested fields left out, then the largest tools left out) | ported |
 | `OMB_TOOL_LIST_RECORD`: the list as relayed, kept for the next session to size the share | ported |
-| `OMB_GATE_UPSTREAM` naming a URL server (`{"remote":{"type":"http"\|"sse","url":…,"headers":…}}`): the gate speaks streamable HTTP or the legacy event stream to it itself, with its own handshake, and no Node process runs | new; nothing sets it yet (`server/mcp-gate-config.ts` still starts `server/mcp-remote-proxy.ts`) |
+| `OMB_GATE_UPSTREAM` naming a URL server (`{"remote":{"type":"http"\|"sse","url":…,"headers":…}}`): the gate speaks streamable HTTP or the legacy event stream to it itself, with its own handshake, and no Node process runs | this is how `server/mcp-gate-config.ts` mounts every URL server; `server/mcp-remote-proxy.ts` is gone |
+| `call_tool` arguments checked against the tool's own schema before the call, the misfits told in Ajv's words | ported for the keywords below |
 
 Every setting `server/mcp-gate.ts` read is read.
 
 ## A URL server as the upstream
 
-With `"remote"` in `OMB_GATE_UPSTREAM` the gate does what `server/mcp-remote-proxy.ts` does for a server without a tool search: its own `initialize` (the engine's is never forwarded; only the MCP Apps extension the gate itself asked for is offered, and again without it when refused), requests relayed with the client's `_meta` protocol revision taken out (`server/discover` keeps it), `ping` from the server answered and its other requests refused, `notifications/cancelled` passed on, and every failure told in words that carry no configured address part or header value. The same 30 frames sent to both, against one fake server in each of the three transports, gave the same replies, the same exit code and the same requests at the server.
+With `"remote"` in `OMB_GATE_UPSTREAM` the gate does what `server/mcp-remote-proxy.ts` did: its own `initialize` (the engine's is never forwarded; the MCP Apps extension is offered only when `OMB_GATE_APPS` asks, and again without it when refused), requests relayed with the client's `_meta` protocol revision taken out (`server/discover` keeps it), `ping` from the server answered and its other requests refused, `notifications/cancelled` passed on, a tool call given two minutes when the gate serves a search (an engine that searches through it cannot cancel the tool it runs), and every failure told in words that carry no configured address part or header value. Before the script was deleted, the same 30 frames sent to both against one fake server in each of the three transports gave the same replies, exit code and requests at the server.
 
-- TLS trusts the roots this computer trusts (the keychain on macOS). With `NODE_EXTRA_CA_CERTS` it trusts the system's certificates (or `SSL_CERT_FILE` / `SSL_CERT_DIR` in their place) and the ones in that file. Node trusts its bundled Mozilla roots and that file.
-- `HTTPS_PROXY` is tunnelled through (`CONNECT`); `HTTP_PROXY` gets a plain `http:` request whole, as curl sends it. `NO_PROXY` follows curl's rules for both, and loopback is never proxied.
+- HTTP/1.1 is written by hand in `src/http.rs`, one connection per request (`connection: close`, `user-agent: node`); Node's fetch keeps connections alive. Redirects are followed up to twenty, and `Authorization` and `Cookie` are not carried to another origin.
+- TLS is rustls with the platform's verifier: what this computer trusts (the keychain on macOS), and with `NODE_EXTRA_CA_CERTS` the certificates in that file too. Node trusts its bundled Mozilla roots and that file; `SSL_CERT_FILE` and `SSL_CERT_DIR` are read by neither. On macOS a self-signed certificate marked as a CA is accepted as the server's own when that file names it; on Linux the verifier is webpki, which refuses a CA certificate as a server's, and that was not tried. A certificate whose EC key spells out its curve's parameters instead of naming the curve (LibreSSL's `req -newkey ec` default) is refused on macOS.
+- `HTTPS_PROXY` is tunnelled through (`CONNECT`); `HTTP_PROXY` gets a plain `http:` request whole, as curl sends it. `NO_PROXY` follows curl's rules for both, and loopback is never proxied. The proxy itself must be an `http://` address.
 - A cancelled or timed-out request is answered at once and the server is told; the exchange itself is left to end on its own thread, where Node aborts the connection.
 - A refused request's JSON reason is read within the request's own deadline; `server/mcp-http.ts` gives it one second.
-- `call_tool` arguments are not checked against the tool's schema before the call (`server/mcp-remote-proxy.ts` checks them with `ajv`): the server's own answer is relayed.
+
+## The search, for a URL server and a command alike
+
+`OMB_GATE_SEARCH` now does what the script's own tool directory did, for every upstream:
+
+- a `search_tools`, `describe_tool` or `call_tool` that arrives before any `tools/list` makes the gate read the catalog itself and answer when it has it; `notifications/tools/list_changed` makes the next one read it again;
+- a `tools/list` that names a cursor is refused (`-32602`, the gate lists one page), and a catalog whose cursor repeats, is not a string, or runs past a hundred pages fails with `-32603 Invalid tool catalog` (the script said `Remote MCP request failed`);
+- a tool the selection leaves out is refused by `describe_tool` with `isError`, in place of "no tool named"; run through `call_tool` it is refused as any call outside the selection is, with `-32602` (the script answered with `isError`);
+- the server's `instructions` are cut to 2,000 characters in the handshake, and the search tool's description names the server's title and the first 400 characters of them.
+
+## Checking a call's arguments
+
+`src/argument_check.rs` answers what `lenientToolValidator` and `schemaProblems` of `server/mcp-schema-validator.ts` answer, for 110 calls kept in `server/mcp-argument-check.vectors.json` (written from Ajv itself by `server/mcp-argument-check-vectors.test.ts`): the same lines, in the same order, at most eight.
+
+- Judged: `type` (and `nullable`), `enum`, `const`, `required`, `properties`, `additionalProperties`, `items` (one schema), `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `minLength`, `maxLength`, `minItems`, `maxItems`, `anyOf`, `oneOf`, `allOf`, and a `$ref` to a place in the same schema. `pattern`, `patternProperties` and `format` are never judged, and `additionalProperties: false` is not beside `patternProperties` or a combinator, as in the script.
+- Left to the server (nothing is checked, the call goes through): a schema holding `not`, `if`, `contains`, `uniqueItems`, `multipleOf`, `minProperties`, `maxProperties`, `propertyNames`, `dependencies`, `dependentRequired`, `dependentSchemas`, `unevaluatedProperties`, `unevaluatedItems`, `prefixItems`, `additionalItems`, tuple `items`, `$id`, `$anchor` or a dynamic reference; one with a malformed keyword, an unresolvable or external `$ref`, a dialect other than draft-07 or 2020-12, or more than 64,000 characters. Ajv judges the first group; the script left the rest to the server too.
 
 ## `omb-hook`
 

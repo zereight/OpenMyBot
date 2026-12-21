@@ -97,6 +97,14 @@ pub fn tool_ui_resource(tool: &Value) -> Option<&str> {
     (uri.starts_with("ui://") && utf16_len(uri) <= 2_048).then_some(uri)
 }
 
+/// What a client that shows MCP Apps offers in its handshake.
+pub fn ui_extensions() -> Json {
+    Json::from_iter([(
+        APP_EXTENSION_KEY.to_owned(),
+        json!({ "mimeTypes": [APP_MIME] }),
+    )])
+}
+
 pub fn with_ui_extension(params: Option<&Value>) -> Value {
     let mut base = params
         .and_then(Value::as_object)

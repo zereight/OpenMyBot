@@ -613,11 +613,95 @@ fn no_proxy_follows_curls_rules() {
         ("http://10.1.2.3/", "fd00::/8", false),
         ("http://anything.test/", "*", true),
         ("http://anything.test/", "", false),
+        ("http://192.168.42.7/mcp", "192.168.0.0/16", true),
+        ("http://192.168.0.0/mcp", "192.168.0.0/16", true),
+        ("http://192.168.255.255/mcp", "192.168.0.0/16", true),
+        ("http://192.169.0.0/mcp", "192.168.0.0/16", false),
+        ("http://10.1.2.3:8123/mcp", "10.1.2.3/32", true),
+        ("http://10.1.2.4/mcp", "10.1.2.3/32", false),
+        ("http://203.0.113.4/mcp", "0.0.0.0/0", true),
+        ("http://192.168.42.7/mcp", "192.168.42.99/24", true),
+        (
+            "http://[fd12:3456:789a::abcd]/mcp",
+            "fd12:3456:789a::/48",
+            true,
+        ),
+        (
+            "http://[fd12:3456:789b::]/mcp",
+            "fd12:3456:789a::/48",
+            false,
+        ),
+        (
+            "http://[fd12:3456:789a:ffff:ffff:ffff:ffff:ffff]/mcp",
+            "fd12:3456:789a::/48",
+            true,
+        ),
+        (
+            "http://[fd12::1]/mcp",
+            "FD12:0000:0000:0000:0000:0000:0000:0001/128",
+            true,
+        ),
+        ("http://[fd12::2]/mcp", "fd12::1/128", false),
+        ("http://[2001:db8::1]/mcp", "::/0", true),
+        (
+            "http://[::ffff:192.0.2.8]/mcp",
+            "::ffff:192.0.2.0/120",
+            true,
+        ),
+        ("http://[::ffff:192.0.2.8]/mcp", "192.0.2.0/24", false),
+        ("http://192.0.2.8/mcp", "::ffff:192.0.2.0/120", false),
+        ("http://192.0.2.8/mcp", "::/0", false),
+        ("http://[fd12::1]/mcp", "0.0.0.0/0", false),
+        ("http://mcp.corp.internal/mcp", "0.0.0.0/0,::/0", false),
+        (
+            "http://192.168.42.7/mcp",
+            "other.internal,\n192.168.0.0/16,elsewhere.test",
+            true,
+        ),
+        (
+            "http://mcp.corp.internal:8123/mcp",
+            "192.168.0.0/16,corp.internal:8123",
+            true,
+        ),
+        (
+            "http://mcp.corp.internal/mcp",
+            "other.internal, ,corp.internal:8080",
+            false,
+        ),
+        ("http://notcorp.internal/mcp", ".corp.internal", false),
+        ("http://[fd00::1]/mcp", "[fd00::1]", true),
     ] {
         assert_eq!(
             bypasses_proxy(&at(url), no_proxy),
             bypassed,
             "{url} with {no_proxy:?}"
+        );
+    }
+    for invalid in [
+        "192.168.0.0/33",
+        "192.168.0.0/-1",
+        "192.168.0.0/1.5",
+        "192.168.0.0/",
+        "192.168.0.0/nope",
+        "192.168.0.0/9999999999999999999999999999999999999",
+        "192.168.0.999/16",
+        "192.168.0.0/16:80",
+        "corp.internal/0",
+        "fd12::/129",
+        "fd12::/-1",
+        "fd12::/word",
+        "[fd12::]/16",
+        "fe80::1%eth0/0",
+    ] {
+        for url in ["http://192.168.42.7/mcp", "http://[fd12::1]/mcp"] {
+            assert!(!bypasses_proxy(&at(url), invalid), "{url} with {invalid}");
+        }
+        assert!(
+            bypasses_proxy(
+                &at("http://mcp.corp.internal/mcp"),
+                &format!("{invalid},corp.internal")
+            ),
+            "{invalid}"
         );
     }
 }
@@ -790,4 +874,124 @@ fn the_gate_serves_a_remote_server_itself_and_never_echoes_its_address_or_token(
             .any(|seen| seen.method() == "notifications/cancelled")
     );
     assert!(seen.iter().any(|seen| seen.line.starts_with("DELETE ")));
+}
+
+#[test]
+fn a_bridge_offers_apps_only_when_told_and_gives_up_a_tool_call_at_its_deadline() {
+    use omb_gate::remote_bridge::{Options, serve};
+    let server = Server::start(|seen| match seen.method() {
+        "initialize" => initialized(&seen.body["id"]),
+        "tools/call" => Answer::Hang,
+        _ => Answer::Fixed(202, vec![], String::new()),
+    });
+    let url = server.url("/mcp");
+    let run = |options: Options| -> Vec<Value> {
+        let (frames, framed) = channel();
+        let (out, lines) = channel();
+        let spec = remote_spec(&json!({ "type": "http", "url": url })).unwrap();
+        frames.send(json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "capabilities": { "extensions": { "io.modelcontextprotocol/ui": { "mimeTypes": ["engine/own"] } } } } }).to_string()).unwrap();
+        let serving = thread::spawn(move || {
+            serve(
+                spec,
+                &|_| None,
+                framed,
+                options,
+                move |line| {
+                    let _ = out.send(line);
+                },
+                |_| {},
+            )
+        });
+        let hear = || -> Value {
+            serde_json::from_str(&lines.recv_timeout(Duration::from_secs(5)).unwrap()).unwrap()
+        };
+        let mut replies = vec![hear()];
+        if options.call_deadline.is_some() {
+            frames.send(json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": "slow" } }).to_string()).unwrap();
+            replies.push(hear());
+        }
+        drop(frames);
+        serving.join().unwrap();
+        replies
+    };
+    let capabilities = |at: usize| {
+        server
+            .seen()
+            .into_iter()
+            .filter(|seen| seen.method() == "initialize")
+            .nth(at)
+            .unwrap()
+            .body["params"]["capabilities"]
+            .clone()
+    };
+    run(Options::default());
+    assert_eq!(capabilities(0), json!({}));
+    let replies = run(Options {
+        offers_apps: true,
+        call_deadline: Some(Duration::from_millis(200)),
+    });
+    assert_eq!(
+        capabilities(1),
+        json!({ "extensions": { "io.modelcontextprotocol/ui": { "mimeTypes": ["text/html;profile=mcp-app"] } } })
+    );
+    assert_eq!(
+        replies[1],
+        json!({ "jsonrpc": "2.0", "id": 2, "error": { "code": -32800, "message": "MCP request cancelled" } })
+    );
+}
+
+#[test]
+fn a_redirect_is_followed_and_credentials_stay_on_their_origin() {
+    let elsewhere = Server::start(|seen| {
+        json_answer(
+            json!({ "jsonrpc": "2.0", "id": seen.body["id"], "result": { "at": "elsewhere" } }),
+        )
+    });
+    let away = elsewhere.url("/mcp");
+    let server = Server::start(
+        move |seen| match seen.line.split(' ').nth(1).unwrap_or("") {
+            "/mcp" => Answer::Fixed(307, vec![("location", "/moved?x=1".into())], String::new()),
+            "/moved?x=1" => json_answer(
+                json!({ "jsonrpc": "2.0", "id": seen.body["id"], "result": { "at": "moved" } }),
+            ),
+            "/away" => Answer::Fixed(308, vec![("location", away.clone())], String::new()),
+            _ => Answer::Fixed(302, vec![("location", "/loop".into())], String::new()),
+        },
+    );
+    let headers = json!({ "Authorization": "Bearer keep-home", "X-Org": "acme" });
+    let at =
+        |path: &str| quiet(json!({ "type": "http", "url": server.url(path), "headers": headers }));
+    assert_eq!(
+        at("/mcp").request("tools/list", None, &soon()).unwrap(),
+        json!({ "at": "moved" })
+    );
+    let moved = server.wait_for(|seen| seen.line.starts_with("POST /moved"));
+    assert_eq!(
+        (moved.header("authorization"), moved.body["method"].as_str()),
+        (Some("Bearer keep-home"), Some("tools/list"))
+    );
+    assert_eq!(
+        at("/away").request("tools/list", None, &soon()).unwrap(),
+        json!({ "at": "elsewhere" })
+    );
+    let carried = elsewhere.seen();
+    assert_eq!(
+        (
+            carried[0].header("authorization"),
+            carried[0].header("x-org")
+        ),
+        (None, Some("acme"))
+    );
+    assert_eq!(
+        at("/loop").request("tools/list", None, &soon()),
+        Err(Failure::Network("request failed"))
+    );
+    assert_eq!(
+        server
+            .seen()
+            .iter()
+            .filter(|seen| seen.line.contains("/loop"))
+            .count(),
+        21
+    );
 }

@@ -6,6 +6,7 @@ use regress::Regex;
 use serde_json::{Map, Value, json};
 use unicode_normalization::UnicodeNormalization;
 
+use crate::argument_check::argument_problems;
 use crate::json::{cut_at, is_js_space, stringified_len, stringify, utf16_len};
 
 pub const SEARCH_TOOL: &str = "search_tools";
@@ -135,7 +136,7 @@ pub fn searches_catalog(tools: &[Value]) -> bool {
     })
 }
 
-fn bounded(text: &str, max_chars: usize) -> String {
+pub fn bounded(text: &str, max_chars: usize) -> String {
     if utf16_len(text) <= max_chars {
         return text.to_owned();
     }
@@ -985,9 +986,27 @@ pub enum Called {
     Answer(Value),
 }
 
+pub const INSTRUCTIONS_CHARS: usize = 2_000;
+const ABOUT_CHARS: usize = 400;
+pub const SELECTION_EXCLUDES: &str =
+    "Tool selection excludes this tool. Check the bot's Access settings.";
+
+fn excluded() -> Value {
+    json!({ "content": [{ "type": "text", "text": SELECTION_EXCLUDES }], "isError": true })
+}
+
+/// Whose tools a directory lists, in the words its search tool introduces itself with.
+#[derive(Clone, Copy, Default)]
+pub struct DirectoryContext<'a> {
+    pub server: &'a str,
+    pub title: Option<&'a str>,
+    pub instructions: Option<&'a str>,
+}
+
 pub struct ToolDirectory {
     tools: Vec<Value>,
     index: HashMap<String, usize>,
+    withheld: HashSet<String>,
 }
 
 impl ToolDirectory {
@@ -996,6 +1015,7 @@ impl ToolDirectory {
         let mut directory = Self {
             tools: Vec::new(),
             index: HashMap::new(),
+            withheld: HashSet::new(),
         };
         for tool in tools {
             let name = tool_name(&tool).to_owned();
@@ -1007,6 +1027,15 @@ impl ToolDirectory {
         directory
     }
 
+    /// The server's tools the bot's selection leaves out: asked for by name, they are refused rather than unknown.
+    pub fn withholding(mut self, names: impl IntoIterator<Item = String>) -> Self {
+        self.withheld = names
+            .into_iter()
+            .filter(|name| !self.index.contains_key(name))
+            .collect();
+        self
+    }
+
     pub fn tools(&self) -> &[Value] {
         &self.tools
     }
@@ -1015,14 +1044,25 @@ impl ToolDirectory {
         self.index.contains_key(name)
     }
 
-    pub fn listed(&self, server: &str) -> Vec<Value> {
-        let who = format!("the \"{server}\" MCP server");
+    pub fn listed(&self, context: DirectoryContext) -> Vec<Value> {
+        let title = context
+            .title
+            .filter(|title| *title != context.server)
+            .map(|title| format!(" ({})", one_line(Some(&json!(title)), 80)))
+            .unwrap_or_default();
+        let who = format!("the \"{}\" MCP server{title}", context.server);
+        let about = context
+            .instructions
+            .map(|text| one_line(Some(&json!(text)), ABOUT_CHARS))
+            .filter(|about| !about.is_empty())
+            .map(|about| format!("\nAbout this server: {about}"))
+            .unwrap_or_default();
         let name_field = json!({ "type": "string", "description": format!("The tool's exact name, as {SEARCH_TOOL} gave it.") });
         vec![
             json!({
                 "name": SEARCH_TOOL,
                 "description": format!(
-                    "Search the {} tools of {who}. There are too many to list, so find the one you need here: say what you want to do in a few words. Each match comes with what it does and its input fields. Run a match with {CALL_TOOL}.\nAreas (tools in each): {}.",
+                    "Search the {} tools of {who}. There are too many to list, so find the one you need here: say what you want to do in a few words. Each match comes with what it does and its input fields. Run a match with {CALL_TOOL}.\nAreas (tools in each): {}.{about}",
                     self.tools.len(),
                     area_summary(&self.tools, AREAS_CHARS)
                 ),
@@ -1137,6 +1177,9 @@ impl ToolDirectory {
                 how_to_search()
             ));
         };
+        if self.withheld.contains(name) {
+            return excluded();
+        }
         let Some(tool) = self.named(name) else {
             return unknown_tool(name);
         };
@@ -1211,8 +1254,19 @@ impl ToolDirectory {
                 how_to_search()
             )));
         };
-        if !self.has(name) {
+        if self.withheld.contains(name) {
+            return Called::Answer(excluded());
+        }
+        let Some(tool) = self.named(name) else {
             return Called::Answer(unknown_tool(name));
+        };
+        let given = input.cloned().unwrap_or_else(|| json!({}));
+        if let Some(problems) = argument_problems(tool.get("inputSchema"), &given) {
+            return Called::Answer(guidance(stringify(&json!({
+                "problems": problems,
+                "input": input_signature(tool.get("inputSchema")),
+                "next": format!("Nothing was run. Call {CALL_TOOL} again with arguments that fit, or ask {DESCRIBE_TOOL} for the exact schema."),
+            }))));
         }
         Called::Run {
             name: name.to_owned(),

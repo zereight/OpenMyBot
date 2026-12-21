@@ -8,13 +8,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
-use ureq::config::RedirectAuthHeaders;
-use ureq::http::{HeaderName, HeaderValue, Response};
-use ureq::tls::{Certificate, PemItem, RootCerts, TlsConfig, parse_pem};
-use ureq::{Agent, Body, Proxy};
 
+use crate::http::{Client, Header, Proxy, Response, header_name, header_value, set_header};
 use crate::json::{is_js_space, parse, stringify, utf16_len};
-use crate::plain_proxy::PlainProxy;
 use crate::sse::{Bound, SseEvent, SseReader};
 
 pub const MAX_REMOTE_MCP_BYTES: usize = 32 * 1024 * 1024;
@@ -206,7 +202,23 @@ impl Address {
         })
     }
 
-    fn bare_host(&self) -> &str {
+    pub fn secure(&self) -> bool {
+        self.secure
+    }
+
+    pub fn host(&self) -> &str {
+        &self.host
+    }
+
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    pub fn rest(&self) -> &str {
+        &self.rest
+    }
+
+    pub fn bare_host(&self) -> &str {
         self.host.trim_start_matches('[').trim_end_matches(']')
     }
 }
@@ -217,20 +229,7 @@ pub struct RemoteSpec {
     pub url: String,
     pub address: Address,
     pub headers: Vec<(String, String)>,
-    wire_headers: Vec<(HeaderName, HeaderValue)>,
-}
-
-fn header_value(text: &str) -> Option<HeaderValue> {
-    let trimmed = text.trim_matches(['\t', '\n', '\r', ' ']);
-    let bytes: Option<Vec<u8>> = trimmed
-        .chars()
-        .map(|ch| u8::try_from(u32::from(ch)).ok())
-        .collect();
-    let bytes = bytes?;
-    if bytes.iter().any(|&b| b == 0 || b == b'\n' || b == b'\r') {
-        return None;
-    }
-    HeaderValue::from_bytes(&bytes).ok()
+    wire_headers: Vec<Header>,
 }
 
 /// The private proxy configuration, when it names a server this client may call.
@@ -250,8 +249,7 @@ pub fn remote_spec(value: &Value) -> Option<RemoteSpec> {
         Some(Value::Object(entries)) => {
             for (name, value) in entries {
                 let value = value.as_str()?;
-                let wire = HeaderName::from_bytes(name.as_bytes()).ok()?;
-                set_header(&mut wire_headers, wire, header_value(value)?);
+                set_header(&mut wire_headers, &header_name(name)?, header_value(value)?);
                 headers.push((name.clone(), value.to_owned()));
             }
         }
@@ -264,13 +262,6 @@ pub fn remote_spec(value: &Value) -> Option<RemoteSpec> {
         headers,
         wire_headers,
     })
-}
-
-fn set_header(headers: &mut Vec<(HeaderName, HeaderValue)>, name: HeaderName, value: HeaderValue) {
-    match headers.iter_mut().find(|(existing, _)| *existing == name) {
-        Some(entry) => entry.1 = value,
-        None => headers.push((name, value)),
-    }
 }
 
 fn is_loopback(host: &str) -> bool {
@@ -364,30 +355,21 @@ pub fn bypasses_proxy(target: &Address, no_proxy: &str) -> bool {
     false
 }
 
-enum Route {
-    Direct,
-    Tunnel(Proxy),
-    Plain(PlainProxy),
-}
-
-/// Through HTTPS_PROXY an `https:` server is tunnelled to; through HTTP_PROXY an `http:` one gets the whole request.
-fn route_for(target: &Address, env: &dyn Fn(&str) -> Option<String>) -> Route {
+/// The proxy the environment names for this server: HTTPS_PROXY for an `https:` one, HTTP_PROXY for an `http:` one.
+fn proxy_for(target: &Address, env: &dyn Fn(&str) -> Option<String>) -> Option<Proxy> {
     let set = |name: &str| env(name).filter(|value| !value.is_empty());
     let configured = if target.secure {
         set("HTTPS_PROXY").or_else(|| set("https_proxy"))
     } else {
         set("http_proxy").or_else(|| set("HTTP_PROXY"))
-    };
-    let Some(configured) = configured else {
-        return Route::Direct;
-    };
+    }?;
     let no_proxy = [set("no_proxy"), set("NO_PROXY")]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
         .join(",");
     if bypasses_proxy(target, &no_proxy) {
-        return Route::Direct;
+        return None;
     }
     let has_scheme = configured.split_once("://").is_some_and(|(scheme, _)| {
         scheme.starts_with(|ch: char| ch.is_ascii_alphabetic())
@@ -395,37 +377,11 @@ fn route_for(target: &Address, env: &dyn Fn(&str) -> Option<String>) -> Route {
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'.' | b'-'))
     });
-    let address = if has_scheme {
+    Proxy::parse(&if has_scheme {
         configured
     } else {
         format!("http://{configured}")
-    };
-    if !target.secure
-        && let Some(plain) = PlainProxy::parse(&address)
-    {
-        return Route::Plain(plain);
-    }
-    Proxy::new(&address).map_or(Route::Direct, Route::Tunnel)
-}
-
-/// The roots this computer trusts; with NODE_EXTRA_CA_CERTS, those and the certificates in that file.
-fn root_certs(env: &dyn Fn(&str) -> Option<String>) -> RootCerts {
-    let Some(extra) = env("NODE_EXTRA_CA_CERTS")
-        .filter(|path| !path.is_empty())
-        .and_then(|path| std::fs::read(path).ok())
-    else {
-        return RootCerts::PlatformVerifier;
-    };
-    let mut certs: Vec<Certificate<'static>> = rustls_native_certs::load_native_certs()
-        .certs
-        .iter()
-        .map(|cert| Certificate::from_der(cert.as_ref()).to_owned())
-        .collect();
-    certs.extend(parse_pem(&extra).filter_map(|item| match item {
-        Ok(PemItem::Certificate(cert)) => Some(cert),
-        _ => None,
-    }));
-    RootCerts::Specific(Arc::new(certs))
+    })
 }
 
 fn records(text: &str) -> Vec<Map<String, Value>> {
@@ -517,15 +473,8 @@ fn json_error_detail(parsed: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn header_text(response: &Response<Body>, name: &str) -> Option<String> {
-    response
-        .headers()
-        .get(name)
-        .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned())
-}
-
-fn http_error_detail(response: Response<Body>) -> Option<String> {
-    let content_type = header_text(&response, "content-type").unwrap_or_default();
+fn http_error_detail(response: Response) -> Option<String> {
+    let content_type = response.header_text("content-type").unwrap_or_default();
     let mime = content_type
         .split(';')
         .next()
@@ -538,8 +487,7 @@ fn http_error_detail(response: Response<Body>) -> Option<String> {
     }
     let mut body = Vec::new();
     response
-        .into_body()
-        .into_reader()
+        .body
         .take(ERROR_BODY_MAX_BYTES as u64 + 1)
         .read_to_end(&mut body)
         .ok()?;
@@ -575,11 +523,10 @@ pub enum Extensions {
 /// This client never logs a header value.
 pub struct RemoteClient {
     target: RemoteSpec,
-    agent: Agent,
-    plain_proxy: Option<PlainProxy>,
+    http: Client,
     max_bytes: usize,
     on_notification: OnNotification,
-    session_id: Mutex<Option<HeaderValue>>,
+    session_id: Mutex<Option<Vec<u8>>>,
     protocol_version: Mutex<Option<String>>,
     extensions: Mutex<Option<Extensions>>,
     next_id: AtomicU64,
@@ -593,24 +540,13 @@ impl RemoteClient {
         env: &dyn Fn(&str) -> Option<String>,
         on_notification: OnNotification,
     ) -> Arc<Self> {
-        let tls = TlsConfig::builder().root_certs(root_certs(env)).build();
-        let (tunnel, plain_proxy) = match route_for(&target.address, env) {
-            Route::Direct => (None, None),
-            Route::Tunnel(proxy) => (Some(proxy), None),
-            Route::Plain(proxy) => (None, Some(proxy)),
-        };
-        let agent: Agent = Agent::config_builder()
-            .http_status_as_error(false)
-            .max_redirects(20)
-            .redirect_auth_headers(RedirectAuthHeaders::SameHost)
-            .tls_config(tls)
-            .proxy(tunnel)
-            .build()
-            .into();
+        let extra_roots = env("NODE_EXTRA_CA_CERTS")
+            .filter(|path| !path.is_empty())
+            .and_then(|path| std::fs::read(path).ok());
+        let http = Client::new(proxy_for(&target.address, env), extra_roots);
         Arc::new(RemoteClient {
             target,
-            agent,
-            plain_proxy,
+            http,
             max_bytes: MAX_REMOTE_MCP_BYTES,
             on_notification,
             session_id: Mutex::new(None),
@@ -788,31 +724,17 @@ impl RemoteClient {
         }
     }
 
-    fn headers(&self, accept: &'static str) -> Vec<(HeaderName, HeaderValue)> {
+    fn headers(&self, accept: &'static str) -> Vec<Header> {
         let mut headers = self.target.wire_headers.clone();
-        set_header(
-            &mut headers,
-            HeaderName::from_static("accept"),
-            HeaderValue::from_static(accept),
-        );
+        set_header(&mut headers, "accept", accept.as_bytes().to_vec());
         if let Some(session) = self.session_id.lock().unwrap().clone() {
-            set_header(
-                &mut headers,
-                HeaderName::from_static("mcp-session-id"),
-                session,
-            );
+            set_header(&mut headers, "mcp-session-id", session);
         }
-        if let Some(version) = self
-            .protocol_version
-            .lock()
-            .unwrap()
-            .as_deref()
-            .and_then(|version| HeaderValue::from_str(version).ok())
-        {
+        if let Some(version) = self.protocol_version.lock().unwrap().as_deref() {
             set_header(
                 &mut headers,
-                HeaderName::from_static("mcp-protocol-version"),
-                version,
+                "mcp-protocol-version",
+                version.as_bytes().to_vec(),
             );
         }
         headers
@@ -822,61 +744,26 @@ impl RemoteClient {
         &self,
         verb: &str,
         url: &str,
-        headers: Vec<(HeaderName, HeaderValue)>,
+        headers: Vec<Header>,
         body: Option<&str>,
         within: Option<Duration>,
-    ) -> Option<Response<Body>> {
-        if let Some(proxy) = &self.plain_proxy {
-            let address = Address::parse(url)?;
-            return proxy
-                .send(
-                    verb,
-                    &address.href(),
-                    &address.authority(),
-                    &headers,
-                    body,
-                    within,
-                )
-                .ok();
-        }
-        match body {
-            Some(body) => {
-                let mut request = self.agent.post(url).config().timeout_global(within).build();
-                for (name, value) in headers {
-                    request = request.header(name, value);
-                }
-                request.send(body).ok()
-            }
-            None => {
-                let request = if verb == "DELETE" {
-                    self.agent.delete(url)
-                } else {
-                    self.agent.get(url)
-                };
-                let mut request = request.config().timeout_global(within).build();
-                for (name, value) in headers {
-                    request = request.header(name, value);
-                }
-                request.call().ok()
-            }
-        }
+    ) -> Option<Response> {
+        self.http
+            .send(verb, &Address::parse(url)?, &headers, body, within)
+            .ok()
     }
 
-    fn refused(response: Response<Body>) -> Failure {
+    fn refused(response: Response) -> Failure {
         Failure::Status {
-            status: response.status().as_u16(),
-            www_authenticate: header_text(&response, "www-authenticate"),
+            status: response.status,
+            www_authenticate: response.header_text("www-authenticate"),
             detail: http_error_detail(response),
         }
     }
 
-    fn post(&self, url: &str, frame: &Value, signal: &Signal) -> Result<Response<Body>, Failure> {
+    fn post(&self, url: &str, frame: &Value, signal: &Signal) -> Result<Response, Failure> {
         let mut headers = self.headers("application/json, text/event-stream");
-        set_header(
-            &mut headers,
-            HeaderName::from_static("content-type"),
-            HeaderValue::from_static("application/json"),
-        );
+        set_header(&mut headers, "content-type", b"application/json".to_vec());
         let body = stringify(frame);
         let response = self
             .exchange("POST", url, headers, Some(&body), signal.remaining())
@@ -887,25 +774,25 @@ impl RemoteClient {
                     Failure::Network("request failed")
                 }
             })?;
-        if !response.status().is_success() {
+        if !response.ok() {
             return Err(Self::refused(response));
         }
         if let Some(session) = response
-            .headers()
-            .get("mcp-session-id")
+            .header("mcp-session-id")
             .filter(|session| !session.is_empty())
         {
-            *self.session_id.lock().unwrap() = Some(session.clone());
+            *self.session_id.lock().unwrap() = Some(session.to_vec());
         }
         Ok(response)
     }
 
     fn streamable_request(self: &Arc<Self>, id: u64, frame: &Value, signal: &Signal) -> Reply {
         let response = self.post(&self.target.url, frame, signal)?;
-        let content_type = header_text(&response, "content-type")
+        let content_type = response
+            .header_text("content-type")
             .unwrap_or_default()
             .to_ascii_lowercase();
-        let mut body = response.into_body().into_reader();
+        let mut body = response.body;
         let mut chunk = vec![0u8; 64 * 1024];
         let broken = |signal: &Signal| {
             if signal.aborted() {
@@ -981,10 +868,10 @@ impl RemoteClient {
         let Some(response) = self.exchange("GET", &self.target.url, headers, None, None) else {
             return Failure::Network("event stream failed");
         };
-        if !response.status().is_success() {
+        if !response.ok() {
             return Self::refused(response);
         }
-        let mut body = response.into_body().into_reader();
+        let mut body = response.body;
         let mut events = SseReader::new(Bound::EachEvent, self.max_bytes);
         let mut chunk = vec![0u8; 64 * 1024];
         loop {

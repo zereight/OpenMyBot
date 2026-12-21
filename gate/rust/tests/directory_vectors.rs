@@ -1,6 +1,6 @@
 use omb_gate::directory::{
-    CALL_TOOL, Called, DESCRIBE_TOOL, SEARCH_TOOL, ToolDirectory, input_signature, schema_text,
-    searches_catalog, terms, tool_area,
+    CALL_TOOL, Called, DESCRIBE_TOOL, DirectoryContext, SEARCH_TOOL, ToolDirectory,
+    input_signature, schema_text, searches_catalog, terms, tool_area,
 };
 use serde_json::{Value, json};
 
@@ -80,7 +80,10 @@ fn searches_the_shared_catalogs_as_mcp_directory_ts_does() {
         if let Some(listed) = catalog.get("listed") {
             check(
                 format!("catalog {at}: listed"),
-                json!(directory.listed("srv")),
+                json!(directory.listed(DirectoryContext {
+                    server: "srv",
+                    ..Default::default()
+                })),
                 listed,
             );
         }

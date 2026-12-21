@@ -4,13 +4,13 @@ use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
+use crate::apps::ui_extensions;
 use crate::json::{cut_at, is_js_space, parse, request_key, stringify, utf16_len};
 use crate::redact::redact_secrets_in_text;
 use crate::remote::{Extensions, Failure, RemoteClient, RemoteSpec, Signal, spawn};
 
-const APP_EXTENSION_KEY: &str = "io.modelcontextprotocol/ui";
 const PROTOCOL_VERSION_META: &str = "io.modelcontextprotocol/protocolVersion";
 const REMOTE_ERROR_CHARS: usize = 1_000;
 const CREDENTIALS_REFUSED: &str = "This MCP server refused its credentials (HTTP 401). If it uses a sign-in, send the message again: OpenMyBot refreshes sign-ins when a message starts. If it still fails, open Plugins → MCP servers and sign in to it again, or check its header values.";
@@ -174,11 +174,20 @@ fn failure_reply(failure: &Failure, aborted: bool, configured: &[String]) -> (i6
 
 type Emit = Arc<dyn Fn(String) + Send + Sync>;
 
+/// What the gate in front decides: whether the handshake offers MCP Apps, and how long a tool call may take
+/// (an engine that searches through the gate cannot cancel the tool it runs).
+#[derive(Clone, Copy, Default)]
+pub struct Options {
+    pub offers_apps: bool,
+    pub call_deadline: Option<Duration>,
+}
+
 struct Bridge {
     client: Arc<RemoteClient>,
     configured: Vec<String>,
     pending: Mutex<HashMap<String, Arc<Signal>>>,
     initialized: AtomicBool,
+    options: Options,
     out: Emit,
     log: Emit,
 }
@@ -206,15 +215,7 @@ impl Bridge {
                 .client
                 .request(method, upstream_params(method, params), signal);
         }
-        let offered: Option<Map<String, Value>> = params
-            .as_ref()
-            .and_then(|params| {
-                params
-                    .get("capabilities")?
-                    .get("extensions")?
-                    .get(APP_EXTENSION_KEY)
-            })
-            .map(|ui| Map::from_iter([(APP_EXTENSION_KEY.to_owned(), ui.clone())]));
+        let offered = self.options.offers_apps.then(ui_extensions);
         let result = self
             .client
             .initialize("OpenMyBot tool proxy", signal, offered.as_ref())?;
@@ -266,7 +267,11 @@ impl Bridge {
             return;
         };
         // Engines keep their own tool-call deadline (Gemini CLI and Qwen Code wait ten minutes) and cancel through this bridge.
-        let signal = Signal::new((method != "tools/call").then_some(Duration::from_secs(30)));
+        let signal = Signal::new(if method == "tools/call" {
+            self.options.call_deadline
+        } else {
+            Some(Duration::from_secs(30))
+        });
         {
             let mut pending = self.pending.lock().unwrap();
             if pending.contains_key(&key) {
@@ -304,6 +309,7 @@ pub fn serve(
     spec: RemoteSpec,
     env: &dyn Fn(&str) -> Option<String>,
     frames: Receiver<String>,
+    options: Options,
     out: impl Fn(String) + Send + Sync + 'static,
     log: impl Fn(String) + Send + Sync + 'static,
 ) {
@@ -320,6 +326,7 @@ pub fn serve(
         configured,
         pending: Mutex::new(HashMap::new()),
         initialized: AtomicBool::new(false),
+        options,
         out,
         log: Arc::new(log),
     });
