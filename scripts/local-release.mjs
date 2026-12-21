@@ -108,6 +108,7 @@ function cmdBuild({ pull, dryRun }) {
     ["pnpm", ["build:speech"]],
     ["pnpm", ["build:pointer"]],
     ["pnpm", ["build:cua"]],
+    ["pnpm", ["build:gate"]],
     ["pnpm", ["exec", "electron-builder", "--mac", "dir", `--${process.arch}`, "--publish", "never", `-c.directories.output=${STAGE}`]],
   ];
   if (dryRun) return { dryRun: true, staged, steps: steps.map(([command, args]) => `${command} ${args.join(" ")}`) };

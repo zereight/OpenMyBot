@@ -152,6 +152,26 @@ describe.skipIf(!canBuildMachO)("macOS afterPack platform-tools slices", () => {
     await expect(afterPack({ electronPlatformName: "darwin", arch: 3, appOutDir })).rejects.toThrow(/no arm64 slice/);
   });
 
+  function gateIn(appOutDir, binary) {
+    const gate = path.join(appOutDir, "OpenMausBot.app", "Contents", "Resources", "omb-gate");
+    fs.copyFileSync(binary, gate);
+    fs.chmodSync(gate, 0o644);
+    return gate;
+  }
+
+  it("makes the packaged gate executable", async () => {
+    const { appOutDir } = macApp();
+    const gate = gateIn(appOutDir, binaries.arm64);
+    await afterPack({ electronPlatformName: "darwin", arch: 3, appOutDir });
+    expect(fs.statSync(gate).mode & 0o777).toBe(0o755);
+  });
+
+  it("fails packaging when the gate is built for another CPU", async () => {
+    const { appOutDir } = macApp();
+    gateIn(appOutDir, binaries.arm64);
+    await expect(afterPack({ electronPlatformName: "darwin", arch: 1, appOutDir })).rejects.toThrow(/omb-gate is \[arm64\], not x86_64/);
+  });
+
   it("rejects a universal package instead of guessing a slice", async () => {
     const { appOutDir } = macApp();
     await expect(afterPack({ electronPlatformName: "darwin", arch: 4, appOutDir }))
