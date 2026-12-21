@@ -66,6 +66,44 @@ async function startHangingBrowser() {
   };
 }
 
+/** A connected-apps service that lists one tool and answers its call; a call of `SLOW_TOOL` is never answered. */
+async function startStubConnectors() {
+  const frames: Array<{ method?: string; params?: { name?: string; arguments?: unknown }; authorization?: string }> = [];
+  let hungUp!: () => void;
+  const slowCallHungUp = new Promise<void>((resolve) => { hungUp = resolve; });
+  let arrived!: () => void;
+  const slowCallArrived = new Promise<void>((resolve) => { arrived = resolve; });
+  const server = createServer(async (req, res) => {
+    let raw = "";
+    for await (const chunk of req) raw += chunk.toString();
+    const frame = JSON.parse(raw) as { id?: unknown; method?: string; params?: { name?: string; arguments?: unknown } };
+    frames.push({ method: frame.method, params: frame.params, authorization: req.headers.authorization });
+    if (frame.params?.name === "SLOW_TOOL") {
+      res.on("close", () => { if (!res.writableEnded) hungUp(); });
+      return arrived();
+    }
+    res.writeHead(200, { "content-type": "application/json" });
+    if (frame.method === "tools/list") {
+      return res.end(JSON.stringify({ jsonrpc: "2.0", id: frame.id, result: { tools: [
+        { name: "GMAIL_FETCH_EMAILS", description: "Fetch emails", inputSchema: { type: "object", properties: { max_results: { type: "integer" } } } },
+      ] } }));
+    }
+    res.end(JSON.stringify({ jsonrpc: "2.0", id: frame.id, result: frame.method === "tools/call" ? { content: [{ type: "text", text: "2 emails" }] } : {} }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("stub connectors did not bind");
+  cleanups.push(() => { server.closeAllConnections(); return new Promise<void>((resolve) => server.close(() => resolve())); });
+  const url = `http://127.0.0.1:${address.port}`;
+  return {
+    frames, slowCallArrived, slowCallHungUp,
+    spec: { command: process.execPath, args: [SPAWNED_PROXIES.connectors], env: {
+      OMB_HARNESS_URL: url, OMB_CONNECTOR_UPSTREAM_URL: `${url}/api/internal/connectors/mcp`,
+      OMB_CONNECTOR_UPSTREAM_HEADERS: JSON.stringify({ authorization: "Bearer comms" }), OMB_CONNECTOR_TOKEN: "comms", OMB_BOT_ID: "b1", OMB_THREAD_ID: "t1",
+    } },
+  };
+}
+
 describe("pi-direct-mcp in-process built-in transport", () => {
   it("matches built-in agents and harnessMcp proxies and skips custom/local-computer/unknown servers", () => {
     const env = { OMB_HARNESS_URL: "http://127.0.0.1:8799", OMB_MCP_TOKEN_DATA: "tok" };
@@ -103,6 +141,34 @@ describe("pi-direct-mcp in-process built-in transport", () => {
     const res = await data.callTool("data_sql", {});
     expect(res).toMatchObject({ isError: false, content: [{ type: "text", text: "pi direct ok" }] });
     data.dispose();
+  });
+
+  it("answers the connected-apps server in-process: no connector-proxy process is started for it", async () => {
+    const connectors = await startStubConnectors();
+    const client = tryCreateDirectPiMcp(connectors.spec, (s) => s);
+    expect(client).toBeInstanceOf(DirectPiMcp);
+    await client!.init();
+    expect((await client!.listTools()).map((tool) => tool.name)).toEqual(["GMAIL_FETCH_EMAILS"]);
+    // As the stdio proxy does: the arguments are fitted to the schema the service listed, and the reply says how.
+    const result = await client!.callTool("GMAIL_FETCH_EMAILS", { max_results: "2" });
+    expect(result.isError).toBe(false);
+    expect(result.content[0]).toEqual({ type: "text", text: "2 emails" });
+    const call = connectors.frames.find((frame) => frame.method === "tools/call")!;
+    expect(call.params).toEqual({ name: "GMAIL_FETCH_EMAILS", arguments: { max_results: 2 } });
+    expect(call.authorization).toBe("Bearer comms");
+    client!.dispose();
+  });
+
+  it("ends a connected-app call's request when the call is aborted", async () => {
+    const connectors = await startStubConnectors();
+    const client = tryCreateDirectPiMcp(connectors.spec, (s) => s)!;
+    const stop = new AbortController();
+    const stopped = client.callTool("SLOW_TOOL", {}, stop.signal);
+    await connectors.slowCallArrived;
+    stop.abort();
+    await expect(stopped).rejects.toThrow("MCP call aborted");
+    await connectors.slowCallHungUp;
+    client.dispose();
   });
 
   it("ends the browser request when the call is aborted or the client is disposed, so the endpoint stops the action", async () => {

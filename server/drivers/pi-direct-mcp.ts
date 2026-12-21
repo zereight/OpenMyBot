@@ -1,8 +1,9 @@
-// In-process MCP client for OpenMyBot's own agents and harnessMcp proxies inside Pi's extension process:
-// avoids spawning up to six Node/Electron child processes per Pi turn while invoking the exact same capability-checked
-// handlers (agentsMcp / harnessMcpRequest) with identical timeouts, aborts, and result conversion.
+// In-process MCP client for OpenMyBot's own agents, harnessMcp and connected-apps proxies inside Pi's extension process:
+// avoids spawning up to seven Node/Electron child processes per Pi turn while invoking the exact same capability-checked
+// handlers (agentsMcp / harnessMcpRequest / connectorMcp) with identical timeouts, aborts, and result conversion.
 import { basename } from "node:path";
 
+import { connectorMcp } from "../connector-mcp.ts";
 import { harnessMcpRequest, parseHarnessMcpKind } from "../harness-mcp-request.ts";
 import { harnessMcpTokenEnv } from "../harness-mcp-token.ts";
 import { withUiExtension } from "../mcp-app-observer.ts";
@@ -167,9 +168,10 @@ export class DirectPiMcp implements PiMcpClient {
 
 const AGENTS_PROXY_FILE = /^agents-proxy\.(?:ts|js|mjs)$/u;
 const HARNESS_PROXY_FILE = /^harness-mcp-proxy\.(?:ts|js|mjs)$/u;
+const CONNECTOR_PROXY_FILE = /^connector-proxy\.(?:ts|js|mjs)$/u;
 
-/** Returns an in-process DirectPiMcp client for OpenMyBot's own agents and harnessMcp built-in proxies, or null for
- * custom servers, localComputer, composio, or test fixtures so Pi falls back to StdioMcp. */
+/** Returns an in-process DirectPiMcp client for OpenMyBot's own agents, harnessMcp and connected-apps built-in proxies, or
+ * null for custom servers, localComputer, or test fixtures so Pi falls back to StdioMcp. */
 export function tryCreateDirectPiMcp(
   def: PiMcpServerSpec,
   truncateText: (text: string) => string,
@@ -182,6 +184,14 @@ export function tryCreateDirectPiMcp(
 
   if (args.length === 1 && AGENTS_PROXY_FILE.test(basename(args[0]!))) {
     return new DirectPiMcp(agentsMcp(env), startupMs, truncateText);
+  }
+  if (args.length === 1 && CONNECTOR_PROXY_FILE.test(basename(args[0]!))) {
+    const answer = connectorMcp(env);
+    return new DirectPiMcp(async (frame, signal) => {
+      let reply: unknown;
+      await answer(frame, (message) => { reply = message; }, signal);
+      return reply;
+    }, startupMs, truncateText);
   }
   if (args.length === 2 && HARNESS_PROXY_FILE.test(basename(args[0]!))) {
     const kind = parseHarnessMcpKind(args[1]);
