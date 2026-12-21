@@ -33,5 +33,6 @@
     permOpenSettings: (pane) => ask("permOpenSettings", pane),
     openExternal: (url) => ask("openExternal", url),
     pickFolder: (current) => ask("pickFolder", current),
+    setCredential: () => Promise.reject(new Error("Saved keys are read-only in this shell; change them in the desktop app")),
   };
 })();

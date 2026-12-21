@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::channel::Channel;
+use crate::{channel::Channel, keychain, saved_keys};
 
 const BOOT_TIMEOUT: Duration = Duration::from_secs(120);
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
@@ -26,19 +26,30 @@ impl Server {
         node: &Path,
         entry: &Path,
         ui: &Path,
+        user_data: &Path,
         port: u16,
         exited: impl FnOnce(Option<i32>) + Send + 'static,
     ) -> io::Result<Self> {
         let channel = Channel::open()?;
+        let saved =
+            saved_keys::Store::open(user_data, || keychain::safe_storage_password(user_data));
+        if let saved_keys::Store::Unreadable(why) = &saved {
+            eprintln!("omb-shell: saved keys are not loaded this run: {why}");
+        }
         let mut command = Command::new(node);
         command
             .arg(entry)
             .env("OMB_PORT", port.to_string())
             .env("OMB_STATIC_DIR", ui)
+            .env("OMB_USER_DATA", user_data)
             .stdin(Stdio::null());
+        for name in saved_keys::NEVER_INHERITED {
+            command.env_remove(name);
+        }
+        command.envs(saved.server_env());
         channel.hand_to(&mut command);
         let mut child = command.spawn()?;
-        let owner_token = channel.start()?;
+        let owner_token = channel.start(saved.boat_sign_in())?;
         let pid = child.id() as i32;
         let exit = Arc::new(OnceLock::new());
         let seen = exit.clone();
