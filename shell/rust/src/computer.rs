@@ -1,9 +1,11 @@
-use std::{os::unix::net::UnixStream, path::Path};
+use std::{os::unix::net::UnixStream, path::Path, time::Duration};
 
 use serde_json::{Value, json};
 
 const DRIVER: &str = "/Applications/CuaDriver.app/Contents/MacOS/cua-driver";
 const SOCKET: &str = "Library/Caches/cua-driver/cua-driver.sock";
+
+pub const LOOK_EVERY: Duration = Duration::from_secs(15);
 
 pub fn grant(home: &Path) -> Value {
     let socket = home.join(SOCKET);
@@ -26,7 +28,7 @@ fn describe(home: &Path, running: bool) -> Value {
     } else {
         json!({
             "mode": "unavailable",
-            "reason": "CuaDriver is not running. Open CuaDriver, then start OpenMyBot again",
+            "reason": "CuaDriver is not running. Open CuaDriver, then ask again in a moment",
         })
     };
     json!({ "type": "openmausbot:local-computer", "connection": connection })

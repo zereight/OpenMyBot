@@ -70,7 +70,7 @@ describe("this computer, only for the desktop app's own server", () => {
     expect(desktop.receive(sent.stopped)).toBe(true);
     expect(desktop.connection()).toBeNull();
     expect(thisComputerNotReady(desktop, "darwin")).toBe(
-      "OpenMyBot can't use this computer yet — CuaDriver is not running. Open CuaDriver, then start OpenMyBot again",
+      "OpenMyBot can't use this computer yet — CuaDriver is not running. Open CuaDriver, then ask again in a moment",
     );
   });
 

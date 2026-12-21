@@ -5,7 +5,12 @@ use std::{
         unix::{net::UnixStream, process::CommandExt},
     },
     process::Command,
+    sync::{
+        Arc, Mutex,
+        mpsc::{self, RecvTimeoutError},
+    },
     thread,
+    time::Duration,
 };
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -46,20 +51,29 @@ impl Channel {
         }
     }
 
-    pub fn start(self, boat_sign_in: Option<String>, computer: &Value) -> io::Result<String> {
+    pub fn start(
+        self,
+        boat_sign_in: Option<String>,
+        look_every: Duration,
+        mut computer: impl FnMut() -> Value + Send + 'static,
+    ) -> io::Result<String> {
         let Self {
-            mut ours,
+            ours,
             theirs,
             owner_token,
         } = self;
         drop(theirs);
         let grant = json!({ "type": "openmausbot:desktop-mutation-token", "token": owner_token });
-        ours.write_all(format!("{grant}\n{computer}\n").as_bytes())?;
-        let mut answers = ours.try_clone()?;
+        let mut told = computer();
+        let server = Arc::new(Mutex::new(ours.try_clone()?));
+        say(&server, &format!("{grant}\n{told}"))?;
+        let answers = server.clone();
+        let (closed, open) = mpsc::channel::<()>();
         thread::spawn(move || {
+            let _closed = closed;
             for line in BufReader::new(ours).lines().map_while(Result::ok) {
                 match boat_store_answer(&line, boat_sign_in.as_deref()) {
-                    Some(answer) => drop(answers.write_all(format!("{answer}\n").as_bytes())),
+                    Some(answer) => drop(say(&answers, &answer.to_string())),
                     None => eprintln!(
                         "omb-shell: the server asked for {}, which this shell does not do",
                         asked(&line)
@@ -67,8 +81,23 @@ impl Channel {
                 }
             }
         });
+        thread::spawn(move || {
+            while let Err(RecvTimeoutError::Timeout) = open.recv_timeout(look_every) {
+                let now = computer();
+                if now != told && say(&server, &now.to_string()).is_ok() {
+                    told = now;
+                }
+            }
+        });
         Ok(owner_token)
     }
+}
+
+fn say(server: &Mutex<UnixStream>, lines: &str) -> io::Result<()> {
+    server
+        .lock()
+        .unwrap()
+        .write_all(format!("{lines}\n").as_bytes())
 }
 
 fn boat_store_answer(line: &str, held: Option<&str>) -> Option<Value> {
@@ -93,9 +122,52 @@ fn asked(line: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use std::{
+        io::{BufRead, BufReader},
+        os::unix::net::UnixStream,
+        time::Duration,
+    };
 
-    use super::{asked, boat_store_answer};
+    use serde_json::{Value, json};
+
+    use super::{Channel, asked, boat_store_answer};
+
+    #[test]
+    fn tells_the_server_about_this_computer_at_start_and_again_only_when_it_changes() {
+        let channel = Channel::open().unwrap();
+        let server = UnixStream::from(channel.theirs.try_clone().unwrap());
+        let (running, stopped) = (
+            json!({ "driver": "running" }),
+            json!({ "driver": "stopped" }),
+        );
+        let mut looks = [&running, &running, &stopped, &stopped, &running]
+            .map(Value::clone)
+            .into_iter();
+        let last = running.clone();
+        let token = channel
+            .start(None, Duration::from_millis(5), move || {
+                looks.next().unwrap_or_else(|| last.clone())
+            })
+            .unwrap();
+
+        server
+            .set_read_timeout(Some(Duration::from_millis(300)))
+            .unwrap();
+        let heard: Vec<Value> = BufReader::new(server)
+            .lines()
+            .map_while(Result::ok)
+            .map(|line| serde_json::from_str(&line).unwrap())
+            .collect();
+        assert_eq!(
+            heard,
+            [
+                json!({ "type": "openmausbot:desktop-mutation-token", "token": token }),
+                running.clone(),
+                stopped,
+                running,
+            ]
+        );
+    }
 
     #[test]
     fn answers_the_cloud_computer_sign_in_store_read_only() {

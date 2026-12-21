@@ -50,7 +50,12 @@ impl Server {
         command.envs(saved.server_env());
         channel.hand_to(&mut command);
         let mut child = command.spawn()?;
-        let owner_token = channel.start(saved.boat_sign_in(), &computer::grant(home))?;
+        let owner_token = {
+            let home = home.to_owned();
+            channel.start(saved.boat_sign_in(), computer::LOOK_EVERY, move || {
+                computer::grant(&home)
+            })?
+        };
         let pid = child.id() as i32;
         let exit = Arc::new(OnceLock::new());
         let seen = exit.clone();

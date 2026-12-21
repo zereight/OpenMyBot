@@ -42,14 +42,16 @@ when it starts and hands the server the same variables the app does. It never wr
 ## This computer
 
 A bot works on this Mac through CuaDriver (`/Applications/CuaDriver.app`), the same separate program the desktop app
-attaches to when it runs from source. When the shell starts and CuaDriver is running (its socket in
-`~/Library/Caches/cua-driver` accepts a connection), the shell hands the server that driver right after the owner
-capability, so the server offers This computer from its first request. Otherwise it tells the server CuaDriver is not
-running, and a bot that asks for this computer hears that.
+attaches to when it runs from source. CuaDriver is running when its socket in `~/Library/Caches/cua-driver` accepts a
+connection. The shell looks when it starts and every 15 seconds after, and tells the server each time the answer
+changes: a running driver is handed over as This computer (the first time right after the owner capability, so the
+server offers it from its first request), a stopped one as "CuaDriver is not running", which a bot that asks for this
+computer hears.
 
-- The shell never starts CuaDriver, and looks once: a driver opened later is used from the shell's next start.
-- A driver that stops afterwards is not noticed. The server keeps offering This computer and the bot's first screen
-  call fails.
+- The shell never starts CuaDriver. Opening it brings This computer back within 15 seconds.
+- A turn already working on this computer keeps the driver it started with; a driver that stops under it fails that
+  turn's next screen call, and the server stops offering This computer within 15 seconds.
+- A driver that still accepts connections but no longer answers counts as running.
 - Screen Recording and Accessibility belong to CuaDriver, not to this shell.
 - The driver is not built into the shell, so a Mac without CuaDriver has no This computer here.
 
