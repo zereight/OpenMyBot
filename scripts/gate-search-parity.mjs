@@ -9,10 +9,10 @@ import { fileURLToPath } from "node:url";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const HELP = `Usage: node scripts/gate-search-parity.mjs [--bin <omb-gate>] [setting ...]
 
-Runs the same conversation through server/mcp-gate.ts and the Rust gate under each OMB_GATE_SEARCH, OMB_TOOL_LIMIT and
-OMB_TOOL_SCHEMA_PROFILE setting and compares
-everything each gate did: every line it answered, every frame its upstream server received, the file OMB_GATE_RECORD
-names, its exit code and what it wrote to stderr. Prints one JSON object with one row per setting and exits 1 when a
+Runs the same conversation through server/mcp-gate.ts and the Rust gate under each OMB_GATE_SEARCH, OMB_TOOL_LIMIT,
+OMB_TOOL_SCHEMA_PROFILE and OMB_TOOL_LIST_SHARE setting and compares
+everything each gate did: every line it answered, every frame its upstream server received, the files OMB_GATE_RECORD
+and OMB_TOOL_LIST_RECORD name, its exit code and what it wrote to stderr. Prints one JSON object with one row per setting and exits 1 when a
 setting differs. For a differing setting both transcripts are kept and their paths are in the row.
 
   --bin <path>   the Rust gate (default gate/rust/target/release/omb-gate; build it with
@@ -99,6 +99,16 @@ const SETTINGS = {
   "always, a Gemini schema profile": { pages: [profiled], env: () => search("always", { OMB_TOOL_SCHEMA_PROFILE: "gemini" }) },
   "auto, a Kimi schema profile": { pages: [profiled], env: () => search("auto", { OMB_TOOL_SCHEMA_PROFILE: "moonshot" }) },
   "a schema profile that is a list share": { pages: [profiled], env: () => ({ OMB_GATE_BUDGET: "0", OMB_TOOL_SCHEMA_PROFILE: "listShare:100" }) },
+  "a list share": { pages: [profiled], env: () => ({ OMB_GATE_BUDGET: "0", OMB_TOOL_LIST_SHARE: "9000" }) },
+  "a list share too small for the list": { pages: [profiled], env: () => ({ OMB_GATE_BUDGET: "0", OMB_TOOL_LIST_SHARE: "700" }) },
+  "a list share of nothing, recorded": { pages: [profiled], env: (scratch) => ({ OMB_GATE_BUDGET: "0", OMB_TOOL_LIST_SHARE: "0", OMB_TOOL_LIST_RECORD: join(scratch, "deep", "listed.json") }) },
+  "a list record alone": { pages: [profiled], env: (scratch) => ({ OMB_GATE_BUDGET: "0", OMB_TOOL_LIST_RECORD: join(scratch, "listed.json") }) },
+  "a list share over pages": { pages: [profiled.slice(0, 2), profiled.slice(2)], env: (scratch) => ({ OMB_GATE_BUDGET: "0", OMB_TOOL_LIST_SHARE: "700", OMB_TOOL_LIST_RECORD: join(scratch, "listed.json") }) },
+  "a list share over pages under a tool limit": { pages: [profiled.slice(0, 5), profiled.slice(5)], env: () => ({ OMB_GATE_BUDGET: "0", OMB_TOOL_LIST_SHARE: "700", OMB_TOOL_LIMIT: "4" }) },
+  "always, a Gemini schema profile, a list share and both records": { pages: [profiled.slice(0, 2), profiled.slice(2)],
+    env: (scratch) => search("always", { OMB_GATE_BUDGET: "500", OMB_TOOL_SCHEMA_PROFILE: "gemini", OMB_TOOL_LIST_SHARE: "500", OMB_TOOL_LIST_RECORD: join(scratch, "listed.json"), OMB_GATE_RECORD: join(scratch, "record.json") }) },
+  "a list share that is not a count": { pages: [profiled], env: () => ({ OMB_GATE_BUDGET: "0", OMB_TOOL_LIST_SHARE: "7e2" }) },
+  "a list with a nameless tool, shared and recorded": { pages: [[...shop, { description: "nameless" }]], env: (scratch) => ({ OMB_GATE_BUDGET: "0", OMB_TOOL_LIST_SHARE: "100", OMB_TOOL_LIST_RECORD: join(scratch, "listed.json") }) },
   "a value that is not a mode": { pages: [shop], env: (scratch) => search("sometimes", { OMB_GATE_RECORD: join(scratch, "unused.json") }) },
 };
 
@@ -159,8 +169,8 @@ async function conversation(command, argv, setting, scratch) {
   }
   gate.stdin.end();
   const code = await exited;
-  const record = env.OMB_GATE_RECORD && existsSync(env.OMB_GATE_RECORD) ? readFileSync(env.OMB_GATE_RECORD, "utf8") : null;
-  return { answers, upstreamSaw: existsSync(seen) ? readFileSync(seen, "utf8").split("\n").filter(Boolean) : [], record, code, stderr: stderr.replaceAll(scratch, "<scratch>") };
+  const [record, listed] = [env.OMB_GATE_RECORD, env.OMB_TOOL_LIST_RECORD].map((file) => file && existsSync(file) ? readFileSync(file, "utf8") : null);
+  return { answers, listed, upstreamSaw: existsSync(seen) ? readFileSync(seen, "utf8").split("\n").filter(Boolean) : [], record, code, stderr: stderr.replaceAll(scratch, "<scratch>") };
 }
 
 const scratch = mkdtempSync(join(tmpdir(), "omb-gate-search-parity-"));
@@ -177,7 +187,7 @@ for (const [name, setting] of Object.entries(SETTINGS)) {
   rmSync(join(scratch, "node"), { recursive: true, force: true });
   rmSync(join(scratch, "rust"), { recursive: true, force: true });
   const same = JSON.stringify(node) === JSON.stringify(rust);
-  const row = { setting: name, same, answers: node.answers.reduce((sum, step) => sum + step.got.length, 0), upstreamSaw: node.upstreamSaw.length, recorded: node.record !== null, exit: [node.code, rust.code] };
+  const row = { setting: name, same, answers: node.answers.reduce((sum, step) => sum + step.got.length, 0), upstreamSaw: node.upstreamSaw.length, recorded: node.record !== null || node.listed !== null, exit: [node.code, rust.code] };
   if (!same) {
     const kept = join(scratch, `differs-${rows.length}`);
     mkdirSync(kept);

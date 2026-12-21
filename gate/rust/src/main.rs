@@ -18,6 +18,7 @@ use omb_gate::guardrail_log::record_observations;
 use omb_gate::guardrails::{evaluate, format_block, read_policy_file};
 use omb_gate::json::{is_js_space, request_key, stringify, utf16_len};
 use omb_gate::list_front::{DEFAULT_WAIT_MS, ListFront, Out, secret_values};
+use omb_gate::list_share::{fit_tool_list_to_share, is_tool, unfit_note};
 use omb_gate::schema_fit::{Profile, fit_tool_list, profile as schema_profile};
 use omb_gate::scope::{ToolScope, allows_tool, is_server_name, parse_tool_scope};
 use omb_gate::shape::{ResultStore, answer_query, query_tool};
@@ -43,7 +44,6 @@ const GATE_ENV_KEYS: [&str; 11] = [
     "OMB_GATE_APPS",
 ];
 const UNPORTED_GATE_SETTINGS: [&str; 1] = ["OMB_GATE_APPS"];
-const UNPORTED_PROCESS_SETTINGS: [&str; 2] = ["OMB_TOOL_LIST_SHARE", "OMB_TOOL_LIST_RECORD"];
 const UPSTREAM_HIDDEN: [&str; 4] = [
     "OMB_TOOL_LIST_SHARE",
     "OMB_TOOL_LIST_RECORD",
@@ -408,6 +408,8 @@ struct Gate {
     text_only: bool,
     schema_profile: Option<&'static Profile>,
     tool_limit: Option<usize>,
+    list_share: Option<usize>,
+    list_record: Option<String>,
     clock_dir: Option<String>,
     scope: Option<ToolScope>,
     guardrails_file: Option<String>,
@@ -1038,6 +1040,24 @@ impl Gate {
             }
             result.insert("tools".into(), Value::Array(tools));
         }
+        if listed
+            && (self.list_share.is_some() || self.list_record.is_some())
+            && let Some(Value::Object(result)) = message.get_mut("result")
+            && !result.contains_key("nextCursor")
+            && let Some(Value::Array(tools)) = result.get_mut("tools")
+            && tools.iter().all(is_tool)
+        {
+            if let Some(path) = &self.list_record {
+                record_tool_list(path, tools);
+            }
+            if let Some(share) = self.list_share {
+                let fitted = fit_tool_list_to_share(tools, share);
+                if !fitted.fits {
+                    note(&unfit_note(&fitted, share));
+                }
+                *tools = fitted.tools;
+            }
+        }
         if let Some(Pending::Call { tool, trim }) = &request
             && let Some(Value::Object(result)) = message.get_mut("result")
         {
@@ -1214,13 +1234,6 @@ fn main() {
             ));
         }
     }
-    for setting in UNPORTED_PROCESS_SETTINGS {
-        if std::env::var_os(setting).is_some_and(|value| !value.is_empty()) {
-            fail(&format!(
-                "{setting} is not ported to the Rust gate yet; this mount needs server/mcp-gate.ts"
-            ));
-        }
-    }
     let scope = gate_env.get("OMB_GATE_TOOL_SCOPE").map(|raw| {
         let Ok(value) = serde_json::from_str::<Value>(raw) else {
             fail("invalid tool selection JSON")
@@ -1383,6 +1396,15 @@ fn main() {
                     (1..=5).contains(&limit.len()) && limit.bytes().all(|b| b.is_ascii_digit())
                 })
                 .and_then(|limit| limit.parse().ok()),
+            list_share: std::env::var("OMB_TOOL_LIST_SHARE")
+                .ok()
+                .filter(|share| {
+                    (1..=9).contains(&share.len()) && share.bytes().all(|b| b.is_ascii_digit())
+                })
+                .and_then(|share| share.parse().ok()),
+            list_record: std::env::var("OMB_TOOL_LIST_RECORD")
+                .ok()
+                .filter(|path| !path.is_empty()),
             clock_dir: std::env::var("OMB_MCP_CLOCK_DIR")
                 .ok()
                 .filter(|dir| !dir.is_empty()),

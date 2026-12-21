@@ -83,7 +83,7 @@ const NESTED_LISTS: [&str; 2] = ["prefixItems", "items"];
 const ALTERNATIVE_LISTS: [&str; 3] = ["anyOf", "oneOf", "allOf"];
 const ALTERNATIVES: [&str; 4] = ["not", "if", "then", "else"];
 const ROOT_COMBINATORS: [&str; 4] = ["anyOf", "oneOf", "allOf", "not"];
-const ANNOTATIONS: [&str; 9] = [
+pub const ANNOTATIONS: [&str; 9] = [
     "examples",
     "example",
     "$comment",

@@ -10,6 +10,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { removeTempDir } from "./testing/cleanup.ts";
 import { createPageSchema } from "./testing/oversized-tool-schema.ts";
 import { TOOL_LIMIT_ENV } from "./tool-count-limit.ts";
+import { definitionListBytes, type ListedTool } from "./tool-list-budget.ts";
+import { TOOL_LIST_RECORD_ENV, TOOL_LIST_SHARE_ENV } from "./tool-list-share.ts";
 import { schemaBytes, TOOL_SCHEMA_PROFILE_ENV } from "./tool-schema-profile.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -598,6 +600,17 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     start({ tools, nextCursor: "more" }, { OMB_GATE_BUDGET: "0", [TOOL_LIMIT_ENV]: "2" }, LISTING_UPSTREAM);
     send({ jsonrpc: "2.0", id: 1, method: "tools/list" });
     expect(JSON.parse(await nextLine()).result).toEqual({ tools: tools.slice(0, 2) });
+  });
+
+  it("fits a whole list into the session's share and records it as the server sent it", async () => {
+    const tools = ["read", "write"].map((name) => ({ name, description: `${name} a file. ${"More words. ".repeat(40)}`, inputSchema: { type: "object", properties: { path: { type: "string", description: "Where. ".repeat(40) } } } }));
+    const record = join(scratch, "records", "listed.json");
+    start({ tools }, { OMB_GATE_BUDGET: "0", [TOOL_LIST_SHARE_ENV]: "400", [TOOL_LIST_RECORD_ENV]: record }, LISTING_UPSTREAM);
+    send({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const listed = JSON.parse(await nextLine()).result.tools as ListedTool[];
+    expect(listed.map((tool) => tool.name)).toEqual(["read", "write"]);
+    expect(definitionListBytes(listed)).toBeLessThanOrEqual(400);
+    expect(JSON.parse(readFileSync(record, "utf8"))).toEqual({ tools });
   });
 
   it("keeps each listed tool's _meta through a tool selection, so a deferred tool stays deferred", async () => {
