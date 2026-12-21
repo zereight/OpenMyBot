@@ -23,6 +23,35 @@ impl Call {
         serde_json::from_str(body).ok()
     }
 
+    /// The key this call asks to save, with its name and options; None for any other call.
+    pub fn saves_key(&self) -> Option<(&str, &str, &Value)> {
+        const NO_OPTIONS: Value = Value::Null;
+        if self.name != "setCredential" {
+            return None;
+        }
+        let text = |index: usize| self.args.get(index).and_then(Value::as_str);
+        Some((
+            text(0).unwrap_or_default(),
+            text(1)?,
+            self.args.get(2).unwrap_or(&NO_OPTIONS),
+        ))
+    }
+
+    /// What the page is told a key save came to. A failure reads as the desktop app's does over its own channel, which
+    /// the page tells a refused key from by its text.
+    pub fn key_saved(&self, saved: Result<Value, (&str, String)>) -> String {
+        let (ok, value) = match saved {
+            Ok(status) => (true, status),
+            Err((name, message)) => (
+                false,
+                json!(format!(
+                    "Error invoking remote method 'credential:set': {name}: {message}"
+                )),
+            ),
+        };
+        format!("__ombShellAnswer({}, {ok}, {value})", self.id)
+    }
+
     pub fn answer(&self, window: &Window) -> String {
         let text = |index: usize| self.args.get(index).and_then(Value::as_str);
         let (ok, value) = match self.name.as_str() {
@@ -35,6 +64,10 @@ impl Call {
             "permOpenSettings" => {
                 open(&privacy_pane(text(0).unwrap_or_default())).map(|()| Value::Null)
             }
+            "setCredential" => Err(
+                "Error invoking remote method 'credential:set': Error: Unsupported credential"
+                    .to_owned(),
+            ),
             other => Err(format!("{other} is not available in this shell")),
         }
         .map_or_else(|message| (false, json!(message)), |value| (true, value));

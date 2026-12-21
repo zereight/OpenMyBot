@@ -29,6 +29,7 @@ const USAGE: &str = "usage: omb-shell --server <dist-server/index.js> --ui <dist
 enum Wake {
     ServerExited(Option<i32>),
     Asked(bridge::Call),
+    Answered(String),
     LeftApp,
 }
 
@@ -175,6 +176,7 @@ fn main() {
         .unwrap_or_else(|error| stop_and_fail(error.to_string()));
 
     let mut exit_code = 0;
+    let answers = event_loop.create_proxy();
     event_loop.run(move |event, _, control_flow| {
         let _ = (&window, &webview);
         *control_flow = ControlFlow::Wait;
@@ -185,8 +187,26 @@ fn main() {
             } => {
                 *control_flow = ControlFlow::Exit;
             }
+            Event::UserEvent(Wake::Asked(call)) if call.saves_key().is_some() => {
+                let (server, answers) = (server.clone(), answers.clone());
+                std::thread::spawn(move || {
+                    let saved = call.saves_key().map(|(name, value, options)| {
+                        server
+                            .save_key(name, value, options)
+                            .map_err(|refused| (refused.name, refused.message))
+                    });
+                    if let Some(saved) = saved {
+                        let _ = answers.send_event(Wake::Answered(call.key_saved(saved)));
+                    }
+                });
+            }
             Event::UserEvent(Wake::Asked(call)) => {
                 if let Err(error) = webview.evaluate_script(&call.answer(&window)) {
+                    eprintln!("omb-shell: could not answer the page: {error}");
+                }
+            }
+            Event::UserEvent(Wake::Answered(script)) => {
+                if let Err(error) = webview.evaluate_script(&script) {
                     eprintln!("omb-shell: could not answer the page: {error}");
                 }
             }

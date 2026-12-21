@@ -1,7 +1,11 @@
-use std::{io, path::Path};
+use std::{
+    fs, io,
+    os::unix::fs::OpenOptionsExt,
+    path::{Path, PathBuf},
+};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::safe_storage;
 
@@ -43,26 +47,191 @@ const WORKSPACE_KEYS: [(&str, &str); 29] = [
     ("opencodeGoApiKey", "OPENCODE_API_KEY"),
 ];
 
+/// Where a saved key goes in the server's settings: `{ section: { field: key } }`, as electron/credential-patch.mjs.
+const PATCHES: [(&str, &str, &str); 30] = [
+    ("openaiApiKey", "openai", "key"),
+    ("anthropicApiKey", "anthropic", "key"),
+    ("openrouterApiKey", "openrouter", "key"),
+    ("mistralApiKey", "mistral", "key"),
+    ("minimaxApiKey", "minimax", "key"),
+    ("cerebrasApiKey", "cerebras", "key"),
+    ("groqApiKey", "groq", "key"),
+    ("greenferenceApiKey", "greenference", "key"),
+    ("modelgoApiKey", "modelgo", "key"),
+    ("metaApiKey", "meta", "key"),
+    ("deepseekApiKey", "deepseek", "key"),
+    ("openaiCompatApiKey", "openaiCompat", "key"),
+    ("composioApiKey", "composio", "apiKey"),
+    ("xaiApiKey", "xai", "key"),
+    ("boxToken", "box", "token"),
+    ("opencodeGoApiKey", "opencodeGo", "apiKey"),
+    ("ttsKey", "tts", "key"),
+    ("fishAudioKey", "tts", "fishKey"),
+    ("geminiTtsKey", "tts", "geminiKey"),
+    ("cartesiaTtsKey", "tts", "cartesiaKey"),
+    ("jevApiKey", "decider", "key"),
+    ("openrouterDeciderKey", "decider", "openrouterKey"),
+    ("workersAiToken", "decider", "workersAiToken"),
+    ("customDeciderKey", "decider", "customKey"),
+    ("openaiImageApiKey", "imageGen", "key"),
+    ("customImageApiKey", "imageGen", "customApiKey"),
+    ("geminiImageApiKey", "imageGen", "geminiKey"),
+    ("openaiLiveKey", "live", "key"),
+    ("tregApiKey", "treg", "key"),
+    ("postizApiKey", "postiz", "key"),
+];
+
+/// The change to the server's settings that makes `secret` the key saved as `name`; None for a name that is not a key.
+pub fn settings_patch(name: &str, secret: &str, options: &Value) -> Option<Value> {
+    let (_, section, field) = PATCHES.iter().find(|(known, _, _)| *known == name)?;
+    let mut entry = Map::new();
+    entry.insert((*field).to_owned(), json!(secret));
+    if name == "anthropicApiKey" && options["everyClaudeBot"] == false {
+        entry.insert("everyClaudeBot".to_owned(), json!(false));
+    }
+    if name == "openaiCompatApiKey" {
+        for extra in ["url", "model"] {
+            if let Some(text) = options[extra].as_str() {
+                entry.insert(extra.to_owned(), json!(text));
+            }
+        }
+    }
+    Some(json!({ *section: entry }))
+}
+
 pub enum Store {
     Empty,
     Read(Map<String, Value>),
     Unreadable(String),
 }
 
-impl Store {
+/// The store as it was before a change, to put back when the server refuses the key.
+pub struct Before {
+    file: Option<Vec<u8>>,
+    store: Store,
+}
+
+/// The saved keys and the file they are kept in, which a change is written to.
+pub struct Keys {
+    file: PathBuf,
+    password: Option<Vec<u8>>,
+    pub store: Store,
+}
+
+impl Keys {
     pub fn open(user_data: &Path, password: impl FnOnce() -> Result<Vec<u8>, String>) -> Self {
-        let stored = match std::fs::read(user_data.join(FILE)) {
+        let file = user_data.join(FILE);
+        let stored = match fs::read(&file) {
             Ok(stored) => stored,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Self::Empty,
-            Err(error) => return Self::Unreadable(error.to_string()),
+            Err(error) => {
+                let store = match error.kind() {
+                    io::ErrorKind::NotFound => Store::Empty,
+                    _ => Store::Unreadable(error.to_string()),
+                };
+                return Self {
+                    file,
+                    password: None,
+                    store,
+                };
+            }
         };
-        let opened = password()
+        let password = password();
+        let opened = password
+            .clone()
             .and_then(|password| safe_storage::decrypt(&password, &stored).map_err(str::to_owned));
-        match opened.map(|text| serde_json::from_str(&text)) {
-            Ok(Ok(Value::Object(saved))) => Self::Read(saved),
-            Ok(_) => Self::Unreadable("the store is not a list of saved keys".to_owned()),
-            Err(why) => Self::Unreadable(why),
+        let store = match opened.map(|text| serde_json::from_str(&text)) {
+            Ok(Ok(Value::Object(saved))) => Store::Read(saved),
+            Ok(_) => Store::Unreadable("the store is not a list of saved keys".to_owned()),
+            Err(why) => Store::Unreadable(why),
+        };
+        Self {
+            file,
+            password: password.ok(),
+            store,
         }
+    }
+
+    /// Saves `secret` as `name`, or removes `name` for an empty one. A store that could not be read is never written:
+    /// that would replace every key in it with this one.
+    pub fn change(
+        &mut self,
+        name: &str,
+        secret: &str,
+        password: impl FnOnce() -> Result<Vec<u8>, String>,
+    ) -> Result<Before, String> {
+        let mut saved = match &self.store {
+            Store::Unreadable(_) => {
+                return Err("The credential store could not be read on this launch, so credentials cannot be saved".to_owned());
+            }
+            Store::Empty => Map::new(),
+            Store::Read(saved) => saved.clone(),
+        };
+        if self.password.is_none() {
+            self.password = Some(password()?);
+        }
+        if secret.is_empty() {
+            saved.remove(name);
+        } else {
+            saved.insert(name.to_owned(), json!(secret));
+        }
+        let before = Before {
+            file: fs::read(&self.file).ok(),
+            store: std::mem::replace(&mut self.store, Store::Read(saved)),
+        };
+        match self.write() {
+            Ok(()) => Ok(before),
+            Err(error) => {
+                self.store = before.store;
+                Err(format!("The saved keys could not be written: {error}"))
+            }
+        }
+    }
+
+    pub fn put_back(&mut self, before: Before) -> io::Result<()> {
+        self.store = before.store;
+        match before.file {
+            Some(stored) => self.replace(&stored),
+            None => fs::remove_file(&self.file),
+        }
+    }
+
+    fn write(&self) -> io::Result<()> {
+        let (Store::Read(saved), Some(password)) = (&self.store, &self.password) else {
+            return Err(io::ErrorKind::InvalidInput.into());
+        };
+        self.replace(&safe_storage::encrypt(
+            password,
+            &Value::Object(saved.clone()).to_string(),
+        ))
+    }
+
+    fn replace(&self, stored: &[u8]) -> io::Result<()> {
+        if let Some(folder) = self.file.parent() {
+            fs::create_dir_all(folder)?;
+        }
+        let temporary = self
+            .file
+            .with_extension(format!("bin.{}.tmp", std::process::id()));
+        let mut options = fs::OpenOptions::new();
+        let written = options
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&temporary)
+            .and_then(|mut file| io::Write::write_all(&mut file, stored))
+            .and_then(|()| fs::rename(&temporary, &self.file));
+        if written.is_err() {
+            let _ = fs::remove_file(&temporary);
+        }
+        written
+    }
+}
+
+impl Store {
+    #[cfg(test)]
+    pub fn open(user_data: &Path, password: impl FnOnce() -> Result<Vec<u8>, String>) -> Self {
+        Keys::open(user_data, password).store
     }
 
     fn saved(&self, name: &str) -> Option<&str> {
@@ -107,6 +276,8 @@ impl Store {
 mod tests {
     use std::path::Path;
 
+    use serde_json::json;
+
     use super::{Store, WORKSPACE_KEYS};
 
     const VECTORS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors/electron-43");
@@ -128,6 +299,80 @@ mod tests {
             })
             .collect();
         assert_eq!(listed, WORKSPACE_KEYS);
+    }
+
+    #[test]
+    fn puts_every_key_where_the_desktop_app_puts_it() {
+        let lines: Vec<&str> = include_str!("../../../electron/credential-patch.mjs")
+            .lines()
+            .take_while(|line| *line != "};")
+            .collect();
+        let listed: Vec<(&str, &str, &str)> = lines
+            .iter()
+            .enumerate()
+            .filter_map(|(at, line)| {
+                let (name, rest) = line.strip_prefix("  ")?.split_once(": (value")?;
+                let (section, rest) = rest.split_once("({ ")?.1.split_once(": {")?;
+                let first = if rest.trim().is_empty() {
+                    lines[at + 1]
+                } else {
+                    rest
+                };
+                Some((name, section, first.trim().split(':').next()?))
+            })
+            .collect();
+        assert_eq!(listed, super::PATCHES);
+        assert_eq!(
+            super::settings_patch("anthropicApiKey", "k", &json!({ "everyClaudeBot": false })),
+            Some(json!({ "anthropic": { "key": "k", "everyClaudeBot": false } }))
+        );
+        assert_eq!(
+            super::settings_patch("anthropicApiKey", "k", &json!({ "everyClaudeBot": true })),
+            Some(json!({ "anthropic": { "key": "k" } }))
+        );
+        assert_eq!(
+            super::settings_patch(
+                "openaiCompatApiKey",
+                "k",
+                &json!({ "url": "http://x", "model": 5 })
+            ),
+            Some(json!({ "openaiCompat": { "key": "k", "url": "http://x" } }))
+        );
+        assert_eq!(
+            super::settings_patch("mcpSignInKey", "k", &json!(null)),
+            None
+        );
+    }
+
+    #[test]
+    fn keeps_the_keys_it_does_not_name_when_one_changes() {
+        let folder = std::env::temp_dir().join(format!("omb-shell-keys-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::copy(
+            Path::new(VECTORS).join("credentials.bin"),
+            folder.join("credentials.bin"),
+        )
+        .unwrap();
+        let mut keys = super::Keys::open(&folder, || Ok(PASSWORD.to_vec()));
+        let before: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/vectors/electron-43/plain.json")).unwrap();
+        keys.change("mistralApiKey", "m-key", || panic!("the key is held"))
+            .ok()
+            .unwrap();
+        let Store::Read(saved) = super::Keys::open(&folder, || Ok(PASSWORD.to_vec())).store else {
+            panic!("the store no longer opens");
+        };
+        let mut expected = before.as_object().unwrap().clone();
+        expected.insert("mistralApiKey".to_owned(), json!("m-key"));
+        assert_eq!(saved, expected);
+        let mode = std::os::unix::fs::PermissionsExt::mode(
+            &std::fs::metadata(folder.join("credentials.bin"))
+                .unwrap()
+                .permissions(),
+        );
+        assert_eq!(mode & 0o777, 0o600);
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
     }
 
     #[test]

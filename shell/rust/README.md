@@ -41,7 +41,8 @@ Closing the window, or stopping the script, stops the shell and its server; open
 
 The desktop app keeps pasted keys in `credentials.bin` in its own folder, encrypted by Electron's `safeStorage`
 (`v10`: AES-128-CBC under a PBKDF2-SHA1 key derived from a password in the login keychain). The shell opens that file
-when it starts and hands the server the same variables the app does. It never writes the file.
+when it starts and hands the server the same variables the app does. It writes the file only when a key is saved or
+removed in its window, in the same format, so the desktop app opens what the shell wrote.
 
 - The keychain item is `<folder name> Safe Storage`, account `<folder name> Key`: the folder is named after the app,
   as Electron names both. macOS lets the program that made the item read it without asking; this shell is another
@@ -51,8 +52,16 @@ when it starts and hands the server the same variables the app does. It never wr
   refused, another key, not the app's format) is reported on standard error and to the server as unreadable, never as
   empty: MCP sign-ins sealed by the app stay locked instead of being kept in plain text beside them.
 - The file is read once. A key changed in the desktop app reaches this shell's server at the next start.
-- Saving or removing a key from this window is refused (`window.ogb.setCredential` rejects). Without that the page
-  would write the key into `config.json` in plain text, and the stored copy would win again at the next start.
+- Saving or removing a key in this window (`window.ogb.setCredential`) follows the desktop app's order: the store is
+  written first (a temporary file, mode 0600, renamed over it), then the server is asked to use the key and told it is
+  kept outside its settings file (`PUT /api/config?secretStorage=external` with the owner capability). When the server
+  refuses, the store is put back as it was, or removed when it did not exist. Every other key in the store is kept.
+- A store that could not be opened at start is never written: saving is refused, since a write would replace every key
+  in it with one.
+- A Mac where the desktop app never saved anything has no keychain item for the store, and the shell does not make one:
+  a first key is refused there.
+- A refused save reaches the page worded as the desktop app's (`Error invoking remote method 'credential:set': …`),
+  which is how the page tells a key the provider rejected from another failure.
 - The cloud computer sign-in is read from the store; the server's later reads get the value from start, and its writes
   are refused.
 - A sign-in key, cloud computer sign-in or connected-apps token in the shell's own environment is not passed on.
@@ -93,6 +102,7 @@ computer hears.
    | `pickFolder(current)` | The system folder picker, opened at `current`; the chosen path, or null. |
    | `openExternal(url)` | Opens an `http` or `https` address without credentials in the default browser; rejects anything else. |
    | `permOpenSettings(pane)` | Opens Privacy & Security at `mic`, `screen`, `speech` or `accessibility`; any other name opens the section itself. |
+   | `setCredential(name, value, options)` | Saves or removes a key; see Saved keys. Resolves to the server's settings status, as in the desktop app. |
    | `permStatus`, `permRequestMic`, `speech*`, `screenFrame`, `localControl`, `beginScreenPreviewIntent`, `onCapabilitiesChanged` | Present because the page expects them; they report unknown, false, nothing, or reject. |
 4. A link that asks for a new window opens in the default browser when it is an `http` or `https` address without
    credentials, and is refused otherwise.
@@ -111,8 +121,8 @@ computer hears.
   the terminal sign-in for Claude, the browser extension's sign-in list.
 - What the server asks its desktop parent for is named on standard error and left unanswered: phone secrets, the browser pane, the sign-in
   import from your own browsers.
-- Saved keys cannot be changed here, and a store with no MCP sign-in key yet does not get one: sign-ins are then kept
-  in the owner-only plain file, as when the app runs from source.
+- A store with no MCP sign-in key yet does not get one: sign-ins are then kept in the owner-only plain file, as when
+  the app runs from source. No keychain item is made for a store that has none.
 - The managed connected-apps service is not reached: its address and token are not handed to the server, so connected
   apps without a key of your own report the service as unavailable.
 - A keychain that is busy at launch is not retried, as the desktop app does.
