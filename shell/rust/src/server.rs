@@ -13,6 +13,7 @@ const BOOT_TIMEOUT: Duration = Duration::from_secs(120);
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(50);
 
+#[derive(Clone)]
 pub struct Server {
     pid: i32,
     port: u16,
