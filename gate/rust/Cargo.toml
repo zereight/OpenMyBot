@@ -25,3 +25,6 @@ lto = "thin"
 codegen-units = 1
 strip = "symbols"
 panic = "abort"
+
+[profile.test]
+opt-level = 2
