@@ -18,6 +18,7 @@ use omb_gate::guardrail_log::record_observations;
 use omb_gate::guardrails::{evaluate, format_block, read_policy_file};
 use omb_gate::json::{is_js_space, request_key, stringify, utf16_len};
 use omb_gate::list_front::{DEFAULT_WAIT_MS, ListFront, Out, secret_values};
+use omb_gate::schema_fit::{Profile, fit_tool_list, profile as schema_profile};
 use omb_gate::scope::{ToolScope, allows_tool, is_server_name, parse_tool_scope};
 use omb_gate::shape::{ResultStore, answer_query, query_tool};
 use omb_gate::tree::{TreeProcess, descendants_of, signal_tree, stop_tree};
@@ -42,11 +43,7 @@ const GATE_ENV_KEYS: [&str; 11] = [
     "OMB_GATE_APPS",
 ];
 const UNPORTED_GATE_SETTINGS: [&str; 1] = ["OMB_GATE_APPS"];
-const UNPORTED_PROCESS_SETTINGS: [&str; 3] = [
-    "OMB_TOOL_SCHEMA_PROFILE",
-    "OMB_TOOL_LIST_SHARE",
-    "OMB_TOOL_LIST_RECORD",
-];
+const UNPORTED_PROCESS_SETTINGS: [&str; 2] = ["OMB_TOOL_LIST_SHARE", "OMB_TOOL_LIST_RECORD"];
 const UPSTREAM_HIDDEN: [&str; 4] = [
     "OMB_TOOL_LIST_SHARE",
     "OMB_TOOL_LIST_RECORD",
@@ -409,6 +406,7 @@ struct Gate {
     directory: bool,
     search: Option<Search>,
     text_only: bool,
+    schema_profile: Option<&'static Profile>,
     tool_limit: Option<usize>,
     clock_dir: Option<String>,
     scope: Option<ToolScope>,
@@ -1002,6 +1000,14 @@ impl Gate {
             search.catalog = Some(catalog);
         }
         if listed
+            && let Some(profile) = self.schema_profile
+            && let Some(Value::Array(tools)) = message
+                .get_mut("result")
+                .and_then(|result| result.get_mut("tools"))
+        {
+            *tools = fit_tool_list(std::mem::take(tools), profile, &mut |line| note(&line));
+        }
+        if listed
             && self.budget > 0
             && let Some(Value::Object(result)) = message.get_mut("result")
         {
@@ -1368,6 +1374,9 @@ fn main() {
                     .is_some_and(|directory| directory == "1"),
             search,
             text_only: std::env::var("OMB_MCP_TEXT_ONLY").is_ok_and(|value| value == "1"),
+            schema_profile: std::env::var("OMB_TOOL_SCHEMA_PROFILE")
+                .ok()
+                .and_then(|id| schema_profile(&id)),
             tool_limit: std::env::var("OMB_TOOL_LIMIT")
                 .ok()
                 .filter(|limit| {

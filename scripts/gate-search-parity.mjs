@@ -9,8 +9,8 @@ import { fileURLToPath } from "node:url";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const HELP = `Usage: node scripts/gate-search-parity.mjs [--bin <omb-gate>] [setting ...]
 
-Runs the same conversation through server/mcp-gate.ts and the Rust gate under each OMB_GATE_SEARCH and OMB_TOOL_LIMIT
-setting and compares
+Runs the same conversation through server/mcp-gate.ts and the Rust gate under each OMB_GATE_SEARCH, OMB_TOOL_LIMIT and
+OMB_TOOL_SCHEMA_PROFILE setting and compares
 everything each gate did: every line it answered, every frame its upstream server received, the file OMB_GATE_RECORD
 names, its exit code and what it wrote to stderr. Prints one JSON object with one row per setting and exits 1 when a
 setting differs. For a differing setting both transcripts are kept and their paths are in the row.
@@ -57,6 +57,11 @@ const tool = (name, description = "", properties = {}) => ({ name, description, 
 const shop = [tool("payments_list", "List payments, newest first.", { limit: { type: "integer" } }), tool("payments_refund", "Refund a payment.", { id: { type: "string" } }),
   tool("members_list", "List members."), tool("members_ban", "Ban a member.", { member: { type: "string" } })];
 const many = Array.from({ length: 41 }, (_, index) => tool(`${["alpha", "beta", "gamma"][index % 3]}_${index}`, `Tool number ${index} lists things.`));
+const wordy = (count) => Array.from({ length: count }, (_, index) => `word${index}`).join(" ");
+const profiled = [...shop, tool("rooted", "Root anyOf.", {}), tool("wordy", "Long words.", Object.fromEntries(Array.from({ length: 40 }, (_, index) => [`field_${index}`, { type: "string", description: wordy(70) }]))),
+  tool("nested", "Nested fields.", Object.fromEntries(Array.from({ length: 30 }, (_, index) => [`group_${index}`, { type: "object", description: wordy(8), properties: { rows: { type: "array" }, pick: { enum: ["a", 1] }, "x-order": { type: "string", title: "Order" } } }]))),
+  tool("wide", "Left out.", Object.fromEntries(Array.from({ length: 14 }, (_, index) => [`choice_${index}`, { enum: ["e".repeat(1_000)] }]))), tool("payments_list", "Listed twice.")];
+profiled[4].inputSchema = { anyOf: [{ required: ["pid"] }, { properties: { name: { type: "string" } }, required: ["name"] }], properties: { pid: { type: "integer" } } };
 const search = (mode, more = {}) => ({ OMB_GATE_SEARCH: mode, OMB_GATE_BUDGET: "0", ...more });
 const noRefunds = { rules: [{ id: "no-refund", tools: ["mcp:shop:payments_refund"], message: "Refunds are off." }], protectedPaths: [] };
 
@@ -88,6 +93,12 @@ const SETTINGS = {
   "always, a tool limit": { pages: [shop, many.slice(0, 3)], env: () => search("always", { OMB_TOOL_LIMIT: "2" }) },
   "a tool limit that is not a count": { pages: [shop, many.slice(0, 3)], env: () => ({ OMB_GATE_BUDGET: "0", OMB_TOOL_LIMIT: "2 " }) },
   "a tool limit of six digits": { pages: [shop, many.slice(0, 3)], env: () => ({ OMB_GATE_BUDGET: "0", OMB_TOOL_LIMIT: "000002" }) },
+  "a Kimi schema profile": { pages: [profiled], env: () => ({ OMB_GATE_BUDGET: "0", OMB_TOOL_SCHEMA_PROFILE: "moonshot" }) },
+  "a Gemini schema profile": { pages: [profiled], env: () => ({ OMB_GATE_BUDGET: "0", OMB_TOOL_SCHEMA_PROFILE: "gemini" }) },
+  "a Gemini schema profile over pages, a result budget and a tool limit": { pages: [profiled.slice(0, 2), profiled.slice(2)], env: () => ({ OMB_GATE_BUDGET: "500", OMB_TOOL_SCHEMA_PROFILE: "gemini", OMB_TOOL_LIMIT: "3" }) },
+  "always, a Gemini schema profile": { pages: [profiled], env: () => search("always", { OMB_TOOL_SCHEMA_PROFILE: "gemini" }) },
+  "auto, a Kimi schema profile": { pages: [profiled], env: () => search("auto", { OMB_TOOL_SCHEMA_PROFILE: "moonshot" }) },
+  "a schema profile that is a list share": { pages: [profiled], env: () => ({ OMB_GATE_BUDGET: "0", OMB_TOOL_SCHEMA_PROFILE: "listShare:100" }) },
   "a value that is not a mode": { pages: [shop], env: (scratch) => search("sometimes", { OMB_GATE_RECORD: join(scratch, "unused.json") }) },
 };
 

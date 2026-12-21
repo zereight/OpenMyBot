@@ -19,7 +19,8 @@ A Rust port of `server/mcp-gate.ts`, the process that sits between an engine and
 | `OMB_GATE_RECORD`: the tool list kept for the next turn | ported |
 | `OMB_TOOL_LIMIT`: the first tools of the list, up to the model's tool limit, as one page | ported |
 | `OMB_GATE_APPS` | not ported: the gate exits 1 naming the setting |
-| `OMB_TOOL_SCHEMA_PROFILE`, `OMB_TOOL_LIST_SHARE`, `OMB_TOOL_LIST_RECORD` | not ported: the gate exits 1 naming the setting |
+| `OMB_TOOL_SCHEMA_PROFILE` (`moonshot`, `gemini`): each listed tool's parameters given a plain object root and fitted to the provider's size and depth, or the tool left out | ported |
+| `OMB_TOOL_LIST_SHARE`, `OMB_TOOL_LIST_RECORD` | not ported: the gate exits 1 naming the setting |
 
 A setting that is not ported never degrades to pass-through.
 
@@ -32,6 +33,8 @@ A setting that is not ported never degrades to pass-through.
 - A request that waits for a slow server gives up on the gate's own clock, read in whole milliseconds; a wait over 2^31 ms is kept as given, where `setTimeout` fires at once.
 - A log-mode rule's excerpt is cut in UTF-16 units, as `String.prototype.slice` cuts it. A character outside the BMP that the cut would split is dropped; `server/mcp-gate.ts` writes its half as a lone surrogate.
 - A catalog search ranks with the system's `ln` and splits words with the Unicode tables of the `unicode-normalization` crate and of Rust; `server/mcp-directory.ts` uses V8's `Math.log` and ICU. Two tools whose scores differ only in the last bit, or a character one table knows and the other does not, can come back in another order.
+- A frame nested more than 128 levels deep is not read (`serde_json`'s limit): it is relayed as it came, and on a restricted connection the gate exits as for any unreadable frame. `JSON.parse` has no such limit.
+- Fitting a schema to `OMB_TOOL_SCHEMA_PROFILE`: a description cut where it would split a character outside the BMP drops that character, where `server/tool-schema-profile.ts` keeps its half; a key named `__proto__` is an ordinary key, where JavaScript assigns the object's prototype; a schema whose refs inline more than 1,000 levels deep counts as one that cannot be inlined, where JavaScript decides that by running out of stack; and a schema whose root `$ref` points at a JSON `null` is fitted as one that cannot be inlined, where `server/mcp-gate.ts` throws.
 - A guardrail's regex runs on `regress`, an ECMAScript regex engine, over UTF-8. A pattern `new RegExp` accepts and `regress` does not makes the policy invalid, which blocks; a pattern that tells the two halves of a surrogate pair apart can answer differently.
 
 ## Measured
@@ -51,17 +54,17 @@ cargo test --manifest-path gate/rust/Cargo.toml
 cargo fmt --manifest-path gate/rust/Cargo.toml --check
 cargo clippy --manifest-path gate/rust/Cargo.toml --all-targets -- -D warnings
 
-# The gate's own tests, run against the Rust binary. The test for a setting that is not ported fails.
+# The gate's own tests, run against the Rust binary.
 OMB_GATE_BIN=$PWD/gate/rust/target/release/omb-gate pnpm exec vitest run server/mcp-gate.test.ts server/mcp-list-front.proxies.test.ts
 
 # The same generated frames through both gates, compared byte for byte.
 node scripts/gate-parity.mjs
 
-# The same conversation through both gates under each OMB_GATE_SEARCH setting: answers, what the upstream received, the recorded list, exit code.
+# The same conversation through both gates under each OMB_GATE_SEARCH, OMB_TOOL_LIMIT and OMB_TOOL_SCHEMA_PROFILE setting: answers, what the upstream received, the recorded list, exit code.
 node scripts/gate-search-parity.mjs
 ```
 
-Tool selection, guardrails, the saved lists, the masking of secrets and the catalog search are decided by two implementations until the TypeScript ones are deleted. A vectors file holds the answers both must give, checked on each side:
+Tool selection, guardrails, the saved lists, the masking of secrets, the catalog search and the fitting of schemas are decided by two implementations until the TypeScript ones are deleted. A vectors file holds the answers both must give, checked on each side:
 
 | | TypeScript | Rust |
 |---|---|---|
@@ -71,3 +74,4 @@ Tool selection, guardrails, the saved lists, the masking of secrets and the cata
 | `server/tool-guardrail-log.vectors.json` | `tool-guardrail-log-vectors.test.ts` checks `tool-guardrail-log.ts` | `tests/guardrail_log_vectors.rs` checks `src/guardrail_log.rs` |
 | `shared/redact.vectors.json` | `redact-vectors.test.ts` checks `redact.ts` | `tests/redact_vectors.rs` checks `src/redact.rs` |
 | `server/mcp-directory.vectors.json` | `mcp-directory-vectors.test.ts` checks `mcp-directory.ts` | `tests/directory_vectors.rs` checks `src/directory.rs` |
+| `server/mcp-tool-schema.vectors.json` | `mcp-tool-schema-vectors.test.ts` checks `mcp-tool-schema.ts` and `tool-schema-profile.ts` | `tests/schema_fit_vectors.rs` checks `src/schema_fit.rs` |
