@@ -552,6 +552,16 @@ export function threadsWithCardsSince(since: number): string[] {
   return rows.map((row) => row.threadId);
 }
 
+/** Whether reading this conversation could find a card: it stores a row of a kind a card is, or stores nothing yet, so its
+ * rows are still in the legacy file. Reads no message. */
+export function threadMayHoldCard(threadId: string): boolean {
+  const row = prepared(
+    `SELECT EXISTS(SELECT 1 FROM messages WHERE thread_id = ?1 AND (${CARD_KINDS} OR kind = 'options')) AS card, ` +
+    "EXISTS(SELECT 1 FROM messages WHERE thread_id = ?1) AS stored",
+  ).get(threadId) as { card: number; stored: number };
+  return row.card === 1 || row.stored === 0;
+}
+
 /** Successful tool calls after a time whose row mentions `word` (case-insensitive), newest last. */
 export function successfulCallsMentioning(since: number, word: string): Array<{ at: number; name: string; input: string | null }> {
   return prepared(
