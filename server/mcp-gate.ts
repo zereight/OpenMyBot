@@ -14,8 +14,7 @@ import { recordGuardrailObservations } from "./tool-guardrail-log.ts";
 import { QUERY_TOOL, QUERY_TOOL_NAME, ResultStore, answerQuery, describeShape, exampleQuery } from "./mcp-shape.ts";
 import { fitToolList } from "./mcp-tool-schema.ts";
 import { type HeldResult, normalizeResultBudget, trimResultText, trimStructured } from "./mcp-trim.ts";
-import { descendantsOf, signalTree, stopTree, type TreeProcess } from "./proc-descendants.ts";
-import { killCliTree } from "./procs.ts";
+import { descendantsOf, signalTree, stopTree, taskkillTree, type TreeProcess } from "./proc-descendants.ts";
 import { readStdioLines } from "./stdio-lines.ts";
 import { toolSchemaProfileFromEnv } from "./tool-schema-profile.ts";
 import { capToolListResult, toolLimitFromEnv } from "./tool-count-limit.ts";
@@ -294,7 +293,7 @@ let stopping: Promise<void> | undefined;
 const stopUpstream = (): Promise<void> => stopping ??= (async () => {
   captureTree();
   if (process.platform === "win32") {
-    await killCliTree(child, TREE_STOP_GRACE_MS);
+    await taskkillTree(child, TREE_STOP_GRACE_MS);
     return;
   }
   if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
@@ -306,7 +305,7 @@ process.on("SIGTERM", () => leave(0));
 process.on("SIGINT", () => leave(0));
 process.on("exit", () => {
   if (stopping) return;
-  if (process.platform === "win32") void killCliTree(child);
+  if (process.platform === "win32") void taskkillTree(child);
   else {
     captureTree();
     if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
