@@ -87,11 +87,33 @@ pub fn event_name(payload: &str) -> Option<String> {
     }
 }
 
-/// The request body: the payload goes as it was read, so the harness parses the same text Claude Code wrote.
+fn without_spacing(payload: &str) -> String {
+    let (mut quoted, mut escaped) = (false, false);
+    payload
+        .chars()
+        .filter(|&character| {
+            if quoted {
+                match character {
+                    _ if escaped => escaped = false,
+                    '\\' => escaped = true,
+                    '"' => quoted = false,
+                    _ => {}
+                }
+                return true;
+            }
+            quoted = character == '"';
+            !matches!(character, ' ' | '\t' | '\n' | '\r')
+        })
+        .collect()
+}
+
+/// The request body: the payload's own text without the spacing between its tokens, so the harness parses
+/// the values Claude Code wrote and the body is no larger than a re-serialised one.
 pub fn request_body(event: &str, payload: &str) -> String {
     format!(
-        "{{\"event\":{},\"payload\":{payload}}}",
-        json::stringify(event)
+        "{{\"event\":{},\"payload\":{}}}",
+        json::stringify(event),
+        without_spacing(payload)
     )
 }
 
@@ -121,11 +143,15 @@ fn unchunked(mut body: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
-/// The body of a complete `Connection: close` response, when its status is 2xx.
-pub fn response_body(response: &[u8]) -> Option<Vec<u8>> {
+enum Framing {
+    Chunked,
+    Length(usize),
+    UntilClose,
+}
+
+fn framed(response: &[u8]) -> Option<(u16, Framing, &[u8])> {
     let head_end = response.windows(4).position(|four| four == b"\r\n\r\n")?;
     let head = std::str::from_utf8(&response[..head_end]).ok()?;
-    let body = &response[head_end + 4..];
     let mut lines = head.split("\r\n");
     let status = lines
         .next()?
@@ -133,9 +159,6 @@ pub fn response_body(response: &[u8]) -> Option<Vec<u8>> {
         .nth(1)?
         .parse::<u16>()
         .ok()?;
-    if !(200..300).contains(&status) {
-        return None;
-    }
     let header = |wanted: &str| {
         lines.clone().find_map(|line| {
             let (name, value) = line.split_once(':')?;
@@ -144,12 +167,36 @@ pub fn response_body(response: &[u8]) -> Option<Vec<u8>> {
                 .then(|| value.trim())
         })
     };
-    if header("transfer-encoding").is_some_and(|value| value.eq_ignore_ascii_case("chunked")) {
-        return unchunked(body);
+    let framing =
+        if header("transfer-encoding").is_some_and(|value| value.eq_ignore_ascii_case("chunked")) {
+            Framing::Chunked
+        } else {
+            match header("content-length") {
+                Some(length) => Framing::Length(length.parse().ok()?),
+                None => Framing::UntilClose,
+            }
+        };
+    Some((status, framing, &response[head_end + 4..]))
+}
+
+/// The body of a response, when its status is 2xx and all of the body its framing announces has arrived.
+pub fn response_body(response: &[u8]) -> Option<Vec<u8>> {
+    let (status, framing, body) = framed(response)?;
+    if !(200..300).contains(&status) {
+        return None;
     }
-    match header("content-length") {
-        Some(length) => body.get(..length.parse().ok()?).map(<[u8]>::to_vec),
-        None => Some(body.to_vec()),
+    match framing {
+        Framing::Chunked => unchunked(body),
+        Framing::Length(length) => body.get(..length).map(<[u8]>::to_vec),
+        Framing::UntilClose => Some(body.to_vec()),
+    }
+}
+
+fn arrived(response: &[u8]) -> bool {
+    match framed(response) {
+        Some((_, Framing::Chunked, body)) => unchunked(body).is_some(),
+        Some((_, Framing::Length(length), body)) => body.len() >= length,
+        Some((_, Framing::UntilClose, _)) | None => false,
     }
 }
 
@@ -175,7 +222,8 @@ pub fn hook_output(event: &str, answer: &[u8]) -> Option<String> {
     }
 }
 
-/// Posts the event to the harness and returns the whole response, or nothing once the time is up.
+/// Posts the event to the harness and returns the response once its announced body has arrived or the harness
+/// closes, or nothing once the time is up.
 pub fn post(address: SocketAddr, token: &str, body: &str, within: Duration) -> Option<Vec<u8>> {
     let deadline = Instant::now() + within;
     let left = || {
@@ -197,7 +245,12 @@ pub fn post(address: SocketAddr, token: &str, body: &str, within: Duration) -> O
         stream.set_read_timeout(Some(left()?)).ok()?;
         match stream.read(&mut chunk) {
             Ok(0) => return Some(response),
-            Ok(read) => response.extend_from_slice(&chunk[..read]),
+            Ok(read) => {
+                response.extend_from_slice(&chunk[..read]);
+                if arrived(&response) {
+                    return Some(response);
+                }
+            }
             Err(_) => return None,
         }
     }
@@ -277,12 +330,43 @@ mod tests {
     }
 
     #[test]
-    fn the_payload_is_sent_as_it_was_read() {
+    fn the_payload_is_sent_without_the_spacing_between_tokens() {
         let payload = r#"{ "hook_event_name" : "Stop", "n": 1.0 }"#;
         let body = request_body("Stop", payload);
         let sent: Value = serde_json::from_str(&body).unwrap();
         assert_eq!(sent["event"], "Stop");
-        assert!(body.ends_with(&format!("\"payload\":{payload}}}")));
+        assert_eq!(
+            body,
+            r#"{"event":"Stop","payload":{"hook_event_name":"Stop","n":1.0}}"#
+        );
+        assert_eq!(
+            request_body(
+                "Stop",
+                "{ \"a b\" :\t\"c \\\" d\\\\\" ,\r\n \"e\" : [ 1 , 2 ] }"
+            ),
+            r#"{"event":"Stop","payload":{"a b":"c \" d\\","e":[1,2]}}"#
+        );
+    }
+
+    #[test]
+    fn a_response_has_arrived_once_its_announced_body_is_in() {
+        for (response, whole) in [
+            ("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}", true),
+            ("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{", false),
+            ("HTTP/1.1 413 Too Large\r\nContent-Length: 0\r\n\r\n", true),
+            (
+                "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n",
+                true,
+            ),
+            (
+                "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n",
+                false,
+            ),
+            ("HTTP/1.1 200 OK\r\n\r\n{}", false),
+            ("HTTP/1.1 200 OK\r\nContent-Length: 2", false),
+        ] {
+            assert_eq!(arrived(response.as_bytes()), whole, "{response}");
+        }
     }
 
     #[test]

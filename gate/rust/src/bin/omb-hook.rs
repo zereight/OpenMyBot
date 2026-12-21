@@ -7,7 +7,8 @@ use omb_gate::hook::{
     MAX_INPUT_BYTES, budget, event_name, hook_output, loopback_address, post, read_token,
     request_body, request_budget, response_body,
 };
-use omb_gate::json::STACK_BYTES;
+
+const STACK_BYTES: usize = 64 << 20;
 
 fn answer() -> Option<String> {
     let budget = budget(env::var("OMB_HOOK_TIMEOUT_MS").ok().as_deref());
@@ -25,6 +26,9 @@ fn answer() -> Option<String> {
         return None;
     }
     let payload = String::from_utf8_lossy(&input);
+    if payload.len() > MAX_INPUT_BYTES {
+        return None;
+    }
     let event = event_name(&payload)?;
     let address = loopback_address(&env::var("OMB_HOOK_URL").ok()?)?;
     let token = read_token(&env::var("OMB_HOOK_TOKEN_FILE").ok()?)?;

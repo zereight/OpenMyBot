@@ -31,7 +31,7 @@ The same crate builds `omb-hook`, the helper Claude Code runs for the hooks in t
 
 Differences from `server/hooks/omb-hook.ts`:
 
-- The payload is posted as the text Claude Code wrote, not parsed and written again, so the harness reads the same values; a payload nested more than 5,000 levels deep is not posted.
+- The payload is posted as the text Claude Code wrote with the spacing between its tokens removed, not parsed and written again, so the harness reads the same values; a payload nested more than 5,000 levels deep is not posted.
 - `OMB_HOOK_URL` must be `http://127.0.0.1` with an optional port. `https://127.0.0.1`, which the script accepted and the harness never serves, posts nothing.
 - A token with a space, a control character or a character outside ASCII posts nothing.
 - `OMB_HOOK_TIMEOUT_MS` is read as a decimal number; `0x320` and other forms only `Number()` reads count as unset.
