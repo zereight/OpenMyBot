@@ -1,5 +1,12 @@
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { afterEach, describe, expect, it } from "vitest";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { CONTAINER, CUA_SOCKET } from "../container-computer.ts";
+import { resetPathCacheForTests } from "../env-path.ts";
 
 import { SPAWNED_PROXIES } from "../proxy-paths.ts";
 import { DirectPiMcp, tryCreateDirectPiMcp } from "./pi-direct-mcp.ts";
@@ -103,6 +110,99 @@ async function startStubConnectors() {
     } },
   };
 }
+
+/** A stand-in Cua driver (or container runtime): an MCP server on stdio that lists one tool, answers a click, and
+ * writes its own pid, its parent's and its arguments beside itself. */
+function fakeDriver(name = "driver") {
+  const dir = mkdtempSync(join(tmpdir(), "omb-pi-bridge-"));
+  cleanups.push(async () => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, name);
+  writeFileSync(file, `#!${process.execPath}
+const { writeFileSync } = require("node:fs");
+writeFileSync(__dirname + "/started.json", JSON.stringify({ pid: process.pid, parent: process.ppid, args: process.argv.slice(2) }));
+require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+  const frame = JSON.parse(line);
+  if (frame.id === undefined) return;
+  const result = frame.method === "initialize" ? { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "cua-driver", version: "0.41.0" } }
+    : frame.method === "tools/list" ? { tools: [{ name: "click", description: "Click", inputSchema: { type: "object", properties: {} } }] }
+    : { content: [{ type: "text", text: "clicked " + JSON.stringify(frame.params.arguments) }] };
+  process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: frame.id, result }) + "\\n");
+});
+`);
+  chmodSync(file, 0o755);
+  return { dir, file, started: () => JSON.parse(readFileSync(join(dir, "started.json"), "utf8")) as { pid: number; parent: number; args: string[] } };
+}
+
+/** The app's answer to "who has this computer": free, or held by a person. */
+async function startControl(held: () => boolean) {
+  const asked: string[] = [];
+  const server = createServer((req, res) => {
+    asked.push(`${req.headers.authorization} ${req.url}`);
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify(held() ? { held: true, helpOpen: false, reason: "person" } : { held: false, helpOpen: false }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("stub control did not bind");
+  cleanups.push(() => { server.closeAllConnections(); return new Promise<void>((resolve) => server.close(() => resolve())); });
+  return { url: `http://127.0.0.1:${address.port}/api/internal/computer-control`, asked };
+}
+
+const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
+describe.skipIf(process.platform === "win32")("pi-direct-mcp bridges to a computer in this process", () => {
+  it("this computer: the driver is this process's own child, behind the same check of who holds the computer", async () => {
+    const driver = fakeDriver();
+    let held = false;
+    const control = await startControl(() => held);
+    const spec = { command: process.execPath, args: ["--experimental-strip-types", SPAWNED_PROXIES.localComputer], scope: "local-computer", env: {
+      OMB_CUA_COMMAND: driver.file, OMB_CUA_ARGS: JSON.stringify(["mcp"]), OMB_CUA_PLATFORM: "darwin",
+      OMB_CONTROL_URL: control.url, OMB_CONTROL_TOKEN: "turn-token", OMB_COMPUTER_JOURNAL: "0",
+    } };
+    const client = tryCreateDirectPiMcp(spec, (s) => s);
+    expect(client).toBeInstanceOf(DirectPiMcp);
+    await client!.init();
+    expect((await client!.listTools()).map((tool) => tool.name)).toEqual(["click"]);
+    // No process of OpenMyBot's stands between: the driver's parent is this one.
+    expect(driver.started()).toMatchObject({ parent: process.pid, args: ["mcp"] });
+
+    const clicked = await client!.callTool("click", { x: 1, y: 2 });
+    expect(clicked).toMatchObject({ isError: false, content: [{ type: "text", text: 'clicked {"x":1,"y":2}' }] });
+    expect(control.asked.at(-1)).toMatch(/^Bearer turn-token /);
+
+    held = true;
+    const refused = await client!.callTool("click", { x: 1, y: 2 });
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0]).toMatchObject({ type: "text", text: expect.stringContaining("A person has taken control of this computer") });
+
+    const pid = driver.started().pid;
+    client!.dispose();
+    await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 5_000 });
+  });
+
+  it("a Local VM: the container runtime is started with the driver's arguments, with no bridge process", async () => {
+    const runtime = fakeDriver("docker");
+    vi.stubEnv("OMB_EXTRA_PATH", runtime.dir);
+    resetPathCacheForTests();
+    cleanups.push(async () => { vi.unstubAllEnvs(); resetPathCacheForTests(); });
+    const client = tryCreateDirectPiMcp({ command: process.execPath, args: [SPAWNED_PROXIES.containerMcp, "docker", CONTAINER, CUA_SOCKET], env: {} }, (s) => s)!;
+    await client.init();
+    expect((await client.listTools()).map((tool) => tool.name)).toEqual(["click"]);
+    const started = runtime.started();
+    expect(started.parent).toBe(process.pid);
+    expect(started.args.slice(0, 2)).toEqual(["exec", "-i"]);
+    expect(started.args.slice(-3)).toEqual(["mcp", "--socket", CUA_SOCKET]);
+    expect(execFileSync("ps", ["-o", "command=", "-p", String(started.pid)], { encoding: "utf8" })).toContain(runtime.file);
+    client.dispose();
+    await vi.waitFor(() => expect(alive(started.pid)).toBe(false), { timeout: 5_000 });
+  });
+
+  it("says why when the mount cannot be bridged", async () => {
+    const client = tryCreateDirectPiMcp({ command: process.execPath, args: [SPAWNED_PROXIES.containerMcp, "rm", CONTAINER, CUA_SOCKET], env: {} }, (s) => s)!;
+    await expect(client.init()).rejects.toThrow("invalid Local VM runtime");
+    client.dispose();
+  });
+});
 
 describe("pi-direct-mcp in-process built-in transport", () => {
   it("matches built-in agents and harnessMcp proxies and skips custom/local-computer/unknown servers", () => {

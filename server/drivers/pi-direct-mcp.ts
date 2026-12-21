@@ -1,4 +1,4 @@
-// In-process MCP client for OpenMyBot's own agents, harnessMcp and connected-apps proxies inside Pi's extension process:
+// In-process MCP client for OpenMyBot's own agents, harnessMcp, connected-apps and computer-bridge proxies inside Pi's extension process:
 // avoids spawning up to seven Node/Electron child processes per Pi turn while invoking the exact same capability-checked
 // handlers (agentsMcp / harnessMcpRequest / connectorMcp) with identical timeouts, aborts, and result conversion.
 import { basename } from "node:path";
@@ -70,11 +70,14 @@ export class DirectPiMcp implements PiMcpClient {
   private disposed = false;
   /** One per call still running: disposing aborts them all, as ending a stdio server's process ends its requests. */
   private readonly inFlight = new Set<AbortController>();
+  private readonly onDispose: () => void;
 
-  constructor(handle: RpcHandler, startupMs: number, truncateText: (text: string) => string) {
+  /** `onDispose` ends whatever the handler started, as ending a stdio server's process ends what it started. */
+  constructor(handle: RpcHandler, startupMs: number, truncateText: (text: string) => string, onDispose: () => void = () => {}) {
     this.handle = handle;
     this.startupMs = startupMs;
     this.truncateText = truncateText;
+    this.onDispose = onDispose;
   }
 
   private async request(method: string, params: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal): Promise<unknown> {
@@ -163,24 +166,102 @@ export class DirectPiMcp implements PiMcpClient {
     this.disposed = true;
     for (const controller of this.inFlight) controller.abort(new Error("MCP client disposed"));
     this.inFlight.clear();
+    this.onDispose();
   }
+}
+
+type BridgeSetup = import("../computer-bridges.ts").BridgeSetup;
+
+/** A bridge to a computer (mcp-bridge.ts) run in this process: frames go in as its client's lines and each request
+ * waits for the line that answers it. The bridge's own modules load when the first frame arrives, so a session that
+ * never uses a computer does not pay for them. */
+function bridgeInProcess(setup: () => Promise<BridgeSetup>): { handle: RpcHandler; dispose(): void } {
+  const waiting = new Map<string, { resolve(reply: unknown): void; reject(error: Error): void }>();
+  let over: Error | null = null;
+  const end = (why: string) => {
+    over ??= new Error(why);
+    for (const { reject } of waiting.values()) reject(over);
+    waiting.clear();
+  };
+  let bridge: Promise<import("../mcp-bridge.ts").McpBridge | null> | null = null;
+  const started = () => bridge ??= (async () => {
+    const [{ createMcpBridge }, ready] = await Promise.all([import("../mcp-bridge.ts"), setup()]);
+    if (!("options" in ready)) {
+      end(ready.error);
+      return null;
+    }
+    return createMcpBridge(ready.options, {
+      toClient(line) {
+        let frame: { id?: unknown; method?: unknown } | null = null;
+        try { frame = JSON.parse(line) as { id?: unknown; method?: unknown }; } catch {}
+        if (!frame || frame.method !== undefined || frame.id === undefined) return;
+        const key = JSON.stringify(frame.id);
+        waiting.get(key)?.resolve(frame);
+        waiting.delete(key);
+      },
+      log: (text) => process.stderr.write(text),
+      detach: () => {},
+      ended: (code) => end(`The computer's connection ended (${code}).`),
+      failed: () => end("The computer's connection failed."),
+      abandon: () => end("The computer's connection ended."),
+    });
+  })();
+  return {
+    async handle(frame, signal) {
+      const running = await started();
+      if (!running || over) throw over ?? new Error("The computer's connection ended.");
+      const id = (frame as { id?: unknown }).id;
+      if (id === undefined) {
+        running.push(`${JSON.stringify(frame)}\n`);
+        return undefined;
+      }
+      const key = JSON.stringify(id);
+      const answered = new Promise<unknown>((resolve, reject) => waiting.set(key, { resolve, reject }));
+      // A call given up on is told to the driver, as the stdio client's notifications/cancelled.
+      signal?.addEventListener("abort", () => {
+        if (!waiting.delete(key)) return;
+        running.push(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id } })}\n`);
+      }, { once: true });
+      running.push(`${JSON.stringify(frame)}\n`);
+      return answered;
+    },
+    dispose() {
+      end("MCP client disposed");
+      void bridge?.then((running) => running?.stop("SIGTERM"));
+    },
+  };
 }
 
 const AGENTS_PROXY_FILE = /^agents-proxy\.(?:ts|js|mjs)$/u;
 const HARNESS_PROXY_FILE = /^harness-mcp-proxy\.(?:ts|js|mjs)$/u;
 const CONNECTOR_PROXY_FILE = /^connector-proxy\.(?:ts|js|mjs)$/u;
+const COMPUTER_BRIDGE_FILE = /^(local-computer-proxy|container-mcp)\.(?:ts|js|mjs)$/u;
 
 /** Returns an in-process DirectPiMcp client for OpenMyBot's own agents, harnessMcp and connected-apps built-in proxies, or
- * null for custom servers, localComputer, or test fixtures so Pi falls back to StdioMcp. */
+ * null for custom servers or test fixtures so Pi falls back to StdioMcp. A bridge to this computer or a Local VM is run in
+ * this process too; a VPS container's keeps its own process. */
 export function tryCreateDirectPiMcp(
   def: PiMcpServerSpec,
   truncateText: (text: string) => string,
 ): DirectPiMcp | null {
-  if (def.scope === "custom" || def.scope === "local-computer") return null;
+  if (def.scope === "custom") return null;
   const args = def.args ?? [];
   const env: NodeJS.ProcessEnv = { ...process.env, ...def.env };
-  if (!env.OMB_HARNESS_URL) return null;
   const startupMs = typeof def.startupMs === "number" && Number.isFinite(def.startupMs) && def.startupMs > 0 ? def.startupMs : DEFAULT_STARTUP_MS;
+
+  // A bridge to a computer runs here, and starts the driver (or the container runtime, or ssh) itself: no Node process
+  // of OpenMyBot's stands between this one and it.
+  const script = args.findIndex((arg) => COMPUTER_BRIDGE_FILE.test(basename(arg)));
+  if (script >= 0) {
+    const kind = COMPUTER_BRIDGE_FILE.exec(basename(args[script]!))![1];
+    const rest = args.slice(script + 1);
+    const bridge = bridgeInProcess(async () => {
+      const bridges = await import("../computer-bridges.ts");
+      return kind === "local-computer-proxy" ? bridges.localComputerBridge(env) : bridges.containerBridge(rest, env);
+    });
+    return new DirectPiMcp(bridge.handle, startupMs, truncateText, bridge.dispose);
+  }
+  if (def.scope === "local-computer" || !env.OMB_HARNESS_URL) return null;
 
   if (args.length === 1 && AGENTS_PROXY_FILE.test(basename(args[0]!))) {
     return new DirectPiMcp(agentsMcp(env), startupMs, truncateText);
