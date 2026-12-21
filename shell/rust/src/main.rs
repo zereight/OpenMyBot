@@ -14,7 +14,7 @@ use tao::{
     event_loop::{ControlFlow, EventLoopBuilder},
     window::WindowBuilder,
 };
-use wry::{NewWindowResponse, WebViewBuilder};
+use wry::{NewWindowResponse, PageLoadEvent, WebViewBuilder};
 
 use server::Server;
 
@@ -23,6 +23,7 @@ const USAGE: &str =
 
 enum Wake {
     ServerExited(Option<i32>),
+    LeftApp,
     Quit,
 }
 
@@ -101,7 +102,15 @@ fn main() {
         .with_inner_size(LogicalSize::new(1440.0, 900.0))
         .build(&event_loop)
         .unwrap_or_else(|error| stop_and_fail(error.to_string()));
-    let builder = WebViewBuilder::new().with_new_window_req_handler(|url, _| {
+    let origin = server.origin();
+    let wake = event_loop.create_proxy();
+    let app = origin.clone();
+    let builder = WebViewBuilder::new().with_on_page_load_handler(move |event, url| {
+        if matches!(event, PageLoadEvent::Started) && !links::within(&app, &url) {
+            let _ = wake.send_event(Wake::LeftApp);
+        }
+    });
+    let builder = builder.with_new_window_req_handler(|url, _| {
         match links::external_web_url(&url) {
             Some(url) => {
                 if let Err(error) = Command::new("/usr/bin/open").arg(&url).spawn() {
@@ -118,7 +127,6 @@ fn main() {
         .build(&window)
         .unwrap_or_else(|error| stop_and_fail(error.to_string()));
 
-    let origin = server.origin();
     let held = sign_in::held_for_server(
         webview
             .cookies()
@@ -142,6 +150,14 @@ fn main() {
             }
             | Event::UserEvent(Wake::Quit) => {
                 *control_flow = ControlFlow::Exit;
+            }
+            Event::UserEvent(Wake::LeftApp) => {
+                eprintln!("omb-shell: the window left the app; returning to it");
+                if let Err(error) = webview.load_url(&origin) {
+                    eprintln!("omb-shell: could not return to the app: {error}");
+                    exit_code = 1;
+                    *control_flow = ControlFlow::Exit;
+                }
             }
             Event::UserEvent(Wake::ServerExited(code)) => {
                 eprintln!("omb-shell: the server exited ({code:?})");
