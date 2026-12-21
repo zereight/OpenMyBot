@@ -1,3 +1,4 @@
+pub mod directory;
 pub mod guardrail_log;
 pub mod guardrails;
 pub mod json;

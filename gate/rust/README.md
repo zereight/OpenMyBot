@@ -15,7 +15,8 @@ A Rust port of `server/mcp-gate.ts`, the process that sits between an engine and
 | `OMB_GATE_GUARDRAILS_FILE`: enforced rules, read again for every call | ported |
 | `OMB_GATE_GUARDRAILS_FILE`: log-mode rules, each matching call written to the month's file under the policy's log folder, secrets masked | ported |
 | `OMB_MCP_LIST_CACHE`, `OMB_MCP_LIST_WAIT_MS`: answering the handshake and lists from the server's last answers while it starts | ported |
-| `OMB_GATE_SEARCH`, `OMB_GATE_APPS` | not ported: the gate exits 1 naming the setting |
+| `OMB_GATE_SEARCH` | not ported: the gate exits 1 naming the setting. What it answers with (`src/directory.rs`: when a catalog is searched, `search_tools`, `describe_tool`, `call_tool`) is ported and not connected to the gate yet |
+| `OMB_GATE_APPS` | not ported: the gate exits 1 naming the setting |
 | `OMB_TOOL_SCHEMA_PROFILE`, `OMB_TOOL_LIMIT`, `OMB_TOOL_LIST_SHARE`, `OMB_TOOL_LIST_RECORD` | not ported: the gate exits 1 naming the setting |
 
 A setting that is not ported never degrades to pass-through.
@@ -28,6 +29,7 @@ A setting that is not ported never degrades to pass-through.
 - An object key that looks like an integer keeps its place in what the gate writes; `JSON.parse` moves such keys first. A guardrail reads a call's arguments in `JSON.parse`'s order.
 - A request that waits for a slow server gives up on the gate's own clock, read in whole milliseconds; a wait over 2^31 ms is kept as given, where `setTimeout` fires at once.
 - A log-mode rule's excerpt is cut in UTF-16 units, as `String.prototype.slice` cuts it. A character outside the BMP that the cut would split is dropped; `server/mcp-gate.ts` writes its half as a lone surrogate.
+- A catalog search ranks with the system's `ln` and splits words with the Unicode tables of the `unicode-normalization` crate and of Rust; `server/mcp-directory.ts` uses V8's `Math.log` and ICU. Two tools whose scores differ only in the last bit, or a character one table knows and the other does not, can come back in another order.
 - A guardrail's regex runs on `regress`, an ECMAScript regex engine, over UTF-8. A pattern `new RegExp` accepts and `regress` does not makes the policy invalid, which blocks; a pattern that tells the two halves of a surrogate pair apart can answer differently.
 
 ## Measured
@@ -54,7 +56,7 @@ OMB_GATE_BIN=$PWD/gate/rust/target/release/omb-gate pnpm exec vitest run server/
 node scripts/gate-parity.mjs
 ```
 
-Tool selection, guardrails, the saved lists and the masking of secrets are decided by two implementations until the TypeScript ones are deleted. A vectors file holds the answers both must give, checked on each side:
+Tool selection, guardrails, the saved lists, the masking of secrets and the catalog search are decided by two implementations until the TypeScript ones are deleted. A vectors file holds the answers both must give, checked on each side:
 
 | | TypeScript | Rust |
 |---|---|---|
@@ -63,3 +65,4 @@ Tool selection, guardrails, the saved lists and the masking of secrets are decid
 | `server/mcp-list-front.vectors.json` | `mcp-list-front-vectors.test.ts` checks `mcp-list-front.ts` | `tests/list_front_vectors.rs` checks `src/list_front.rs` |
 | `server/tool-guardrail-log.vectors.json` | `tool-guardrail-log-vectors.test.ts` checks `tool-guardrail-log.ts` | `tests/guardrail_log_vectors.rs` checks `src/guardrail_log.rs` |
 | `shared/redact.vectors.json` | `redact-vectors.test.ts` checks `redact.ts` | `tests/redact_vectors.rs` checks `src/redact.rs` |
+| `server/mcp-directory.vectors.json` | `mcp-directory-vectors.test.ts` checks `mcp-directory.ts` | `tests/directory_vectors.rs` checks `src/directory.rs` |
