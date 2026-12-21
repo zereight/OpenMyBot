@@ -17,7 +17,7 @@ import { mountChatTools, type ChatToolSession } from "./drivers/chat-mcp-tools.t
 import { buildMcpServers } from "./drivers/pi-mcp-servers.ts";
 import { turnStdioMcpServers } from "./drivers/turn-mcp.ts";
 import { gateServer } from "./mcp-gate-config.ts";
-import { SPAWNED_PROXIES } from "./proxy-paths.ts";
+import { MCP_GATE } from "./proxy-paths.ts";
 import { waitForExit } from "./testing/cleanup.ts";
 import { childEnv } from "./testing/omb-env.ts";
 
@@ -113,14 +113,14 @@ describe("every mount that puts a selection in front of the agents server", () =
 
   it("the ACP mounts start it unbridged, and bridged as built without one", () => {
     const gated = turnStdioMcpServers(turn(DENY_VM)).find((server) => server.name === "agents")!;
-    expect(gated.args).toEqual([SPAWNED_PROXIES.mcpGate]);
+    expect(gated.command).toBe(MCP_GATE);
     expect(upstreamOf(gated).env[TOOL_BRIDGE_ENV]).toBe("0");
     expect(turnStdioMcpServers(turn()).find((server) => server.name === "agents")!.env[TOOL_BRIDGE_ENV]).toBe("1");
   });
 
   it("Pi's mount starts it unbridged, and bridged as built without one", () => {
     const gated = buildMcpServers(turn(DENY_VM))!.agents as Server;
-    expect(gated.args).toEqual([SPAWNED_PROXIES.mcpGate]);
+    expect(gated.command).toBe(MCP_GATE);
     expect(upstreamOf(gated).env[TOOL_BRIDGE_ENV]).toBe("0");
     expect((buildMcpServers(turn())!.agents as Server).env[TOOL_BRIDGE_ENV]).toBe("1");
   });
@@ -212,8 +212,8 @@ describe("the gate and the proxy as processes", () => {
     // Not reachable through gateServer any more. Started by hand, as a mount
     // that forgot would start it.
     const forgetful = (toolScope: ToolScope): Server => ({
-      command: process.execPath,
-      args: [SPAWNED_PROXIES.mcpGate],
+      command: MCP_GATE,
+      args: [],
       env: { OMB_GATE_NAME: "agents", OMB_GATE_UPSTREAM: JSON.stringify(BRIDGED), OMB_GATE_BUDGET: "0", OMB_GATE_TOOL_SCOPE: JSON.stringify(toolScope) },
     });
     await withServer(forgetful(DENY_VM), async (ask) => {

@@ -9,6 +9,7 @@ import { buildMcpServers } from "./drivers/pi-mcp-servers.ts";
 import { turnStdioMcpServers } from "./drivers/turn-mcp.ts";
 import { appMountFor, gateServer, mcpStdioServer } from "./mcp-gate-config.ts";
 import type { McpAppReport } from "./mcp-app-observer.ts";
+import { MCP_GATE } from "./proxy-paths.ts";
 
 const FAKE_APP = fileURLToPath(new URL("./testing/fake-stdio-app-server.ts", import.meta.url));
 const HARNESS = "http://127.0.0.1:8799";
@@ -39,7 +40,7 @@ describe("the shared decision", () => {
 
   it("gates a command app server with no budget or selection, and puts its settings in a private record when asked", () => {
     const gated = gateServer({ name: "board", server: board, threadId: "t", budget: 0, apps: mount("board") })!;
-    expect(gated.args[0]).toContain("mcp-gate");
+    expect(gated.command).toBe(MCP_GATE);
     expect(env(gated, "OMB_GATE_APPS")).toEqual(mount("board"));
     expect(env(gated, "OMB_GATE_UPSTREAM")).toEqual(board);
     expect(gated.env).not.toHaveProperty("OMB_GATE_TOOL_SCOPE");
@@ -57,7 +58,7 @@ describe("the shared decision", () => {
     expect(env(proxy, "OMB_REMOTE_MCP_APPS")).toEqual(mount("draw"));
     expect(env(proxy, "OMB_REMOTE_MCP_DIRECTORY")).toEqual({ name: "draw" });
     const gated = gateServer({ name: "draw", server: draw, threadId: "t", budget: 0, toolScope: { allow: ["mcp:draw:*"] }, apps: mount("draw") })!;
-    expect(gated.args[0]).toContain("mcp-gate");
+    expect(gated.command).toBe(MCP_GATE);
     expect(gated.env).not.toHaveProperty("OMB_GATE_APPS");
     expect(env(env(gated, "OMB_GATE_UPSTREAM"), "OMB_REMOTE_MCP_APPS")).toEqual(mount("draw"));
   });
@@ -73,7 +74,7 @@ describe("the shared decision", () => {
 describe("the ACP family and Muse Code (turn-mcp.ts)", () => {
   it("mounts a command app server behind an observing gate and a URL one behind an observing proxy; the rest as before", () => {
     const servers = Object.fromEntries(turnStdioMcpServers(turn()).map((server) => [server.name, server]));
-    expect(servers.board!.args[0]).toContain("mcp-gate");
+    expect(servers.board!.command).toBe(MCP_GATE);
     expect(env(servers.board, "OMB_GATE_APPS")).toEqual(mount("board"));
     expect(servers.draw!.args[0]).toContain("mcp-remote-proxy");
     expect(env(servers.draw, "OMB_REMOTE_MCP_APPS")).toEqual(mount("draw"));

@@ -369,6 +369,7 @@ Any desktop build can also open the bots of another Windows, macOS, or Ubuntu co
 ```sh
 git clone https://github.com/milind-soni/OpenMausBot && cd OpenMyBot
 pnpm install
+pnpm build:gate     # the MCP gate (gate/rust); needs Rust's cargo
 
 pnpm dev:server    # harness server → 127.0.0.1:8799
 pnpm dev           # app → http://127.0.0.1:5199

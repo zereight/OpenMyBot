@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parseToolScope, type ToolScope } from "../shared/tool-scope.ts";
 
@@ -7,7 +8,7 @@ import { unbridgedServer } from "./drivers/agents-bridge.ts";
 import { GATE_APPS_ENV, REMOTE_MCP_APPS_ENV, type AppMount } from "./mcp-app-observer.ts";
 import { DEFAULT_RESULT_BUDGET, QUERY_TOOL_NAME } from "./mcp-trim.ts";
 import { REMOTE_MCP_CONFIG_ENV, remoteMcpSpec } from "./mcp-http.ts";
-import { SPAWNED_PROXIES } from "./proxy-paths.ts";
+import { MCP_GATE, SPAWNED_PROXIES } from "./proxy-paths.ts";
 import { TOOL_SCHEMA_PROFILE_ENV, type ToolSchemaProfileId } from "./tool-schema-profile.ts";
 
 export type { AppMount } from "./mcp-app-observer.ts";
@@ -234,9 +235,10 @@ export function gateServer(input: {
   if (input.configEnvName && ((!restricted && !(apps && !remote) && !ownSearch) || !/^OMB_GATE_CONFIG_[a-f0-9]{64}$/.test(input.configEnvName))) {
     throw new Error("Invalid private MCP gate configuration.");
   }
+  if (!existsSync(MCP_GATE)) throw new Error(`The MCP gate is not built (${MCP_GATE}). Build it: pnpm build:gate (needs Rust's cargo).`);
   return {
-    command: input.execPath ?? process.execPath,
-    args: [SPAWNED_PROXIES.mcpGate, ...(input.configEnvName ? ["--config-env", input.configEnvName] : [])],
+    command: MCP_GATE,
+    args: input.configEnvName ? ["--config-env", input.configEnvName] : [],
     env: {
       ...input.nodeEnv,
       ...(schemaProfile ? { [TOOL_SCHEMA_PROFILE_ENV]: schemaProfile } : {}),
@@ -250,10 +252,10 @@ export function gateServer(input: {
  * server's own tools still ask. A mount that replaced a gate (a harness server shadowing a project one) has none. */
 export function gateQueryTools(servers: Readonly<Record<string, unknown>>): string[] {
   return Object.entries(servers).flatMap(([name, spec]) => {
-    const { args, env } = (spec ?? {}) as { args?: unknown; env?: Record<string, string> };
-    if (!Array.isArray(args) || args[0] !== SPAWNED_PROXIES.mcpGate) return [];
+    const { command, args, env } = (spec ?? {}) as { command?: unknown; args?: unknown; env?: Record<string, string> };
+    if (command !== MCP_GATE || !Array.isArray(args)) return [];
     let config: Record<string, unknown> | undefined = env;
-    if (args[1] === "--config-env") try { config = JSON.parse(env?.[String(args[2])] ?? "{}"); } catch { return []; }
+    if (args[0] === "--config-env") try { config = JSON.parse(env?.[String(args[1])] ?? "{}"); } catch { return []; }
     return Number(config?.OMB_GATE_BUDGET) > 0 ? [`mcp__${name}__${QUERY_TOOL_NAME}`] : [];
   });
 }

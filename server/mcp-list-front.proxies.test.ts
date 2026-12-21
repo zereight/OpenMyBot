@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { gatedLocalComputer } from "./local-computer.ts";
 import { LIST_CACHE_ENV, LIST_WAIT_ENV, writeListRecord, type ListRecord } from "./mcp-list-front.ts";
-import { SPAWNED_PROXIES } from "./proxy-paths.ts";
+import { MCP_GATE, SPAWNED_PROXIES } from "./proxy-paths.ts";
 
 /** A server that answers nothing until `$RELEASE` exists, then answers as a small MCP server would; `$EXIT_ON_RELEASE`
  * makes it exit instead. Every frame it gets is appended to `$FRAMES`. */
@@ -40,7 +40,6 @@ createInterface({ input: process.stdin }).on("line", (line) => { const msg = JSO
 `;
 
 const tool = (name: string) => ({ name, description: name, inputSchema: { type: "object", properties: {} } });
-const RUST_GATE = process.env.OMB_GATE_BIN;
 let dir: string;
 let proc: ChildProcessWithoutNullStreams | undefined;
 let http: Server | undefined;
@@ -91,7 +90,7 @@ describe("the gate in front of a person's own server", () => {
   const gate = (file: string, env: Record<string, string> = {}, more: Record<string, string> = {}) => {
     const upstream = { command: process.execPath, args: ["-e", HELD_SERVER], env: { FRAMES: join(dir, "frames"), RELEASE: join(dir, "release"), ...env } };
     const settings = { OMB_GATE_NAME: "mine", OMB_GATE_UPSTREAM: JSON.stringify(upstream), OMB_GATE_BUDGET: "0", OMB_GATE_SEARCH: "auto", [LIST_CACHE_ENV]: file, ...more };
-    return RUST_GATE ? client(RUST_GATE, [], settings) : client(process.execPath, ["--experimental-strip-types", SPAWNED_PROXIES.mcpGate], settings);
+    return client(MCP_GATE, [], settings);
   };
   const upstreamFrames = () => (existsSync(join(dir, "frames")) ? readFileSync(join(dir, "frames"), "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line)) : []);
 

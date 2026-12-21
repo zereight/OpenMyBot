@@ -801,7 +801,7 @@ describe("what the prompt builder and the Activity log load", () => {
       const result = await build({ entryPoints: [join(here, entry)], bundle: true, platform: "node", format: "esm", write: false, metafile: true, logLevel: "silent", packages: "external" });
       return Object.keys(result.metafile.inputs);
     };
-    for (const entry of ["system-prompt.ts", "activity.ts", "agents-bridge-names.ts", "mcp-gate.ts", "drivers/agents-proxy.ts"]) {
+    for (const entry of ["system-prompt.ts", "activity.ts", "agents-bridge-names.ts", "drivers/agents-proxy.ts"]) {
       const inputs = await loaded(entry);
       const drivers = inputs.filter((input) => /server\/drivers\/(claude|codex|pi|openai-chat|muse-code)\.ts$|server\/drivers\/acp\/|agents-bridge-switch\.ts$/.test(input));
       expect(drivers, entry).toEqual([]);

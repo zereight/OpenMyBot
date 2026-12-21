@@ -10,6 +10,9 @@ export function resolveProxy(relative: string): string {
   return existsSync(source) ? source : join(SERVER_ROOT, `${relative}.js`);
 }
 
+const PACKAGED_GATE = join(SERVER_ROOT, "..", "omb-gate");
+export const MCP_GATE = existsSync(PACKAGED_GATE) ? PACKAGED_GATE : join(SERVER_ROOT, "..", "gate", "rust", "target", "release", "omb-gate");
+
 export const SPAWNED_PROXIES = {
   harnessMcp: resolveProxy("harness-mcp-proxy"),
   localComputer: resolveProxy("local-computer-proxy"),
@@ -18,7 +21,6 @@ export const SPAWNED_PROXIES = {
   agents: resolveProxy("drivers/agents-proxy"),
   dweb: resolveProxy("drivers/dweb-proxy"),
   connectors: resolveProxy("connector-proxy"),
-  mcpGate: resolveProxy("mcp-gate"),
   mcpRemote: resolveProxy("mcp-remote-proxy"),
   phone: resolveProxy("drivers/phone-proxy"),
   chatgptPlanToken: resolveProxy("drivers/chatgpt-plan-token-command"),

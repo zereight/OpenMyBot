@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { DATA_TOOLS } from "../data/tools.ts";
 import { ToolDirectory, type CatalogTool } from "../mcp-directory.ts";
 import { fitToolList } from "../mcp-tool-schema.ts";
-import { SPAWNED_PROXIES } from "../proxy-paths.ts";
+import { MCP_GATE, SPAWNED_PROXIES } from "../proxy-paths.ts";
 import { TOOL_SHARE_HEADER } from "../routes/own-mcp-http-path.ts";
 import { cliDrops } from "../testing/cli-tool-drop.ts";
 import { whopLikeCatalog } from "../testing/whop-like-catalog.ts";
@@ -44,7 +44,7 @@ const harness = (kind: string): Stdio => ({ name: kind, command: process.execPat
   env: pairs({ OMB_HARNESS_URL: HARNESS, [`OMB_MCP_TOKEN_${kind.toUpperCase()}`]: `${kind}-capability`, [TOOL_SCHEMA_PROFILE_ENV]: "gemini" }) });
 const relay = (name: string, script: string): Stdio => ({ name, command: process.execPath, args: [script], env: pairs({ OMB_BOT_ID: "b1", [TOOL_SCHEMA_PROFILE_ENV]: "gemini" }) });
 const composio = relay("composio", SPAWNED_PROXIES.connectors);
-const workspace = relay("workspace", SPAWNED_PROXIES.mcpGate);
+const workspace: Stdio = { ...relay("workspace", "unused"), command: MCP_GATE, args: [] };
 /** The same server behind a gate that names its upstream, so it can be served through a tool search. */
 const searchableWorkspace: Stdio = { ...workspace, env: [...workspace.env, { name: "OMB_GATE_UPSTREAM", value: "{}" }] };
 
@@ -328,7 +328,7 @@ describe("the session's tool budget over every server", () => {
       },
     } as SendTurnInput;
     const built = acpMcpServers(turn, { engine: "antigravityAgent" });
-    expect(built.every((server) => "command" in server && server.args[0] === SPAWNED_PROXIES.mcpGate)).toBe(true);
+    expect(built.every((server) => "command" in server && server.command === MCP_GATE)).toBe(true);
     const sent = acpSessionMcpServers(built, "advertised", { agentInfo: { name: "Antigravity ACP Server" } }, antigravityCliTakesHttpMcp, antigravityCliToolBudget);
     const share = (name: string) => Number(envOf(sent.find((server) => server.name === name)!)[TOOL_LIST_SHARE_ENV]);
     for (const [name, tools] of Object.entries(OWN)) expect(share(name)).toBeGreaterThanOrEqual(toolListFloorBytes(tools));

@@ -1334,7 +1334,7 @@ fn start() {
             Ok(mount) => AppObserver::new(mount),
             Err(MountError::Invalid) => fail("invalid MCP apps configuration"),
             Err(MountError::Https) => fail(
-                "an https harness URL in OMB_GATE_APPS is not ported to the Rust gate; this mount needs server/mcp-gate.ts",
+                "an https harness URL in OMB_GATE_APPS is not supported; the app serves its harness on http://127.0.0.1",
             ),
         }
     });

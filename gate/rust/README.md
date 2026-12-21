@@ -1,8 +1,8 @@
 # `omb-gate` (Rust)
 
-A Rust port of `server/mcp-gate.ts`, the process that sits between an engine and each stdio MCP server. It is **not wired into the app**: nothing spawns it yet. It grows here until it answers everything `server/mcp-gate.ts` answers, then replaces it. macOS on Apple silicon is the only target.
+The process that sits between an engine and each stdio MCP server: `gateServer()` in `server/mcp-gate-config.ts` starts it from `gate/rust/target/release/omb-gate` in a checkout (`pnpm build:gate`) and from `Contents/Resources/omb-gate` in the packaged app. It replaced `server/mcp-gate.ts`. macOS on Apple silicon is the only target.
 
-## What is ported
+## What it does
 
 | | Status |
 |---|---|
@@ -23,9 +23,9 @@ A Rust port of `server/mcp-gate.ts`, the process that sits between an engine and
 | `OMB_TOOL_LIST_SHARE`: the list fitted into the session's share in bytes (schemas compacted, annotations, parameter and tool descriptions shortened, nested fields left out, then the largest tools left out) | ported |
 | `OMB_TOOL_LIST_RECORD`: the list as relayed, kept for the next session to size the share | ported |
 
-Every setting `server/mcp-gate.ts` reads is read. What is not ported never degrades to pass-through.
+Every setting `server/mcp-gate.ts` read is read.
 
-## Known differences from `server/mcp-gate.ts`
+## Differences from `server/mcp-gate.ts`, which it replaced
 
 - `query_result` answers list object keys alphabetically (the `jmespath` crate keeps objects in a `BTreeMap`), so `keys(@)` and projected records come back in another order. The JMESPath error wording differs too.
 - A held result is kept as its text and parsed when queried; `server/mcp-gate.ts` keeps the parsed value.
@@ -57,17 +57,11 @@ cargo test --manifest-path gate/rust/Cargo.toml
 cargo fmt --manifest-path gate/rust/Cargo.toml --check
 cargo clippy --manifest-path gate/rust/Cargo.toml --all-targets -- -D warnings
 
-# The gate's own tests, run against the Rust binary.
-OMB_GATE_BIN=$PWD/gate/rust/target/release/omb-gate pnpm exec vitest run server/mcp-gate.test.ts server/mcp-list-front.proxies.test.ts
-
-# The same generated frames through both gates, compared byte for byte.
-node scripts/gate-parity.mjs
-
-# The same conversation through both gates under each OMB_GATE_SEARCH, OMB_TOOL_LIMIT, OMB_TOOL_SCHEMA_PROFILE, OMB_TOOL_LIST_SHARE and OMB_GATE_APPS setting: answers, what the upstream received, the recorded lists, the app reports posted, exit code.
-node scripts/gate-search-parity.mjs
+# The gate's own tests start the built binary.
+pnpm exec vitest run server/mcp-gate.test.ts server/mcp-gate-lifetime.test.ts server/mcp-list-front.proxies.test.ts
 ```
 
-Tool selection, guardrails, the saved lists, the masking of secrets, the catalog search, the fitting of schemas and lists and the app reports are decided by two implementations until the TypeScript ones are deleted. A vectors file holds the answers both must give, checked on each side:
+Tool selection, guardrails, the saved lists, the masking of secrets, the catalog search, the fitting of schemas and lists and the app reports are decided by two implementations: this gate, and the TypeScript modules the server and its other proxies still use. A vectors file holds the answers both must give, checked on each side:
 
 | | TypeScript | Rust |
 |---|---|---|

@@ -11,6 +11,7 @@ import { autoCompactWindow, hookTokenFile } from "./claude.ts";
 import { DEFER_TOOLS_ENV } from "./agents-claude-defer.ts";
 import { OWN_MCP_HTTP_ENV } from "./own-mcp-http.ts";
 import { dumpedPid, personalMemory, useClaudeTurns } from "../testing/claude-driver-turns.ts";
+import { MCP_GATE } from "../proxy-paths.ts";
 describe("ClaudeDriver turns (fake CLI)", () => {
   const fx = useClaudeTurns();
 
@@ -810,7 +811,7 @@ describe("ClaudeDriver turns (fake CLI)", () => {
     expect(JSON.parse(proxy.env.OMB_REMOTE_MCP_SERVER)).toEqual(draw);
     expect(JSON.parse(proxy.env.OMB_REMOTE_MCP_APPS)).toEqual({ server: "draw", harnessUrl: "http://127.0.0.1:8799", token: "comms-fixture", extension: true });
     const gate = seen.mcpConfig.mcpServers.board;
-    expect(gate.args[0]).toContain("mcp-gate");
+    expect(gate.command).toBe(MCP_GATE);
     expect(JSON.parse(gate.env.OMB_GATE_APPS)).toMatchObject({ server: "board", extension: true });
     expect(JSON.stringify(seen.argv)).not.toContain("tok-draw");
     expect(JSON.stringify(seen.argv)).not.toContain("comms-fixture");
@@ -838,7 +839,7 @@ describe("ClaudeDriver turns (fake CLI)", () => {
     });
     await fx.recorder.until((e) => e.type === "turn.completed");
     const docs = JSON.parse(readFileSync(dump, "utf8")).mcpConfig.mcpServers.docs;
-    expect(docs.args[0]).toContain("mcp-gate");
+    expect(docs.command).toBe(MCP_GATE);
     expect(docs.env).not.toHaveProperty("OMB_GATE_DIRECTORY");
     const upstream = JSON.parse(docs.env.OMB_GATE_UPSTREAM);
     expect(upstream.args[0]).toContain("mcp-remote-proxy");

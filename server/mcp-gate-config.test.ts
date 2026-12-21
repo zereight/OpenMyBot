@@ -5,6 +5,7 @@ import {
   UNGATED_MCP_OUTPUT_TOKENS,
 } from "./mcp-gate-config.ts";
 import { DEFAULT_RESULT_BUDGET } from "./mcp-trim.ts";
+import { MCP_GATE } from "./proxy-paths.ts";
 
 const server = { command: "example-mcp", args: ["--stdio"], env: { TOKEN: "disposable-test-token" } };
 const input = { name: "notes", server, threadId: "disposable-thread", budget: 0 };
@@ -121,7 +122,7 @@ describe("tool directory configuration", () => {
   it("puts a scoped directory inside the gate, which looks through call_tool", () => {
     const scope = { allow: ["mcp:whop:payments_list"] };
     const gated = gateServer({ name: "whop", server: remote, threadId: "disposable-thread", budget: 0, toolScope: scope, directory: true })!;
-    expect(gated.args[0]).toContain("mcp-gate");
+    expect(gated.command).toBe(MCP_GATE);
     expect(gated.env.OMB_GATE_DIRECTORY).toBe("1");
     const upstream = JSON.parse(gated.env.OMB_GATE_UPSTREAM);
     expect(upstream.args[0]).toContain("mcp-remote-proxy");

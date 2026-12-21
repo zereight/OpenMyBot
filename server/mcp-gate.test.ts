@@ -1,12 +1,12 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { once } from "node:events";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { MCP_GATE } from "./proxy-paths.ts";
 import { removeTempDir } from "./testing/cleanup.ts";
 import { createPageSchema } from "./testing/oversized-tool-schema.ts";
 import { TOOL_LIMIT_ENV } from "./tool-count-limit.ts";
@@ -14,9 +14,6 @@ import { definitionListBytes, type ListedTool } from "./tool-list-budget.ts";
 import { TOOL_LIST_RECORD_ENV, TOOL_LIST_SHARE_ENV } from "./tool-list-share.ts";
 import { schemaBytes, TOOL_SCHEMA_PROFILE_ENV } from "./tool-schema-profile.ts";
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const RUST_GATE = process.env.OMB_GATE_BIN;
-const GATE = RUST_GATE ? [RUST_GATE] : [process.execPath, "--experimental-strip-types", "--no-warnings", join(HERE, "mcp-gate.ts")];
 
 /** Answers tools/call with whatever its script says and echoes anything else, to prove pass-through. */
 const UPSTREAM = `
@@ -90,7 +87,7 @@ describe("mcp-gate", () => {
     writeFileSync(script, JSON.stringify(reply));
     const upstreamJs = join(scratch, "upstream.cjs");
     writeFileSync(upstreamJs, source);
-    gate = spawn(GATE[0]!, [...GATE.slice(1), ...args], {
+    gate = spawn(MCP_GATE, args, {
       stdio: ["pipe", "pipe", "pipe"],
       env: {
         ...process.env,
@@ -385,7 +382,7 @@ describe("mcp-gate", () => {
     writeFileSync(script, JSON.stringify({ content: [{ type: "text", text: "ok" }] }));
     const upstreamJs = join(scratch, "upstream.cjs");
     writeFileSync(upstreamJs, UPSTREAM);
-    gate = spawn(GATE[0]!, GATE.slice(1), {
+    gate = spawn(MCP_GATE, [], {
       stdio: ["pipe", "pipe", "pipe"],
       env: {
         ...process.env,

@@ -1,11 +1,10 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-const GATE = join(dirname(fileURLToPath(import.meta.url)), "mcp-gate.ts");
+import { MCP_GATE } from "./proxy-paths.ts";
 
 /** A server behind a launcher, as `npx <package>` runs one: the launcher passes no signal on, and the server ignores the
  * end of its input. */
@@ -39,7 +38,7 @@ describe.skipIf(process.platform === "win32")("mcp-gate and the processes it sta
     const server = join(scratch, "server.cjs");
     const pidFile = join(scratch, "server.pid");
     writeFileSync(server, SERVER);
-    gate = spawn(process.execPath, ["--experimental-strip-types", "--no-warnings", GATE], {
+    gate = spawn(MCP_GATE, [], {
       stdio: ["pipe", "pipe", "pipe"],
       env: {
         ...process.env,

@@ -15,6 +15,7 @@ import { encodeInjectId, localHost } from "./local-inject.ts";
 import { piSessionDir } from "./pi-session.ts";
 import { buildMcpServers } from "./pi-mcp-servers.ts";
 import { agentsStartupMs } from "./chat-mcp-tools.ts";
+import { MCP_GATE } from "../proxy-paths.ts";
 import {
   applyPiLocalCatalog,
   decodePiFrame,
@@ -181,9 +182,9 @@ describe("buildMcpServers", () => {
     const servers = buildMcpServers({ threadId: "t", text: "hi", integrations: {
       custom: { motion: { ...url }, shop: { ...url } },
       customResultBudgets: { motion: 40_000 },
-    } }) as Record<string, { args: string[]; env: Record<string, string> }>;
+    } }) as Record<string, { command: string; args: string[]; env: Record<string, string> }>;
     expect(servers.motion.env.OMB_GATE_BUDGET).toBe("40000");
-    expect(servers.motion.args[0]).toContain("mcp-gate");
+    expect(servers.motion.command).toBe(MCP_GATE);
     expect(servers.shop.env).not.toHaveProperty("OMB_GATE_BUDGET");
     expect(servers.shop.args[0]).toContain("mcp-remote-proxy");
   });
@@ -230,9 +231,9 @@ describe("buildMcpServers", () => {
     expect(JSON.stringify(mounted.args)).not.toContain("disposable-pi-token");
     expect(servers?.notes).not.toHaveProperty("directory");
     const toolScope = { allow: ["mcp:whop:*"], deny: ["mcp:whop:payments_create"] };
-    const scoped = buildMcpServers({ threadId: "t", text: "hi", toolScope, integrations: { custom: { whop } } })?.whop as { args: string[]; env: Record<string, string> };
+    const scoped = buildMcpServers({ threadId: "t", text: "hi", toolScope, integrations: { custom: { whop } } })?.whop as { command: string; args: string[]; env: Record<string, string> };
     expect(scoped).toMatchObject({ directory: true });
-    expect(scoped.args[0]).toContain("mcp-gate");
+    expect(scoped.command).toBe(MCP_GATE);
     expect(scoped.env.OMB_GATE_DIRECTORY).toBe("1");
     expect(JSON.parse(JSON.parse(scoped.env.OMB_GATE_UPSTREAM).env.OMB_REMOTE_MCP_DIRECTORY)).toEqual({ name: "whop", toolScope });
   });

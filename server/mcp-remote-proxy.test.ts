@@ -11,7 +11,7 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 
 import { CALL_TOOL, DESCRIBE_TOOL, INSTRUCTIONS_CHARS, SEARCH_TOOL, SIGNATURE_CHARS } from "./mcp-directory.ts";
 import { gateServer, mcpStdioServer } from "./mcp-gate-config.ts";
-import { SERVER_ROOT } from "./proxy-paths.ts";
+import { MCP_GATE, SERVER_ROOT } from "./proxy-paths.ts";
 import { removeTempDir } from "./testing/cleanup.ts";
 import { startFakeHttpMcp, type FakeHttpMcp } from "./testing/fake-http-mcp-server.ts";
 import { makeTestTls, TEST_TLS_HOST } from "./testing/test-tls.ts";
@@ -105,6 +105,9 @@ async function remoteFixture(mode: "http" | "event-stream" | "sse", options: { s
   };
 }
 
+const launchArgs = (descriptor: { command: string; args?: string[] }) =>
+  descriptor.command === MCP_GATE ? descriptor.args ?? [] : ["--experimental-strip-types", "--no-warnings", ...(descriptor.args ?? [])];
+
 describe("scoped remote MCP subprocess", () => {
   let child: ChildProcessWithoutNullStreams | undefined;
   let fixture: Awaited<ReturnType<typeof remoteFixture>> | undefined;
@@ -116,7 +119,7 @@ describe("scoped remote MCP subprocess", () => {
   function start(descriptor: NonNullable<ReturnType<typeof gateServer>>) {
     lines = [];
     stderr = "";
-    child = spawn(descriptor.command, ["--experimental-strip-types", "--no-warnings", ...descriptor.args], {
+    child = spawn(descriptor.command, launchArgs(descriptor), {
       stdio: "pipe", env: { ...process.env, ...descriptor.env },
     });
     child.stderr.on("data", (chunk) => { stderr += chunk.toString(); });
@@ -387,9 +390,8 @@ describe("scoped remote MCP subprocess", () => {
   it("runs the shipped helpers without a TypeScript source tree", async () => {
     fixture = await remoteFixture("http");
     scratch = mkdtempSync(join(tmpdir(), "omb-remote-bundle-"));
-    await build({ entryPoints: ["mcp-gate.ts", "mcp-remote-proxy.ts"].map((name) => join(SERVER_ROOT, name)), outdir: scratch, bundle: true, platform: "node", format: "esm", logLevel: "silent" });
+    await build({ entryPoints: [join(SERVER_ROOT, "mcp-remote-proxy.ts")], outdir: scratch, bundle: true, platform: "node", format: "esm", logLevel: "silent" });
     const gated = gateServer({ name: "notes", server: fixture.spec, budget: 0, threadId: "fixture", toolScope: { allow: ["mcp:notes:read"] } })!;
-    gated.args = [join(scratch, "mcp-gate.js")];
     const upstream = JSON.parse(gated.env.OMB_GATE_UPSTREAM);
     upstream.args = [join(scratch, "mcp-remote-proxy.js")];
     gated.env.OMB_GATE_UPSTREAM = JSON.stringify(upstream);
@@ -416,7 +418,7 @@ describe("remote MCP tool directory", () => {
     frames = [];
     nextId = 1;
     arrived = () => {};
-    child = spawn(descriptor.command, ["--experimental-strip-types", "--no-warnings", ...(descriptor.args ?? [])], {
+    child = spawn(descriptor.command, launchArgs(descriptor), {
       stdio: "pipe", env: { ...inherited, ...descriptor.env },
     });
     createInterface({ input: child.stdout }).on("line", (line) => { frames.push(JSON.parse(line)); arrived(); });

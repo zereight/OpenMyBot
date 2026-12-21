@@ -1,7 +1,7 @@
 // A Cloud home's full tool results (tool-results/<thread>/) are swept on a timer: every file older than a day goes.
 //
-// Two writers share each conversation's folder. The MCP gate (mcp-gate.ts) saves a large result there and hands the
-// model the path; it already removes its folder's files older than SPILL_MAX_AGE_MS (a day), but only when a gate
+// Two writers share each conversation's folder. The MCP gate (gate/rust) saves a large result there and hands the
+// model the path; it already removes its folder's files older than SPILL_MAX_AGE (a day), but only when a gate
 // starts in that conversation. The engine hook (index.ts, tool-result-spill.ts) saves each tool's full output as
 // <hash>.txt; nothing reads those back (a row keeps only `fullResult: true`). So the same one-day rule, run for every
 // conversation, removes nothing a turn or the person still reads.
@@ -19,7 +19,7 @@ import { setImmediate as yieldNow, setTimeout as sleep } from "node:timers/promi
 
 export type ToolResultsSweepMode = "off" | "report" | "on";
 
-/** The MCP gate's own age for its saved results (mcp-gate.ts SPILL_MAX_AGE_MS). */
+/** The MCP gate's own age for its saved results (gate/rust/src/main.rs SPILL_MAX_AGE). */
 export const MAX_AGE_MS = 24 * 60 * 60_000;
 /** Past this, the hook's outputs younger than a day go too, oldest first. */
 export const CAP_BYTES = 1024 ** 3;

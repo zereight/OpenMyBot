@@ -16,6 +16,7 @@ import {
 } from "./mcp-app-observer.ts";
 import { gateServer, mcpStdioServer, type StdioServer } from "./mcp-gate-config.ts";
 import { RemoteMcpClient } from "./mcp-http.ts";
+import { MCP_GATE } from "./proxy-paths.ts";
 import { removeTempDir } from "./testing/cleanup.ts";
 import { startFakeHttpMcp, type FakeHttpMcp, type FakeHttpMcpTool } from "./testing/fake-http-mcp-server.ts";
 
@@ -122,7 +123,7 @@ describe("the observer in a process", () => {
   });
 
   const start = (descriptor: StdioServer | { command: string; args: string[]; env: Record<string, string> }) => {
-    child = spawn(descriptor.command, ["--experimental-strip-types", "--no-warnings", ...(descriptor.args ?? [])], { stdio: "pipe", env: { ...process.env, ...descriptor.env } });
+    child = spawn(descriptor.command, descriptor.command === MCP_GATE ? descriptor.args ?? [] : ["--experimental-strip-types", "--no-warnings", ...(descriptor.args ?? [])], { stdio: "pipe", env: { ...process.env, ...descriptor.env } });
     const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
     const ask = async (id: number, method: string, params?: unknown): Promise<Reply> => {
       child!.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, ...(params ? { params } : {}) })}\n`);

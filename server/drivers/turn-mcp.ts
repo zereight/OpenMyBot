@@ -5,6 +5,7 @@ import { canUseMcpServer } from "../../shared/tool-scope.ts";
 import { harnessMcpTokenEnv } from "../harness-mcp-token.ts";
 import { TEXT_ONLY_TOOLS_ENV } from "../mcp-text-only.ts";
 import { appMountFor, gateServer, mcpStdioServer, type AppMount } from "../mcp-gate-config.ts";
+import { MCP_GATE } from "../proxy-paths.ts";
 import { AGENTS_ENV_HEADER, OWN_MCP_HTTP_PATH, TOOL_SHARE_HEADER } from "../routes/own-mcp-http-path.ts";
 import { toolListShare } from "../tool-list-budget.ts";
 import { TOOL_SCHEMA_PROFILE_ENV, toolSchemaProfileFor, type ToolSchemaProfileId } from "../tool-schema-profile.ts";
@@ -71,7 +72,7 @@ export function turnStdioMcpServers(turn: SendTurnInput, options: { schemaProfil
 }
 
 /** OpenMyBot's proxies and gates that cap their list at OMB_TOOL_LIMIT. */
-const LIMITING_PROXY = /(?:^|[\\/])(?:agents-proxy|harness-mcp-proxy|connector-proxy|mcp-gate|mcp-remote-proxy)\.[jt]s$/;
+const LIMITING_PROXY = /(?:^|[\\/])(?:agents-proxy|harness-mcp-proxy|connector-proxy|mcp-remote-proxy)\.[jt]s$/;
 
 /** Each server's share of `budget` tools in its environment, the agents server's whole list first; a server that would
  * not read its share goes behind a gate that does. */
@@ -81,7 +82,7 @@ function withToolShares(servers: TurnStdioMcpServer[], turn: SendTurnInput, budg
     ? { name: server.name, tools: agentsToolList(agents.env).listed.length } : { name: server.name }), budget);
   return servers.map((server) => {
     const share = { [TOOL_LIMIT_ENV]: String(shares.get(server.name) ?? 0) };
-    if (server.args.some((arg) => LIMITING_PROXY.test(arg))) return { ...server, env: { ...server.env, ...share } };
+    if (server.command === MCP_GATE || server.args.some((arg) => LIMITING_PROXY.test(arg))) return { ...server, env: { ...server.env, ...share } };
     const gated = gateServer({ name: server.name, server: { command: server.command, args: server.args, env: server.env },
       threadId: turn.threadId, budget: 0, nodeEnv: { ELECTRON_RUN_AS_NODE: "1" }, limitsTools: true });
     if (!gated) throw new Error("A tool limit requires an MCP gate.");

@@ -10,7 +10,7 @@ import { CLOUD_COMPUTER_TOOLS } from "../cloud-computer-tools.ts";
 import { DATA_TOOLS } from "../data/tools.ts";
 import { EMAIL_TOOLS } from "../email/tools.ts";
 import { PHONE_TOOLS } from "../phones/tools.ts";
-import { SPAWNED_PROXIES } from "../proxy-paths.ts";
+import { MCP_GATE, SPAWNED_PROXIES } from "../proxy-paths.ts";
 import { AGENTS_ENV_HEADER, TOOL_SHARE_HEADER } from "../routes/own-mcp-http-path.ts";
 import { cliDrops } from "../testing/cli-tool-drop.ts";
 import {
@@ -213,7 +213,7 @@ describe("on Antigravity, beside the Gemini engines' schema profile", () => {
 
   it("starts from the gemini profile on every server, the person's behind the gate", () => {
     expect(built.map((server) => envOf(server)[TOOL_SCHEMA_PROFILE_ENV])).toEqual(["gemini", "gemini", "gemini", "gemini"]);
-    expect((built[3] as { args: string[] }).args[0]).toBe(SPAWNED_PROXIES.mcpGate);
+    expect((built[3] as { command: string }).command).toBe(MCP_GATE);
   });
 
   it("the native CLI: one trim of OpenMyBot's own servers, the session's shares in place of gemini, and the person's gate given the rest", () => {
