@@ -15,7 +15,8 @@ A Rust port of `server/mcp-gate.ts`, the process that sits between an engine and
 | `OMB_GATE_GUARDRAILS_FILE`: enforced rules, read again for every call | ported |
 | `OMB_GATE_GUARDRAILS_FILE`: log-mode rules, each matching call written to the month's file under the policy's log folder, secrets masked | ported |
 | `OMB_MCP_LIST_CACHE`, `OMB_MCP_LIST_WAIT_MS`: answering the handshake and lists from the server's last answers while it starts | ported |
-| `OMB_GATE_SEARCH` | not ported: the gate exits 1 naming the setting. What it answers with (`src/directory.rs`: when a catalog is searched, `search_tools`, `describe_tool`, `call_tool`) is ported and not connected to the gate yet |
+| `OMB_GATE_SEARCH`: reading every page of the tool list, listing `search_tools`, `describe_tool` and `call_tool` in place of a large catalog, answering them, and judging `call_tool` by the tool it runs | ported |
+| `OMB_GATE_RECORD`: the tool list kept for the next turn | ported |
 | `OMB_GATE_APPS` | not ported: the gate exits 1 naming the setting |
 | `OMB_TOOL_SCHEMA_PROFILE`, `OMB_TOOL_LIMIT`, `OMB_TOOL_LIST_SHARE`, `OMB_TOOL_LIST_RECORD` | not ported: the gate exits 1 naming the setting |
 
@@ -49,11 +50,14 @@ cargo test --manifest-path gate/rust/Cargo.toml
 cargo fmt --manifest-path gate/rust/Cargo.toml --check
 cargo clippy --manifest-path gate/rust/Cargo.toml --all-targets -- -D warnings
 
-# The gate's own tests, run against the Rust binary. The tests for a setting that is not ported fail.
+# The gate's own tests, run against the Rust binary. The test for a setting that is not ported fails.
 OMB_GATE_BIN=$PWD/gate/rust/target/release/omb-gate pnpm exec vitest run server/mcp-gate.test.ts server/mcp-list-front.proxies.test.ts
 
 # The same generated frames through both gates, compared byte for byte.
 node scripts/gate-parity.mjs
+
+# The same conversation through both gates under each OMB_GATE_SEARCH setting: answers, what the upstream received, the recorded list, exit code.
+node scripts/gate-search-parity.mjs
 ```
 
 Tool selection, guardrails, the saved lists, the masking of secrets and the catalog search are decided by two implementations until the TypeScript ones are deleted. A vectors file holds the answers both must give, checked on each side:

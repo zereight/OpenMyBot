@@ -10,9 +10,13 @@ use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use omb_gate::directory::{
+    CALL_TOOL, Called, DESCRIBE_TOOL, SEARCH_TOOL, ToolDirectory, is_directory_tool,
+    searches_catalog,
+};
 use omb_gate::guardrail_log::record_observations;
 use omb_gate::guardrails::{evaluate, format_block, read_policy_file};
-use omb_gate::json::{request_key, stringify, utf16_len};
+use omb_gate::json::{is_js_space, request_key, stringify, utf16_len};
 use omb_gate::list_front::{DEFAULT_WAIT_MS, ListFront, Out, secret_values};
 use omb_gate::scope::{ToolScope, allows_tool, is_server_name, parse_tool_scope};
 use omb_gate::shape::{ResultStore, answer_query, query_tool};
@@ -37,7 +41,7 @@ const GATE_ENV_KEYS: [&str; 11] = [
     "OMB_GATE_RECORD",
     "OMB_GATE_APPS",
 ];
-const UNPORTED_GATE_SETTINGS: [&str; 2] = ["OMB_GATE_SEARCH", "OMB_GATE_APPS"];
+const UNPORTED_GATE_SETTINGS: [&str; 1] = ["OMB_GATE_APPS"];
 const UNPORTED_PROCESS_SETTINGS: [&str; 4] = [
     "OMB_TOOL_SCHEMA_PROFILE",
     "OMB_TOOL_LIMIT",
@@ -50,7 +54,8 @@ const UPSTREAM_HIDDEN: [&str; 4] = [
     "OMB_MCP_CLOCK_DIR",
     "OMB_MCP_LIST_CACHE",
 ];
-const DIRECTORY_TOOLS: [&str; 3] = ["search_tools", "describe_tool", "call_tool"];
+const MAX_PAGES: usize = 100;
+const RECORD_MAX_BYTES: usize = 2 * 1024 * 1024;
 const SPILL_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 const END_OF_INPUT_GRACE: Duration = Duration::from_secs(5);
 const TREE_STOP_GRACE: Duration = Duration::from_millis(1_500);
@@ -343,9 +348,59 @@ fn without_result_images(result: &mut Json) -> bool {
 }
 
 enum Pending {
-    Call { tool: String, trim: bool },
+    Call {
+        tool: String,
+        trim: bool,
+    },
     List,
+    Page {
+        id: Option<Value>,
+        tools: Vec<Value>,
+        pages: usize,
+    },
     Other,
+}
+
+struct Search {
+    always: bool,
+    record: Option<String>,
+    catalog: Option<ToolDirectory>,
+    searching: bool,
+    own_requests: usize,
+}
+
+fn record_tool_list(path: &str, tools: &[Value]) {
+    let kept: Vec<Value> = tools
+        .iter()
+        .map(|tool| {
+            ["name", "description", "inputSchema"]
+                .into_iter()
+                .filter_map(|key| Some((key.to_owned(), tool.get(key)?.clone())))
+                .collect::<Json>()
+                .into()
+        })
+        .collect();
+    let text = stringify(&json!({ "tools": kept }));
+    if text.len() > RECORD_MAX_BYTES {
+        return;
+    }
+    if let Some(dir) = Path::new(path).parent() {
+        let _ = fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir);
+    }
+    let staged = format!("{path}.{}.tmp", std::process::id());
+    let written = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&staged)
+        .and_then(|mut file| file.write_all(text.as_bytes()));
+    if written.is_ok() {
+        let _ = fs::rename(&staged, path);
+    }
 }
 
 struct Gate {
@@ -353,6 +408,7 @@ struct Gate {
     spill_dir: String,
     spill_hint: bool,
     directory: bool,
+    search: Option<Search>,
     text_only: bool,
     clock_dir: Option<String>,
     scope: Option<ToolScope>,
@@ -401,8 +457,8 @@ impl Gate {
             return Some(name);
         }
         match name {
-            "search_tools" | "describe_tool" => None,
-            "call_tool" => args
+            SEARCH_TOOL | DESCRIBE_TOOL => None,
+            CALL_TOOL => args
                 .and_then(|args| args.get("name"))
                 .and_then(Value::as_str)
                 .filter(|target| !target.trim().is_empty()),
@@ -655,7 +711,7 @@ impl Gate {
                 );
             }
             if let Some(path) = &self.guardrails_file {
-                let refusal = if self.directory && called == "call_tool" && target.is_none() {
+                let refusal = if self.directory && called == CALL_TOOL && target.is_none() {
                     Some(format_block(
                         "invalid-directory-call",
                         "Directory tool call requires a valid tool name.",
@@ -700,6 +756,49 @@ impl Gate {
         }
         if restricted && method == Some("tools/list") && id.is_none() {
             return self.reject(raw_id, -32600, "Tool listing needs a request ID");
+        }
+        if let (Some(id), Some(called), Some(search)) = (
+            id.as_ref().filter(|_| is_call),
+            called.and_then(Value::as_str),
+            self.search.as_ref(),
+        ) && is_directory_tool(called)
+            && (search.searching
+                || !search
+                    .catalog
+                    .as_ref()
+                    .is_some_and(|catalog| catalog.has(called)))
+        {
+            if restricted && self.pending.contains_key(id) {
+                fail("duplicate request ID on a restricted connection");
+            }
+            let Some(catalog) = &search.catalog else {
+                return self.reject(raw_id, -32603, "The tool list has not been read yet");
+            };
+            let answer = match called {
+                SEARCH_TOOL => catalog.search(arguments),
+                DESCRIBE_TOOL => catalog.describe(arguments),
+                _ => match catalog.call(arguments) {
+                    Called::Answer(answer) => answer,
+                    Called::Run { name, arguments } => {
+                        let mut forwarded = message.clone().unwrap_or_default();
+                        if let Some(Value::Object(params)) = forwarded.get_mut("params") {
+                            params.insert("name".to_owned(), json!(name));
+                            params.insert("arguments".to_owned(), arguments);
+                        }
+                        self.pending.insert(
+                            id.clone(),
+                            Pending::Call {
+                                tool: name,
+                                trim: true,
+                            },
+                        );
+                        return self.forward(&stringify(&forwarded));
+                    }
+                },
+            };
+            return self.out(&stringify(
+                &json!({ "jsonrpc": "2.0", "id": raw_id, "result": answer }),
+            ));
         }
         if let (Some(id), Some(method)) = (id, method) {
             if restricted && self.pending.contains_key(&id) {
@@ -766,11 +865,60 @@ impl Gate {
         } else {
             request_key(message.get("id"))
         };
-        let request = id.as_ref().and_then(|id| self.pending.remove(id));
+        let mut request = id.as_ref().and_then(|id| self.pending.remove(id));
         if restricted && id.is_some() && request.is_none() {
             fail("unrequested upstream response on a restricted connection");
         }
         let answered = !message.contains_key("error");
+        if let Some(search) = self.search.as_mut()
+            && answered
+            && matches!(request, Some(Pending::List | Pending::Page { .. }))
+            && let Some(Value::Object(result)) = message.get_mut("result")
+            && result.get("tools").is_some_and(Value::is_array)
+        {
+            let Some(Value::Array(mut tools)) = result.shift_remove("tools") else {
+                unreachable!("the result's tools were just seen to be a list")
+            };
+            let cursor = result.shift_remove("nextCursor");
+            let (asked_as, mut pages) = match request {
+                Some(Pending::Page {
+                    id,
+                    tools: before,
+                    pages,
+                }) => {
+                    tools.splice(0..0, before);
+                    (Some(id), pages)
+                }
+                _ => (None, 0),
+            };
+            pages += 1;
+            let asked_as = asked_as.unwrap_or_else(|| message.get("id").cloned());
+            if let Some(cursor) = cursor
+                .as_ref()
+                .and_then(Value::as_str)
+                .filter(|cursor| !cursor.is_empty() && pages < MAX_PAGES)
+            {
+                let own = format!("omb-search-{}", search.own_requests);
+                search.own_requests += 1;
+                self.pending.insert(
+                    format!("string:{own}"),
+                    Pending::Page {
+                        id: asked_as,
+                        tools,
+                        pages,
+                    },
+                );
+                return self.forward(&stringify(&json!({ "jsonrpc": "2.0", "id": own, "method": "tools/list", "params": { "cursor": cursor } })));
+            }
+            if let Some(Value::Object(result)) = message.get_mut("result") {
+                result.insert("tools".to_owned(), Value::Array(tools));
+            }
+            match asked_as {
+                Some(id) => message.insert("id".to_owned(), id),
+                None => message.shift_remove("id"),
+            };
+            request = Some(Pending::List);
+        }
         let listed = matches!(request, Some(Pending::List)) && answered;
 
         if listed
@@ -823,9 +971,35 @@ impl Gate {
             let directory = self.directory;
             tools.retain(|tool| {
                 let tool = tool.get("name").and_then(Value::as_str).unwrap_or("");
-                (directory && DIRECTORY_TOOLS.contains(&tool))
-                    || allows_tool(scope, name(), tool, None)
+                (directory && is_directory_tool(tool)) || allows_tool(scope, name(), tool, None)
             });
+        }
+        if listed
+            && let Some(search) = self.search.as_mut()
+            && let Some(Value::Array(listing)) = message
+                .get_mut("result")
+                .and_then(|result| result.get_mut("tools"))
+        {
+            let tools: Vec<Value> = std::mem::take(listing)
+                .into_iter()
+                .filter(|tool| {
+                    tool.as_object()
+                        .and_then(|tool| tool.get("name"))
+                        .and_then(Value::as_str)
+                        .is_some_and(|tool| !tool.trim_matches(is_js_space).is_empty())
+                })
+                .collect();
+            if let Some(path) = &search.record {
+                record_tool_list(path, &tools);
+            }
+            search.searching |= search.always || searches_catalog(&tools);
+            let catalog = ToolDirectory::new(tools);
+            *listing = if search.searching {
+                catalog.listed(name())
+            } else {
+                catalog.tools().to_vec()
+            };
+            search.catalog = Some(catalog);
         }
         if listed
             && self.budget > 0
@@ -1152,6 +1326,19 @@ fn main() {
         Err(error) => fail(&format!("could not watch for signals: {error}")),
     }
 
+    let search = gate_env
+        .get("OMB_GATE_SEARCH")
+        .filter(|mode| matches!(mode.as_str(), "always" | "auto"))
+        .map(|mode| Search {
+            always: mode == "always",
+            record: gate_env
+                .get("OMB_GATE_RECORD")
+                .filter(|path| !path.is_empty())
+                .cloned(),
+            catalog: None,
+            searching: false,
+            own_requests: 0,
+        });
     run(
         Gate {
             budget: normalize_result_budget(js_number(gate_env.get("OMB_GATE_BUDGET"))),
@@ -1159,9 +1346,11 @@ fn main() {
             spill_hint: gate_env
                 .get("OMB_GATE_SPILL_HINT")
                 .is_some_and(|hint| hint == "1"),
-            directory: gate_env
-                .get("OMB_GATE_DIRECTORY")
-                .is_some_and(|directory| directory == "1"),
+            directory: search.is_some()
+                || gate_env
+                    .get("OMB_GATE_DIRECTORY")
+                    .is_some_and(|directory| directory == "1"),
+            search,
             text_only: std::env::var("OMB_MCP_TEXT_ONLY").is_ok_and(|value| value == "1"),
             clock_dir: std::env::var("OMB_MCP_CLOCK_DIR")
                 .ok()
