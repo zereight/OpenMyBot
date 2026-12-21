@@ -25,7 +25,7 @@ type Shell<'a> = &'a dyn Fn(&[&str]) -> Outcome<String>;
 
 const CONTROL_WAIT_MS: u64 = 45_000;
 const CONTROL_ACT_WITHIN_MS: u128 = 5_000;
-const CLAIM_TIMEOUT_MS: u64 = CONTROL_WAIT_MS + 10_000;
+pub const CLAIM_TIMEOUT_MS: u64 = CONTROL_WAIT_MS + 10_000;
 const ADB_TIMEOUT: Duration = Duration::from_secs(12);
 const MAX_ADB_OUTPUT: usize = 16 * 1024 * 1024;
 const PHONE_BUSY_TEXT: &str = "Another thread is using the phone. This call was not performed. Pause phone work until that thread finishes, then read the screen again before acting.";
@@ -400,24 +400,38 @@ fn is_phone_transport(device: &Device, selected: Option<&str>) -> bool {
             && WIRELESS_SERIAL.find(&device.serial).is_some())
 }
 
-fn connected_phones(adb: Adb) -> Outcome<Vec<Device>> {
-    if resolve_adb_path().is_none() {
+/// What this computer gives the phone tools: whether adb was found, and the paired wireless phone PH_ANDROID_SERIAL names.
+pub struct Host {
+    pub adb_found: bool,
+    pub selected: Option<String>,
+}
+
+impl Host {
+    pub fn from_env() -> Self {
+        Host {
+            adb_found: resolve_adb_path().is_some(),
+            selected: env_text("PH_ANDROID_SERIAL"),
+        }
+    }
+}
+
+fn connected_phones(host: &Host, adb: Adb) -> Outcome<Vec<Device>> {
+    if !host.adb_found {
         return Ok(Vec::new());
     }
-    let selected = std::env::var("PH_ANDROID_SERIAL").ok();
     Ok(parse_devices(&text(adb(&["devices", "-l"])?))
         .into_iter()
-        .filter(|device| is_phone_transport(device, selected.as_deref()))
+        .filter(|device| is_phone_transport(device, host.selected.as_deref()))
         .collect())
 }
 
-fn ready_serial(adb: Adb, requested: Option<&Value>) -> Outcome<String> {
-    let devices = connected_phones(adb)?;
+fn ready_serial(host: &Host, adb: Adb, requested: Option<&Value>) -> Outcome<String> {
+    let devices = connected_phones(host, adb)?;
     let serial = requested
         .and_then(Value::as_str)
         .filter(|serial| !serial.is_empty())
         .map(str::to_owned)
-        .or_else(|| env_text("PH_ANDROID_SERIAL"));
+        .or_else(|| host.selected.clone());
     let candidates: Vec<&Device> = devices
         .iter()
         .filter(|device| {
@@ -1215,15 +1229,26 @@ fn claim_text(status: u16, body: &mut dyn Read) -> &'static str {
     }
 }
 
-fn phone_claim() -> impl Fn(bool) -> Outcome<()> + Sync {
-    let harness = std::env::var("OMB_HARNESS_URL")
-        .ok()
-        .map(|url| js_trim(&url).to_owned())
-        .filter(|url| !url.is_empty());
-    let token = std::env::var("OMB_PHONE_TOKEN")
-        .ok()
-        .map(|token| js_trim(&token).to_owned())
-        .filter(|token| !token.is_empty());
+/// Whether a claim the harness granted after `waited` may still act: past 5 seconds the screen may have changed.
+pub fn granted(waited: Duration) -> Outcome<()> {
+    if waited.as_millis() > CONTROL_ACT_WITHIN_MS {
+        Err(PHONE_WAITED_TEXT.into())
+    } else {
+        Ok(())
+    }
+}
+
+/// Asks the harness at `harness` for the phone before a call acts; without a harness or a token every call may act.
+pub fn phone_claim(
+    harness: Option<&str>,
+    token: Option<&str>,
+) -> impl Fn(bool) -> Outcome<()> + Send + Sync + use<> {
+    let kept = |value: Option<&str>| {
+        value
+            .map(|value| js_trim(value).to_owned())
+            .filter(|value| !value.is_empty())
+    };
+    let (harness, token) = (kept(harness), kept(token));
     let client = Client::new(None, None);
     move |mid_call| {
         let (Some(harness), Some(token)) = (&harness, &token) else {
@@ -1251,28 +1276,25 @@ fn phone_claim() -> impl Fn(bool) -> Outcome<()> + Sync {
             )
             .map_err(|_| unreachable)?;
         if response.ok() {
-            return if asked.elapsed().as_millis() > CONTROL_ACT_WITHIN_MS {
-                Err(PHONE_WAITED_TEXT.into())
-            } else {
-                Ok(())
-            };
+            return granted(asked.elapsed());
         }
         Err(claim_text(response.status, &mut response.body).into())
     }
 }
 
-fn wait(requested: Option<&Value>) -> String {
+/// How long a wait step sleeps, and what it says afterwards.
+pub fn wait_plan(requested: Option<&Value>) -> (Duration, String) {
     let asked = requested.map(|value| js_number(Some(value)));
     let seconds = asked.unwrap_or(DEFAULT_WAIT_SECONDS).min(MAX_WAIT_SECONDS);
-    thread::sleep(Duration::from_secs_f64(seconds.max(0.0)));
-    if asked.is_some_and(|asked| seconds < asked) {
+    let said = if asked.is_some_and(|asked| seconds < asked) {
         format!(
             "Waited {} s (a wait is at most {MAX_WAIT_SECONDS} s)",
             number_text(seconds)
         )
     } else {
         format!("Waited {} s", number_text(seconds))
-    }
+    };
+    (Duration::from_secs_f64(seconds.max(0.0)), said)
 }
 
 fn mid_batch_claim_reason(message: &str) -> String {
@@ -1311,7 +1333,9 @@ pub fn run_steps(
             return text_result(&lines.join("\n"), false);
         }
         let output = if action == "wait" {
-            Ok(wait(step.get("seconds")))
+            let (pause, said) = wait_plan(step.get("seconds"));
+            thread::sleep(pause);
+            Ok(said)
         } else {
             perform(serial, step)
         };
@@ -1333,6 +1357,7 @@ pub fn run_steps(
 }
 
 fn call_tool(
+    host: &Host,
     name: &str,
     args: &Json,
     adb: Adb,
@@ -1340,8 +1365,8 @@ fn call_tool(
     ensure_claim: EnsureClaim,
 ) -> Outcome<Value> {
     if name == "status" {
-        let available = resolve_adb_path().is_some();
-        let devices: Vec<Value> = if available { connected_phones(adb)? } else { Vec::new() }
+        let available = host.adb_found;
+        let devices: Vec<Value> = connected_phones(host, adb)?
             .into_iter()
             .map(|device| json!({ "serial": device.serial, "state": device.state, "connection": device.connection, "model": device.model }))
             .collect();
@@ -1354,7 +1379,7 @@ fn call_tool(
     let unclaimed = |serial: &str, command: &[&str]| adb(&[&["-s", serial], command].concat());
     if name == "batch" {
         let steps = parse_steps(args.get("steps"))?;
-        let serial = ready_serial(adb, args.get("serial"))?;
+        let serial = ready_serial(host, adb, args.get("serial"))?;
         let perform = |serial: &str, step: &Json| {
             let action = step.get("action").and_then(Value::as_str).unwrap_or("");
             let mut fields = step.clone();
@@ -1367,7 +1392,7 @@ fn call_tool(
         };
         return Ok(run_steps(&serial, &steps, ensure_claim, &perform));
     }
-    let serial = ready_serial(adb, args.get("serial"))?;
+    let serial = ready_serial(host, adb, args.get("serial"))?;
     call_tool_on(on_device, &unclaimed, &serial, name, args)
 }
 
@@ -1610,7 +1635,13 @@ fn call_tool_on(
     }
 }
 
-pub fn call_phone_tool(name: &str, args: &Json, ensure_claim: EnsureClaim, adb: Adb) -> Value {
+pub fn call_phone_tool(
+    host: &Host,
+    name: &str,
+    args: &Json,
+    ensure_claim: EnsureClaim,
+    adb: Adb,
+) -> Value {
     if let Err(message) = ensure_claim(false) {
         return text_result(&message, true);
     }
@@ -1618,7 +1649,7 @@ pub fn call_phone_tool(name: &str, args: &Json, ensure_claim: EnsureClaim, adb: 
         ensure_claim(true)?;
         adb(&[&["-s", serial], command].concat())
     };
-    call_tool(name, args, adb, &claimed, ensure_claim)
+    call_tool(host, name, args, adb, &claimed, ensure_claim)
         .unwrap_or_else(|problem| text_result(&problem, true))
 }
 
@@ -1756,7 +1787,8 @@ fn handle(
                     }
                     claimed
                 };
-                let result = call_phone_tool(&name, &args, &still_wanted, &run_adb);
+                let result =
+                    call_phone_tool(&Host::from_env(), &name, &args, &still_wanted, &run_adb);
                 calls.cancelled.lock().expect("no call panics").remove(&key);
                 ok(id.as_ref(), result);
                 *calls.running.lock().expect("no call panics") -= 1;
@@ -1775,7 +1807,10 @@ fn serve() {
         running: Mutex::new(0),
         idle: Condvar::new(),
     });
-    let ensure_claim: Arc<dyn Fn(bool) -> Outcome<()> + Send + Sync> = Arc::new(phone_claim());
+    let ensure_claim: Arc<dyn Fn(bool) -> Outcome<()> + Send + Sync> = Arc::new(phone_claim(
+        std::env::var("OMB_HARNESS_URL").ok().as_deref(),
+        std::env::var("OMB_PHONE_TOKEN").ok().as_deref(),
+    ));
     let mut input = io::stdin().lock();
     let mut line = Vec::new();
     while input

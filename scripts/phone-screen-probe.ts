@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs, promisify } from "node:util";
 
-import { resolveAdbPath } from "../server/drivers/phone-proxy.ts";
+import { resolveAdbPath } from "../server/phone-screen/adb-devices.ts";
 import { ensureScrcpyServer } from "../server/phone-screen/scrcpy-server-file.ts";
 import { control, KEYCODES } from "../server/phone-screen/scrcpy-wire.ts";
 import { openPhoneSession } from "../server/phone-screen/session.ts";
