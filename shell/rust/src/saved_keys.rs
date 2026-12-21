@@ -157,6 +157,12 @@ pub struct Keys {
     file: PathBuf,
     password: Option<Vec<u8>>,
     pub store: Store,
+    /// The store may hold MCP sign-ins' key but could not be given one: the server keeps no sign-in on disk this run.
+    pub sign_ins_locked: bool,
+}
+
+fn sound_sign_in_key(key: &str) -> bool {
+    STANDARD.decode(key).is_ok_and(|key| key.len() == 32)
 }
 
 impl Keys {
@@ -173,6 +179,7 @@ impl Keys {
                     file,
                     password: None,
                     store,
+                    sign_ins_locked: false,
                 };
             }
         };
@@ -189,7 +196,39 @@ impl Keys {
             file,
             password: password.ok(),
             store,
+            sign_ins_locked: false,
         }
+    }
+
+    /// A store that was read and holds no key for MCP sign-ins gets `new_key()`, as the desktop app gives it one before
+    /// its server first starts, so the server seals sign-ins and never keeps them in the plain file beside a store that
+    /// is there. A store that is absent is not made for it.
+    pub fn ensure_sign_in_key(&mut self, new_key: impl FnOnce() -> String) {
+        if !matches!(self.store, Store::Read(_))
+            || self
+                .store
+                .saved("mcpSignInKey")
+                .is_some_and(sound_sign_in_key)
+        {
+            return;
+        }
+        let kept = self.change("mcpSignInKey", &new_key(), || {
+            Err("the store's key is not held".to_owned())
+        });
+        if let Err(why) = kept {
+            eprintln!("omb-shell: MCP sign-in key not saved: {why}");
+            self.sign_ins_locked = true;
+        }
+    }
+
+    /// Keeps the cloud computer sign-in the server hands over, or forgets it for None.
+    pub fn keep_boat_sign_in(
+        &mut self,
+        value: Option<&str>,
+        password: impl FnOnce() -> Result<Vec<u8>, String>,
+    ) -> Result<(), String> {
+        self.change("boatSignIn", value.unwrap_or_default(), password)
+            .map(drop)
     }
 
     /// Saves `secret` as `name`, or removes `name` for an empty one. A store that could not be read is never written:
@@ -335,7 +374,7 @@ impl Store {
         self.saved("boatSignIn").map(str::to_owned)
     }
 
-    pub fn server_env(&self) -> Vec<(&'static str, String)> {
+    pub fn server_env(&self, sign_ins_locked: bool) -> Vec<(&'static str, String)> {
         let state = match self {
             Self::Unreadable(_) => "unavailable",
             Self::Empty | Self::Read(_) => "ok",
@@ -354,10 +393,11 @@ impl Store {
         }
         let seal = self
             .saved("mcpSignInKey")
-            .filter(|key| STANDARD.decode(key).is_ok_and(|key| key.len() == 32));
+            .filter(|key| sound_sign_in_key(key));
         match (self, seal) {
             (_, Some(key)) => env.push((MCP_SIGN_IN_KEY, key.to_owned())),
             (Self::Unreadable(_), None) => env.push((MCP_SIGN_IN_KEY, String::new())),
+            (_, None) if sign_ins_locked => env.push((MCP_SIGN_IN_KEY, String::new())),
             _ => {}
         }
         env
@@ -553,10 +593,134 @@ mod tests {
         assert_eq!(Store::Unreadable("why".to_owned()).phone_secret_key(), None);
     }
 
+    /// A folder holding a copy of the store Electron 43 wrote, which has no MCP sign-in key and no cloud computer sign-in.
+    fn copied_store(name: &str) -> std::path::PathBuf {
+        let folder = std::env::temp_dir().join(format!("omb-shell-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::copy(
+            Path::new(VECTORS).join("credentials.bin"),
+            folder.join("credentials.bin"),
+        )
+        .unwrap();
+        folder
+    }
+
+    #[test]
+    fn gives_a_store_that_has_none_a_key_for_mcp_sign_ins_once() {
+        let folder = copied_store("sign-in-key");
+        let key = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVowMTIzNDU="; // 32 bytes
+        let mut keys = super::Keys::open(&folder, || Ok(PASSWORD.to_vec()));
+        keys.ensure_sign_in_key(|| key.to_owned());
+        assert!(!keys.sign_ins_locked);
+        assert_eq!(
+            value(&keys.store.server_env(false), "OMB_MCP_SIGN_IN_KEY").as_deref(),
+            Some(key)
+        );
+        // the next start finds it and makes no other
+        let mut again = super::Keys::open(&folder, || Ok(PASSWORD.to_vec()));
+        again.ensure_sign_in_key(|| panic!("a second key was made"));
+        assert_eq!(
+            value(&again.store.server_env(false), "OMB_MCP_SIGN_IN_KEY").as_deref(),
+            Some(key)
+        );
+        assert!(value(&again.store.server_env(false), "OMB_OPENAI_API_KEY").is_some());
+    }
+
+    #[test]
+    fn makes_no_store_and_no_key_where_there_is_no_store_or_it_cannot_be_read() {
+        let folder =
+            std::env::temp_dir().join(format!("omb-shell-no-store-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut absent = super::Keys::open(&folder, || panic!("asked for the key"));
+        absent.ensure_sign_in_key(|| panic!("a key was made"));
+        assert!(!folder.join("credentials.bin").exists());
+        assert_eq!(
+            value(
+                &absent.store.server_env(absent.sign_ins_locked),
+                "OMB_MCP_SIGN_IN_KEY"
+            ),
+            None
+        );
+
+        let locked = copied_store("unreadable");
+        let stored = std::fs::read(locked.join("credentials.bin")).unwrap();
+        let mut unreadable = super::Keys::open(&locked, || Err("refused".to_owned()));
+        unreadable.ensure_sign_in_key(|| panic!("a key was made"));
+        assert_eq!(
+            std::fs::read(locked.join("credentials.bin")).unwrap(),
+            stored
+        );
+        assert_eq!(
+            value(
+                &unreadable.store.server_env(unreadable.sign_ins_locked),
+                "OMB_MCP_SIGN_IN_KEY"
+            )
+            .as_deref(),
+            Some("")
+        );
+    }
+
+    #[test]
+    fn a_store_that_could_not_take_the_sign_in_key_keeps_sign_ins_off_disk() {
+        let folder = copied_store("unwritable");
+        let mut keys = super::Keys::open(&folder, || Ok(PASSWORD.to_vec()));
+        // the store's file cannot be replaced: a folder stands where its temporary file goes
+        std::fs::create_dir(folder.join(format!("credentials.bin.{}.tmp", std::process::id())))
+            .unwrap();
+        keys.ensure_sign_in_key(|| "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVowMTIzNDU=".to_owned());
+        assert!(keys.sign_ins_locked);
+        assert_eq!(
+            value(
+                &keys.store.server_env(keys.sign_ins_locked),
+                "OMB_MCP_SIGN_IN_KEY"
+            )
+            .as_deref(),
+            Some("")
+        );
+    }
+
+    #[test]
+    fn keeps_and_forgets_the_cloud_computer_sign_in() {
+        let folder = copied_store("boat");
+        let mut keys = super::Keys::open(&folder, || Ok(PASSWORD.to_vec()));
+        assert_eq!(keys.store.boat_sign_in(), None);
+        keys.keep_boat_sign_in(Some("{\"refresh\":\"r\"}"), || panic!("the key is held"))
+            .unwrap();
+        assert_eq!(
+            keys.store.boat_sign_in().as_deref(),
+            Some("{\"refresh\":\"r\"}")
+        );
+        let reopened = super::Keys::open(&folder, || Ok(PASSWORD.to_vec()));
+        assert_eq!(
+            reopened.store.boat_sign_in().as_deref(),
+            Some("{\"refresh\":\"r\"}")
+        );
+        assert!(value(&reopened.store.server_env(false), "OMB_OPENAI_API_KEY").is_some());
+        keys.keep_boat_sign_in(None, || panic!("the key is held"))
+            .unwrap();
+        assert_eq!(
+            super::Keys::open(&folder, || Ok(PASSWORD.to_vec()))
+                .store
+                .boat_sign_in(),
+            None
+        );
+
+        let mut unreadable = super::Keys::open(&copied_store("boat-unreadable"), || {
+            Err("refused".to_owned())
+        });
+        assert!(
+            unreadable
+                .keep_boat_sign_in(Some("x"), || panic!("not asked"))
+                .is_err()
+        );
+    }
+
     #[test]
     fn hands_the_server_what_the_store_holds() {
         let store = Store::open(Path::new(VECTORS), || Ok(PASSWORD.to_vec()));
-        let env = store.server_env();
+        let env = store.server_env(false);
         assert_eq!(value(&env, "OMB_CREDENTIAL_STORE").as_deref(), Some("ok"));
         assert_eq!(
             value(&env, "COMPOSIO_API_KEY").as_deref(),
@@ -571,7 +735,7 @@ mod tests {
     #[test]
     fn a_store_it_cannot_open_is_not_an_empty_one() {
         let refused = Store::open(Path::new(VECTORS), || Err("refused".to_owned()));
-        let env = refused.server_env();
+        let env = refused.server_env(false);
         assert_eq!(
             value(&env, "OMB_CREDENTIAL_STORE").as_deref(),
             Some("unavailable")
@@ -583,7 +747,7 @@ mod tests {
         assert!(matches!(wrong, Store::Unreadable(_)));
 
         let absent = Store::open(Path::new("/nonexistent"), || panic!("asked for the key"));
-        let env = absent.server_env();
+        let env = absent.server_env(false);
         assert_eq!(value(&env, "OMB_CREDENTIAL_STORE").as_deref(), Some("ok"));
         assert_eq!(value(&env, "OMB_MCP_SIGN_IN_KEY"), None);
     }

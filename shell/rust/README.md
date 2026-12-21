@@ -62,8 +62,14 @@ removed in its window, in the same format, so the desktop app opens what the she
   a first key is refused there.
 - A refused save reaches the page worded as the desktop app's (`Error invoking remote method 'credential:set': …`),
   which is how the page tells a key the provider rejected from another failure.
-- The cloud computer sign-in is read from the store; the server's later reads get the value from start, and its writes
-  are refused.
+- The cloud computer sign-in is read from the store, and what the server hands over later (a new sign-in, a renewed
+  one, or none after signing out) is written to it the same way a key is, so it is there at the next start in the shell
+  and in the desktop app. A sign-in the store could not take is answered as not kept; the reason goes to standard error,
+  the sign-in never does.
+- A store that was read and holds no key for MCP sign-ins gets one (32 random bytes) before the server starts, as the
+  desktop app gives it one, so the server seals sign-ins. When that write fails the server is told to keep no sign-in
+  on disk this run. No store is made for the key where there is none: sign-ins are then kept in the owner-only plain
+  file, as when the app runs from source.
 - A sign-in key, cloud computer sign-in or connected-apps token in the shell's own environment is not passed on.
 
 ## Connected apps without a key of your own
@@ -149,8 +155,10 @@ computer hears.
   that added it would hand the capability to the page, so this needs another proof from the server's side.
 - What the server asks its desktop parent for is named on standard error and left unanswered, apart from the cloud
   computer sign-in store and a phone's secret: the browser pane, the sign-in import from your own browsers.
-- A store with no MCP sign-in key yet does not get one: sign-ins are then kept in the owner-only plain file, as when
-  the app runs from source. No keychain item is made for a store that has none.
+- No keychain item, and so no store, is made where the desktop app left none.
+- What the desktop app tells its server about your MausBot account, your phones and your other places (published pages,
+  X research, phone alerts, older phone apps, commands from your other places, the app's own listening ports) is not
+  told: the shell has none of those, and the server's answer without them is the same as theirs with nothing to offer.
 - No registration with the managed connected-apps service, and no phone secret key, is made here: each comes from
   the desktop app's store.
 - A keychain that is busy at launch is not retried, as the desktop app does.

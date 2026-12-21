@@ -10,7 +10,7 @@ use std::{
 use serde_json::Value;
 
 use crate::{
-    channel::{Channel, OWNER_HEADER},
+    channel::{BoatAsk, Channel, OWNER_HEADER},
     computer, keychain, saved_keys,
 };
 
@@ -54,7 +54,9 @@ impl Server {
         exited: impl FnOnce(Option<i32>) + Send + 'static,
     ) -> io::Result<Self> {
         let channel = Channel::open()?;
-        let keys = saved_keys::Keys::open(user_data, || keychain::safe_storage_password(user_data));
+        let mut keys =
+            saved_keys::Keys::open(user_data, || keychain::safe_storage_password(user_data));
+        keys.ensure_sign_in_key(new_sign_in_key);
         let saved = &keys.store;
         if let saved_keys::Store::Unreadable(why) = saved {
             eprintln!("omb-shell: saved keys are not loaded this run: {why}");
@@ -74,11 +76,31 @@ impl Server {
         for name in saved_keys::NEVER_INHERITED {
             command.env_remove(name);
         }
-        command.envs(saved.server_env()).envs(managed_apps);
+        command
+            .envs(saved.server_env(keys.sign_ins_locked))
+            .envs(managed_apps);
         channel.hand_to(&mut command);
         let mut child = command.spawn()?;
-        let (boat_sign_in, phone_secret_key) = (saved.boat_sign_in(), saved.phone_secret_key());
+        let phone_secret_key = saved.phone_secret_key();
         let keys = Arc::new(Mutex::new(keys));
+        let boat_store = {
+            let (kept, user_data) = (keys.clone(), user_data.to_owned());
+            move |asked: BoatAsk| {
+                let mut keys = kept.lock().unwrap_or_else(|held| held.into_inner());
+                match asked {
+                    BoatAsk::Read => Ok(keys.store.boat_sign_in()),
+                    BoatAsk::Keep(value) => keys
+                        .keep_boat_sign_in(value.as_deref(), || {
+                            keychain::safe_storage_password(&user_data)
+                        })
+                        .map(|()| None)
+                        // The reason only: the sign-in itself never reaches standard error.
+                        .map_err(|why| {
+                            eprintln!("omb-shell: cloud computer sign-in not kept: {why}")
+                        }),
+                }
+            }
+        };
         let owner_token = {
             let home = home.to_owned();
             let (kept, user_data) = (keys.clone(), user_data.to_owned());
@@ -98,7 +120,7 @@ impl Server {
                 .map_err(|refused| refused.message)
             };
             channel.start(
-                boat_sign_in,
+                boat_store,
                 phone_secret_key.into_iter().collect(),
                 save_phone_secret,
                 computer::LOOK_EVERY,
@@ -182,6 +204,14 @@ impl Server {
             thread::sleep(POLL);
         }
     }
+}
+
+/// 32 random bytes in base64, the form the server takes its MCP sign-in key in.
+fn new_sign_in_key() -> String {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let mut key = [0u8; 32];
+    unsafe { libc::arc4random_buf(key.as_mut_ptr().cast(), key.len()) };
+    STANDARD.encode(key)
 }
 
 fn save_key(

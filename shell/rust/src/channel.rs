@@ -56,11 +56,11 @@ impl Channel {
         &self.owner_token
     }
 
-    /// `first` is what the server is told right after the owner capability; `save_phone_secret` keeps a secret a paired
+    /// `boat_store` reads or keeps the cloud computer sign-in; `first` is what the server is told right after the owner capability; `save_phone_secret` keeps a secret a paired
     /// phone sealed for this computer, named by its target, and says why when it could not.
     pub fn start(
         self,
-        boat_sign_in: Option<String>,
+        boat_store: impl Fn(BoatAsk) -> Result<Option<String>, ()> + Send + 'static,
         first: Vec<Value>,
         save_phone_secret: impl Fn(&str, &str) -> Result<(), String> + Send + 'static,
         look_every: Duration,
@@ -114,7 +114,7 @@ impl Channel {
                     }
                     continue;
                 }
-                match boat_store_answer(&line, boat_sign_in.as_deref()) {
+                match boat_store_answer(&line, &boat_store) {
                     Some(answer) => drop(say(&answers, &answer.to_string())),
                     None => eprintln!(
                         "omb-shell: the server asked for {}, which this shell does not do",
@@ -227,16 +227,49 @@ impl Kept {
     }
 }
 
-fn boat_store_answer(line: &str, held: Option<&str>) -> Option<Value> {
+/// What the server asks of the cloud computer sign-in the shell keeps: its value, or a new one (None forgets it).
+#[derive(Debug, PartialEq)]
+pub enum BoatAsk {
+    Read,
+    Keep(Option<String>),
+}
+
+const BOAT_SIGN_IN_MOST_BYTES: usize = 16_384;
+
+/// The answer to a request on the cloud computer sign-in store, as electron/boat-sign-in-store.mjs reads one; None
+/// for anything out of shape, which is then no such request.
+fn boat_store_answer(
+    line: &str,
+    store: &impl Fn(BoatAsk) -> Result<Option<String>, ()>,
+) -> Option<Value> {
     let request = serde_json::from_str::<Value>(line).ok()?;
     if request["type"] != "openmausbot:boat-sign-in-store" {
         return None;
     }
-    let id = request["requestId"].as_str()?;
+    let id = request["requestId"].as_str().filter(|id| {
+        (1..=80).contains(&id.len())
+            && id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+    })?;
     let result = "openmausbot:boat-sign-in-store-result";
-    Some(match request["op"].as_str() {
-        Some("read") => json!({ "type": result, "requestId": id, "ok": true, "value": held }),
-        _ => json!({ "type": result, "requestId": id, "ok": false }),
+    let ask = match (request["op"].as_str()?, &request["value"]) {
+        ("read", _) => BoatAsk::Read,
+        ("write", Value::Null) => BoatAsk::Keep(None),
+        ("write", Value::String(value))
+            if !value.is_empty() && value.len() <= BOAT_SIGN_IN_MOST_BYTES =>
+        {
+            BoatAsk::Keep(Some(value.clone()))
+        }
+        _ => return None,
+    };
+    let reads = ask == BoatAsk::Read;
+    Some(match store(ask) {
+        Ok(value) if reads => {
+            json!({ "type": result, "requestId": id, "ok": true, "value": value })
+        }
+        Ok(_) => json!({ "type": result, "requestId": id, "ok": true }),
+        Err(()) => json!({ "type": result, "requestId": id, "ok": false }),
     })
 }
 
@@ -257,7 +290,7 @@ mod tests {
 
     use serde_json::{Value, json};
 
-    use super::{Channel, Kept, asked, boat_store_answer, phone_save_request};
+    use super::{BoatAsk, Channel, Kept, asked, boat_store_answer, phone_save_request};
 
     #[test]
     fn tells_the_server_about_this_computer_at_start_and_again_only_when_it_changes() {
@@ -273,7 +306,7 @@ mod tests {
         let last = running.clone();
         let token = channel
             .start(
-                None,
+                |_: BoatAsk| Ok(None),
                 vec![json!({ "type": "first" })],
                 |_, _| Ok(()),
                 Duration::from_millis(5),
@@ -302,29 +335,55 @@ mod tests {
     }
 
     #[test]
-    fn answers_the_cloud_computer_sign_in_store_read_only() {
-        let ask = |op: &str| {
-            format!(
-                r#"{{"type":"openmausbot:boat-sign-in-store","requestId":"r1","op":"{op}","value":"new"}}"#
-            )
+    fn reads_and_keeps_the_cloud_computer_sign_in() {
+        let ask = |op: &str, value: Value| {
+            json!({ "type": "openmausbot:boat-sign-in-store", "requestId": "r1", "op": op, "value": value }).to_string()
         };
         let result = "openmausbot:boat-sign-in-store-result";
+        let held = std::cell::RefCell::new(Some("held".to_owned()));
+        let store = |asked: BoatAsk| match asked {
+            BoatAsk::Read => Ok(held.borrow().clone()),
+            BoatAsk::Keep(Some(value)) if value == "unwritable" => Err(()),
+            BoatAsk::Keep(value) => {
+                *held.borrow_mut() = value;
+                Ok(None)
+            }
+        };
         assert_eq!(
-            boat_store_answer(&ask("read"), Some("held")),
+            boat_store_answer(&ask("read", json!(null)), &store),
             Some(json!({ "type": result, "requestId": "r1", "ok": true, "value": "held" }))
         );
         assert_eq!(
-            boat_store_answer(&ask("read"), None),
-            Some(json!({ "type": result, "requestId": "r1", "ok": true, "value": null }))
+            boat_store_answer(&ask("write", json!("new")), &store),
+            Some(json!({ "type": result, "requestId": "r1", "ok": true }))
         );
+        assert_eq!(*held.borrow(), Some("new".to_owned()));
         assert_eq!(
-            boat_store_answer(&ask("write"), Some("held")),
+            boat_store_answer(&ask("write", json!("unwritable")), &store),
             Some(json!({ "type": result, "requestId": "r1", "ok": false }))
         );
         assert_eq!(
-            boat_store_answer(r#"{"type":"openmausbot:phone-secret-save"}"#, None),
-            None
+            boat_store_answer(&ask("write", json!(null)), &store),
+            Some(json!({ "type": result, "requestId": "r1", "ok": true }))
         );
+        assert_eq!(
+            boat_store_answer(&ask("read", json!("ignored")), &store),
+            Some(json!({ "type": result, "requestId": "r1", "ok": true, "value": null }))
+        );
+        // out of shape is no request on the store, and the store is not asked
+        let untouched =
+            |_: BoatAsk| -> Result<Option<String>, ()> { panic!("the store was asked") };
+        for odd in [
+            ask("write", json!("")),
+            ask("write", json!(5)),
+            ask("write", json!("v".repeat(16_385))),
+            ask("erase", json!(null)),
+            json!({ "type": "openmausbot:boat-sign-in-store", "requestId": "has space", "op": "read" }).to_string(),
+            json!({ "type": "openmausbot:boat-sign-in-store", "op": "read" }).to_string(),
+            r#"{"type":"openmausbot:phone-secret-save"}"#.to_owned(),
+        ] {
+            assert_eq!(boat_store_answer(&odd, &untouched), None, "{odd}");
+        }
     }
 
     fn save(id: &str, target: &str, value: &str) -> String {
@@ -421,7 +480,7 @@ mod tests {
         };
         channel
             .start(
-                None,
+                |_: BoatAsk| Ok(None),
                 vec![key.clone()],
                 slow,
                 Duration::from_secs(60),
