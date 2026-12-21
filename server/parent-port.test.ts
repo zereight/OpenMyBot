@@ -167,7 +167,17 @@ describe("a shell's child channel", () => {
   function channel() {
     const listeners: Array<(data: unknown) => void> = [];
     const sent: object[] = [];
-    return { sent, listeners, child: { send: (message: object) => { sent.push(message); }, on: (_event: "message", listener: (data: unknown) => void) => { listeners.push(listener); } } };
+    const closed: Array<() => void> = [];
+    return {
+      sent,
+      listeners,
+      close() { for (const listener of closed.splice(0)) listener(); },
+      child: {
+        send: (message: object) => { sent.push(message); },
+        on: (_event: "message", listener: (data: unknown) => void) => { listeners.push(listener); },
+        once: (_event: "disconnect", listener: () => void) => { closed.push(listener); },
+      },
+    };
   }
 
   it("is the desktop port for the server a shell started with it", () => {
@@ -185,7 +195,24 @@ describe("a shell's child channel", () => {
 
   it("is not one for a child nobody named it to, even one the desktop app's server started", () => {
     expect(claimChildChannel(channel().child, { OMB_DESKTOP_PARENT: "1" })).toBeUndefined();
-    expect(claimChildChannel({ on() {} }, { OMB_DESKTOP_CHANNEL: "child" })).toBeUndefined();
+    expect(claimChildChannel({ on() {}, once() {} }, { OMB_DESKTOP_CHANNEL: "child" })).toBeUndefined();
+  });
+
+  it("stops the server when the shell that started it is gone", () => {
+    const shell = channel();
+    const stop = vi.fn();
+    claimChildChannel(shell.child, { OMB_DESKTOP_CHANNEL: "child" }, stop);
+    expect(stop).not.toHaveBeenCalled();
+    shell.close();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a child nobody named the channel to running when its parent goes", () => {
+    const other = channel();
+    const stop = vi.fn();
+    claimChildChannel(other.child, {}, stop);
+    other.close();
+    expect(stop).not.toHaveBeenCalled();
   });
 });
 

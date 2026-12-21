@@ -67,7 +67,8 @@ when it starts and hands the server the same variables the app does. It never wr
    refused up front; the page load it reports is the window's own.
 6. Closing the window, `SIGINT` or `SIGTERM` stops the server (`SIGTERM`, then `SIGKILL` after 10 s), also while a
    dialog is open. When the server
-   exits on its own the shell exits with code 1.
+   exits on its own the shell exits with code 1. When the shell is killed outright its end of the private channel
+   closes, and the server stops itself as it does on `SIGTERM`.
 
 ## What it does not do yet
 
@@ -81,7 +82,6 @@ when it starts and hands the server the same variables the app does. It never wr
 - The managed connected-apps service is not reached: its address and token are not handed to the server, so connected
   apps without a key of your own report the service as unavailable.
 - A keychain that is busy at launch is not retried, as the desktop app does.
-- The server is not stopped when the shell is killed outright.
 - `mailto:` and `obsidian:` links are refused.
 - Microphone and camera are not granted.
 
