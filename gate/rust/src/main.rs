@@ -10,7 +10,8 @@ use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use omb_gate::guardrails::{blocking_rule, format_block, read_policy_file};
+use omb_gate::guardrail_log::record_observations;
+use omb_gate::guardrails::{evaluate, format_block, read_policy_file};
 use omb_gate::json::{request_key, stringify, utf16_len};
 use omb_gate::list_front::{DEFAULT_WAIT_MS, ListFront, Out, secret_values};
 use omb_gate::scope::{ToolScope, allows_tool, is_server_name, parse_tool_scope};
@@ -667,10 +668,21 @@ impl Gate {
                 } else {
                     match read_policy_file(path) {
                         Err(error) => Some(format_block("policy-load-error", &error)),
-                        Ok(rules) => targets.iter().find_map(|(target, args)| {
-                            blocking_rule(&rules, name(), (*target)?, args.unwrap_or(&empty))
-                                .map(|rule| format_block(&rule.id, &rule.message))
-                        }),
+                        Ok(policy) => {
+                            for (target, args) in &targets {
+                                let Some(target) = *target else { continue };
+                                let verdict =
+                                    evaluate(&policy.rules, name(), target, args.unwrap_or(&empty));
+                                if let Some(rule) = verdict.blocking {
+                                    self.tool_error(raw_id, &format_block(&rule.id, &rule.message));
+                                }
+                                record_observations(policy.log.as_ref(), name(), target, &verdict);
+                                if verdict.blocking.is_some() {
+                                    return;
+                                }
+                            }
+                            None
+                        }
                     }
                 };
                 if let Some(refusal) = refusal {

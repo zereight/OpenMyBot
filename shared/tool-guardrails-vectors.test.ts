@@ -37,6 +37,11 @@ const policies: unknown[] = [
   [rule("space", ["*"], regex("^a\\sb$"))],
   [rule("agents", ["mcp:agents:create_trigger"]), rule("agents-tool", ["mcp:agents:session_read"]), rule("agents-glob", ["mcp:agents:x_*"])],
   [rule("deep", ["*"], { patterns: ["needle"] })],
+  [rule("watch", ["*"], { patterns: ["needle", "prod"] }, { mode: "log" })],
+  [rule("watch-regex", ["*"], regex("push|drop\\s+table", "-rf"), { mode: "log" }), rule("enforced", ["*"], { patterns: ["push"] }), rule("watch-after", ["mcp:shop:run"], undefined, { mode: "log" })],
+  [rule("watch-all", ["*"], { allPatterns: ["push", "git"], excludePatterns: ["--dry-run"] }, { mode: "log" }), rule("watch-either", ["*"], { patterns: ["absent", "main"], allPatterns: ["push"] }, { mode: "log" })],
+  [rule("watch-field", ["*"], { patterns: ["prod"], fields: ["url"] }, { mode: "log" }), rule("watch-off", ["*"], undefined, { mode: "log", enabled: false })],
+  [rule("watch-case", ["*"], { patterns: ["stanbul", "café", "needle"] }, { mode: "log" })],
 ];
 const invalid: unknown[] = [
   null, {}, "x", [1], [{}], [{ id: 1, tools: ["*"], message: "m" }], [{ id: " ", tools: ["*"], message: "m" }], [{ id: "a\tb", tools: ["*"], message: "m" }],
@@ -64,7 +69,7 @@ const calls: Array<{ server: string; name: string; args: unknown }> = [
   { server: "other", name: "write", args: {} }, { server: "other", name: "read", args: { url: "x" } },
   ...["DROP TABLE users", "drop  table", "https://bitbucket.org/acme/pull-requests/8", "istanbul", "i̇stanbul", "git push origin main", "git push --dry-run origin main", "push master",
     "main only", "prod", "first", "12345", "１２３", "12 34", "rm -rf /", "RM   -RF /", "arm -rf", "rm_ -rf", "push --dry-run", "push\n--dry-run", "Delete  Table x", "drop database",
-    "a\nb", "a\rb", "a\u2028b", "a b", "a\u00a0b", "a\ufeffb", "a.b", "user@example.com", "user@example.org", "a/b@example.io", "été", "CAFÉ", "cafe", "k", "K", "\u212a", ""].map((text) => (
+    "a\nb", "a\rb", "a\u2028b", "a b", "a\u00a0b", "a\ufeffb", "a.b", "user@example.com", "user@example.org", "a/b@example.io", "été", "CAFÉ", "cafe", "k", "K", "\u212a", "", "😀😀 git push İİ prod needle", "İİİ İstanbul", "😀 CAFÉ", "x".repeat(300) + " push " + "y".repeat(300)].map((text) => (
     { server: "shop", name: "run", args: { command: text } })),
   ...[{ url: "https://prod.example" }, { URL: "PROD" }, { link: "prod" }, { options: { url: ["x", "prod"] } }, { url: { nested: { deeper: "prod" } } }, { target: { host: "prod" } },
     { Target: [{ HOST: "prod" }, { host: "x" }] }, { target: { host: { name: "prod" } } }, { host: "prod" }, { "target.host": "prod" },
@@ -87,6 +92,8 @@ const computed = {
     const verdict = evaluateToolGuardrails(rules, { tool: { kind: "mcp", server: call.server, name: call.name }, input: call.args });
     return verdict.blocked ? verdict.ruleId : "";
   })),
+  observed: read.policies.map((rules) => read.calls.map((call) => (
+    evaluateToolGuardrails(rules, { tool: { kind: "mcp", server: call.server, name: call.name }, input: call.args }).observed ?? []))),
 };
 
 it("answers the shared guardrail vectors the way the file gate/rust reads says", () => {
