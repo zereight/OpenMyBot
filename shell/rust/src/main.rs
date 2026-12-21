@@ -1,3 +1,4 @@
+mod channel;
 mod links;
 mod server;
 mod sign_in;
@@ -132,8 +133,8 @@ fn main() {
             .cookies()
             .unwrap_or_else(|error| stop_and_fail(error.to_string())),
     );
-    let cookie =
-        sign_in::session_cookie(&origin, &held).unwrap_or_else(|message| stop_and_fail(message));
+    let cookie = sign_in::session_cookie(&origin, server.owner_token(), &held)
+        .unwrap_or_else(|message| stop_and_fail(message));
     webview
         .set_cookie(&cookie)
         .and_then(|()| webview.load_url(&origin))

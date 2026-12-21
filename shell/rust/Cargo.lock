@@ -1293,6 +1293,7 @@ dependencies = [
 name = "omb-shell"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "libc",
  "serde_json",
  "signal-hook",

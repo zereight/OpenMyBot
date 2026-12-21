@@ -1,6 +1,8 @@
 use serde_json::{Value, json};
 use wry::cookie::Cookie;
 
+use crate::channel::OWNER_HEADER;
+
 const HOST: &str = "127.0.0.1";
 
 pub fn held_for_server(cookies: Vec<Cookie<'static>>) -> Vec<Cookie<'static>> {
@@ -10,8 +12,12 @@ pub fn held_for_server(cookies: Vec<Cookie<'static>>) -> Vec<Cookie<'static>> {
         .collect()
 }
 
-pub fn session_cookie(origin: &str, held: &[Cookie<'static>]) -> Result<Cookie<'static>, String> {
-    let pairing = post(origin, "/api/auth/pairing", &json!({}), "")?;
+pub fn session_cookie(
+    origin: &str,
+    owner_token: &str,
+    held: &[Cookie<'static>],
+) -> Result<Cookie<'static>, String> {
+    let pairing = post(origin, "/api/auth/pairing", &json!({}), owner_token, "")?;
     let body: Value = pairing
         .into_string()
         .ok()
@@ -29,6 +35,7 @@ pub fn session_cookie(origin: &str, held: &[Cookie<'static>]) -> Result<Cookie<'
         origin,
         "/api/auth/pair",
         &json!({ "code": code, "cookie": true, "label": "OpenMyBot" }),
+        owner_token,
         &sent,
     )?;
     let header = paired
@@ -40,9 +47,16 @@ pub fn session_cookie(origin: &str, held: &[Cookie<'static>]) -> Result<Cookie<'
     Ok(cookie)
 }
 
-fn post(origin: &str, path: &str, body: &Value, cookies: &str) -> Result<ureq::Response, String> {
-    let mut request =
-        ureq::post(&format!("{origin}{path}")).set("content-type", "application/json");
+fn post(
+    origin: &str,
+    path: &str,
+    body: &Value,
+    owner_token: &str,
+    cookies: &str,
+) -> Result<ureq::Response, String> {
+    let mut request = ureq::post(&format!("{origin}{path}"))
+        .set("content-type", "application/json")
+        .set(OWNER_HEADER, owner_token);
     if !cookies.is_empty() {
         request = request.set("cookie", cookies);
     }

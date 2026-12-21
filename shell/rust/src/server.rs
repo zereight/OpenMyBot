@@ -7,6 +7,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::channel::Channel;
+
 const BOOT_TIMEOUT: Duration = Duration::from_secs(120);
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(50);
@@ -14,6 +16,7 @@ const POLL: Duration = Duration::from_millis(50);
 pub struct Server {
     pid: i32,
     port: u16,
+    owner_token: String,
     exit: Arc<OnceLock<Option<i32>>>,
 }
 
@@ -25,12 +28,16 @@ impl Server {
         port: u16,
         exited: impl FnOnce(Option<i32>) + Send + 'static,
     ) -> io::Result<Self> {
-        let mut child = Command::new(node)
+        let channel = Channel::open()?;
+        let mut command = Command::new(node);
+        command
             .arg(entry)
             .env("OMB_PORT", port.to_string())
             .env("OMB_STATIC_DIR", ui)
-            .stdin(Stdio::null())
-            .spawn()?;
+            .stdin(Stdio::null());
+        channel.hand_to(&mut command);
+        let mut child = command.spawn()?;
+        let owner_token = channel.start()?;
         let pid = child.id() as i32;
         let exit = Arc::new(OnceLock::new());
         let seen = exit.clone();
@@ -39,7 +46,16 @@ impl Server {
             let _ = seen.set(code);
             exited(code);
         });
-        Ok(Self { pid, port, exit })
+        Ok(Self {
+            pid,
+            port,
+            owner_token,
+            exit,
+        })
+    }
+
+    pub fn owner_token(&self) -> &str {
+        &self.owner_token
     }
 
     pub fn origin(&self) -> String {

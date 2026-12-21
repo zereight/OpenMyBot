@@ -8,6 +8,7 @@ publish = false
 probe = []
 
 [dependencies]
+base64 = "0.22"
 libc = "0.2"
 serde_json = "1"
 signal-hook = "0.3"

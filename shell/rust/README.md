@@ -20,9 +20,13 @@ The server reads its data folder from `OMB_DATA_DIR` as always, so the shell ope
 
 ## What it does
 
-1. Starts the server as its child and waits for `/api/health` to answer as OpenMyBot.
-2. Signs the window in: asks the server for a pairing code, redeems it for a session cookie, and puts that cookie in
-   the web view before the first page loads. A cookie left by an earlier run is sent along, so the server replaces
+1. Starts the server as its child, as the desktop app's server (`OMB_DESKTOP_PARENT=1`), over Node's child channel on
+   a socket pair only the two of them hold (`NODE_CHANNEL_FD`, `OMB_DESKTOP_CHANNEL=child`). The first thing written
+   to it is the owner capability, 32 random bytes made for this run. From then on the server lets a local program
+   change something only when it presents that capability, so a `curl` from a bot's shell is refused where it was
+   let through. Then it waits for `/api/health` to answer as OpenMyBot.
+2. Signs the window in: asks the server for a pairing code with the capability, redeems it for a session cookie, and
+   puts that cookie in the web view before the first page loads. The page never holds the capability. A cookie left by an earlier run is sent along, so the server replaces
    that session instead of keeping both.
 3. Loads the UI. The page sees no `window.ogb`, so it runs as it does in a browser.
 4. A link that asks for a new window opens in the default browser when it is an `http` or `https` address without
@@ -36,8 +40,13 @@ The server reads its data folder from `OMB_DATA_DIR` as always, so the shell ope
 ## What it does not do yet
 
 - None of the desktop bridge (`window.ogb`): no folder picker, keychain, permissions, updater, tray, companion.
-- The window is a session, not the desktop owner, so what the server grants only to the desktop app is off: the
-  terminal sign-in for Claude, local computer control, phone secrets, the sign-in import from your own browsers.
+- The window is a session, not the desktop owner, so what the server grants only to the app's own window is off:
+  the terminal sign-in for Claude, the browser extension's sign-in list.
+- What the server asks its desktop parent for is named on standard error and left unanswered: local computer control, phone secrets, the cloud computer sign-in store, the browser pane, the sign-in
+  import from your own browsers.
+- The server takes saved keys from the desktop app's credential store, which this shell does not read: an engine key
+  set in the environment is ignored, and connected apps report the service as unavailable instead of not set up.
+- The server is not stopped when the shell is killed outright.
 - `mailto:` and `obsidian:` links are refused.
 - Microphone and camera are not granted.
 
