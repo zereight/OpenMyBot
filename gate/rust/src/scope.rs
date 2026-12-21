@@ -280,7 +280,7 @@ fn named<'a>(tool: &'a str, member: &'a str) -> Vec<&'a str> {
     }
 }
 
-fn agents_call_identities<'a>(name: &'a str, args: Option<&Value>) -> Vec<Vec<&'a str>> {
+pub(crate) fn agents_call_identities<'a>(name: &'a str, args: Option<&Value>) -> Vec<Vec<&'a str>> {
     let empty = Map::new();
     let record = args.map(|args| args.as_object().unwrap_or(&empty));
     if let Some(alias) = ALIASES.iter().find(|alias| alias.name == name) {

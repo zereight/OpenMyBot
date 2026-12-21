@@ -10,6 +10,7 @@ use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use omb_gate::guardrails::{blocking_rule, format_block, read_policy_file};
 use omb_gate::json::{stringify, utf16_len};
 use omb_gate::scope::{ToolScope, allows_tool, is_server_name, parse_tool_scope};
 use omb_gate::shape::{ResultStore, answer_query, query_tool};
@@ -34,11 +35,7 @@ const GATE_ENV_KEYS: [&str; 11] = [
     "OMB_GATE_RECORD",
     "OMB_GATE_APPS",
 ];
-const UNPORTED_GATE_SETTINGS: [&str; 3] = [
-    "OMB_GATE_GUARDRAILS_FILE",
-    "OMB_GATE_SEARCH",
-    "OMB_GATE_APPS",
-];
+const UNPORTED_GATE_SETTINGS: [&str; 2] = ["OMB_GATE_SEARCH", "OMB_GATE_APPS"];
 const UNPORTED_PROCESS_SETTINGS: [&str; 5] = [
     "OMB_TOOL_SCHEMA_PROFILE",
     "OMB_TOOL_LIMIT",
@@ -366,6 +363,7 @@ struct Gate {
     text_only: bool,
     clock_dir: Option<String>,
     scope: Option<ToolScope>,
+    guardrails_file: Option<String>,
     store: ResultStore,
     spilled: usize,
     pending: HashMap<String, Pending>,
@@ -406,6 +404,11 @@ impl Gate {
         self.out(&stringify(
             &json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } }),
         ));
+    }
+
+    fn tool_error(&self, id: Option<&Value>, text: &str) {
+        let id = request_key(id).and(id);
+        self.out(&stringify(&json!({ "jsonrpc": "2.0", "id": id, "result": { "isError": true, "content": [{ "type": "text", "text": text }] } })));
     }
 
     fn call_target<'a>(&self, name: &'a str, args: Option<&'a Value>) -> Option<&'a str> {
@@ -581,7 +584,7 @@ impl Gate {
     }
 
     fn client_frame(&mut self, line: &str) {
-        let restricted = self.scope.is_some();
+        let restricted = self.scope.is_some() || self.guardrails_file.is_some();
         let mut message: Option<Json> = None;
         if !line.trim().is_empty() {
             match serde_json::from_str::<Value>(line) {
@@ -624,7 +627,7 @@ impl Gate {
             }
             return;
         }
-        if let Some(scope) = self.scope.as_ref().filter(|_| is_call) {
+        if restricted && is_call {
             let (Some(_), Some(called)) = (&id, called.and_then(Value::as_str)) else {
                 return self.reject(raw_id, -32602, "Invalid tool call");
             };
@@ -653,16 +656,42 @@ impl Gate {
                 ),
                 (bridged, inner),
             ];
-            if targets.iter().any(|(target, args)| {
-                target.is_some_and(|target| {
-                    !allows_tool(scope, name(), target, Some(args.unwrap_or(&empty)))
+            if let Some(scope) = &self.scope
+                && targets.iter().any(|(target, args)| {
+                    target.is_some_and(|target| {
+                        !allows_tool(scope, name(), target, Some(args.unwrap_or(&empty)))
+                    })
                 })
-            }) {
+            {
                 return self.reject(
                     raw_id,
                     -32602,
                     "Tool selection excludes this tool. Check the bot's Access settings.",
                 );
+            }
+            if let Some(path) = &self.guardrails_file {
+                let refusal = if self.directory && called == "call_tool" && target.is_none() {
+                    Some(format_block(
+                        "invalid-directory-call",
+                        "Directory tool call requires a valid tool name.",
+                    ))
+                } else if name() == "agents" && called == "use_tool" && bridged.is_none() {
+                    Some(format_block(
+                        "invalid-bridged-call",
+                        "Bridged agents tool call requires a valid tool name.",
+                    ))
+                } else {
+                    match read_policy_file(path) {
+                        Err(error) => Some(format_block("policy-load-error", &error)),
+                        Ok(rules) => targets.iter().find_map(|(target, args)| {
+                            blocking_rule(&rules, name(), (*target)?, args.unwrap_or(&empty))
+                                .map(|rule| format_block(&rule.id, &rule.message))
+                        }),
+                    }
+                };
+                if let Some(refusal) = refusal {
+                    return self.tool_error(raw_id, &refusal);
+                }
             }
         }
         if is_call
@@ -947,6 +976,15 @@ fn main() {
         }
         scope
     });
+    let guardrails_file = gate_env.get("OMB_GATE_GUARDRAILS_FILE").cloned();
+    if let Some(path) = &guardrails_file {
+        if !is_server_name(name()) {
+            fail("invalid MCP server identity for tool guardrails");
+        }
+        if let Err(error) = read_policy_file(path) {
+            fail(&format!("invalid tool guardrails policy: {error}"));
+        }
+    }
     let spec = upstream_spec(gate_env.get("OMB_GATE_UPSTREAM"));
     let spill_dir = gate_env
         .get("OMB_GATE_SPILL_DIR")
@@ -1035,6 +1073,7 @@ fn main() {
                 .ok()
                 .filter(|dir| !dir.is_empty()),
             scope,
+            guardrails_file,
             store: ResultStore::default(),
             spilled: 0,
             pending: HashMap::new(),
