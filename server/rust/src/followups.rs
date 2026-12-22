@@ -56,6 +56,11 @@ impl Waiting {
         self.said.get("replyToId")
     }
 
+    /// The bots picked from the @ list.
+    pub fn mentions(&self) -> Option<&Value> {
+        self.said.get("mentions")
+    }
+
     pub fn send_id(&self) -> Option<&str> {
         self.said["sendId"].as_str()
     }

@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::Read;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use omb_gate::json::is_js_space;
@@ -39,15 +39,15 @@ static REFERENCE: LazyLock<Regex> = LazyLock::new(|| {
 static FRONTMATTER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^\uFEFF?---\r?\n([\s\S]*?)\r?\n---").expect("a fixed pattern compiles")
 });
-static HIDDEN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::with_flags(
-        r#"^disable-model-invocation:[ \t]*(["']?)[ \t]*(\S*?)[ \t]*\1[ \t]*$"#,
-        "im",
-    )
-    .expect("a fixed pattern compiles")
-});
+fn field(name: &str) -> Regex {
+    let field = format!(r#"^{name}:[ \t]*(["']?)[ \t]*(\S*?)[ \t]*\1[ \t]*$"#);
+    Regex::with_flags(&field, "im").expect("a fixed pattern compiles")
+}
 
-fn is_name(name: &str) -> bool {
+static HIDDEN: LazyLock<Regex> = LazyLock::new(|| field("disable-model-invocation"));
+static UNCALLED: LazyLock<Regex> = LazyLock::new(|| field("user-invocable"));
+
+pub fn is_name(name: &str) -> bool {
     name.len() <= 64 && NAME.find(name).is_some()
 }
 
@@ -92,6 +92,9 @@ struct Shared {
 struct Skill {
     name: String,
     learned: bool,
+    /// Only the person may call for it.
+    hidden: bool,
+    folder: PathBuf,
     line: String,
 }
 
@@ -187,17 +190,25 @@ fn intact(
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// Whether no person may call for the skill (`user-invocable: false`).
+fn for_the_model_alone(text: &str) -> bool {
+    said(text, &UNCALLED, &["false", "no", "off", "0"])
+}
+
 /// Whether only the person may call for the skill (`disable-model-invocation`).
 fn hidden(text: &str) -> bool {
+    said(text, &HIDDEN, &["true", "yes", "1"])
+}
+
+/// Whether the frontmatter's last `field` is one of `words`.
+fn said(text: &str, field: &Regex, words: &[&str]) -> bool {
     let Some(block) = FRONTMATTER.find(text).and_then(|found| found.group(1)) else {
         return false;
     };
     let block = &text[block];
-    HIDDEN.find_iter(block).last().is_some_and(|found| {
+    field.find_iter(block).last().is_some_and(|found| {
         let said = &block[found.group(2).expect("the pattern has two groups")];
-        ["true", "yes", "1"]
-            .iter()
-            .any(|yes| said.eq_ignore_ascii_case(yes))
+        words.iter().any(|word| said.eq_ignore_ascii_case(word))
     })
 }
 
@@ -238,7 +249,7 @@ fn own(data: &Path, id: &str) -> (Vec<Skill>, HashSet<String>) {
             entry.files_sha256.as_deref(),
         )?;
         let references = entry.references_sha256.is_some();
-        if hidden(&text) || (references && references_digest(&folder) != entry.references_sha256) {
+        if references && references_digest(&folder) != entry.references_sha256 {
             return None;
         }
         Some(Skill {
@@ -247,7 +258,9 @@ fn own(data: &Path, id: &str) -> (Vec<Skill>, HashSet<String>) {
                     .applied_stage_id
                     .is_some_and(|stage| !stage.is_empty())
                 && entry.all_bots.is_none(),
+            hidden: hidden(&text),
             line: line(&name, &entry.description, &folder),
+            folder,
             name,
         })
     });
@@ -326,9 +339,6 @@ fn from_library(
                 &skill.files,
                 skill.files_sha256.as_deref(),
             )?;
-            if hidden(&text) {
-                return None;
-            }
             let then = started.and_then(|started| {
                 skill
                     .description_history
@@ -338,7 +348,9 @@ fn from_library(
             let description = then.map_or(&skill.description, |replaced| &replaced.description);
             Some(Skill {
                 learned: false,
+                hidden: hidden(&text),
                 line: line(&skill.name, description, &folder),
+                folder,
                 name: skill.name,
             })
         })
@@ -376,13 +388,52 @@ fn block(listed: &[&Skill], omitted: usize) -> String {
     text
 }
 
-/// `started` is when the conversation's first message was sent; a new conversation has none.
-pub fn index(data: &Path, bot: &Value, library: bool, started: Option<f64>) -> String {
+fn enabled(data: &Path, bot: &Value, library: bool, started: Option<f64>) -> Vec<Skill> {
     let id = bot["id"].as_str().unwrap_or_default();
     let (mut skills, taken) = own(data, id);
     if library {
         skills.extend(from_library(data, bot, id, started, &taken));
     }
+    skills
+}
+
+/// The SKILL.md of each skill `called` by name: one the bot has, else one of the person's own that Pi loads by itself
+/// from `home` (`nativeSkillFolders` in server/imported-skills.ts). One switched off for the bot stays off.
+pub fn files(
+    data: &Path,
+    bot: &Value,
+    library: bool,
+    home: Option<&Path>,
+    called: &[String],
+) -> HashMap<String, String> {
+    let file = |folder: PathBuf| folder.join("SKILL.md").to_string_lossy().into_owned();
+    let skills = enabled(data, bot, library, None).into_iter();
+    let mut files: HashMap<String, String> = skills
+        .map(|skill| (skill.name, file(skill.folder)))
+        .collect();
+    let (_, own) = own(data, bot["id"].as_str().unwrap_or_default());
+    let shared: BTreeMap<String, Value> =
+        json(&data.join("skills-library/index.json")).unwrap_or_default();
+    for name in called {
+        let known = files.contains_key(name) || own.contains(name);
+        let known = known || (library && shared.contains_key(name));
+        let Some(home) = home.filter(|_| !known && is_name(name)) else {
+            continue;
+        };
+        let folder = home.join(".agents/skills").join(name);
+        let text = plain_file(&folder.join("SKILL.md"), SKILL_FILE_MAX);
+        let text = text.map(|(bytes, _)| String::from_utf8_lossy(&bytes).into_owned());
+        if text.is_some_and(|text| !text.is_empty() && !for_the_model_alone(&text)) {
+            files.insert(name.clone(), file(folder));
+        }
+    }
+    files
+}
+
+/// `started` is when the conversation's first message was sent; a new conversation has none.
+pub fn index(data: &Path, bot: &Value, library: bool, started: Option<f64>) -> String {
+    let mut skills = enabled(data, bot, library, started);
+    skills.retain(|skill| !skill.hidden);
     skills.sort_by_key(|skill| !skill.learned);
     let mut listed = Vec::new();
     for skill in skills.iter().take(MAX_SKILLS) {
@@ -429,6 +480,24 @@ mod tests {
             fs::remove_dir_all(data).ok();
             assert_eq!(told, case["told"].as_str().unwrap(), "case {at}");
         }
+    }
+
+    #[test]
+    fn the_persons_own_skill_is_found_unless_the_bot_has_it_off() {
+        let skill = "---\nname: mine\ndescription: d\n---\n";
+        let data = folder(&serde_json::json!({
+            "home/.agents/skills/mine/SKILL.md": skill,
+            "home/.agents/skills/quiet/SKILL.md": "---\nuser-invocable: false\n---\n",
+            "home/.agents/skills/off/SKILL.md": skill,
+            "skill-state/b/skills.json": serde_json::json!({ "off": { "description": "d", "enabled": false, "source": "file", "sha256": "" } }).to_string(),
+        }));
+        let called = ["mine", "quiet", "off", "gone"].map(str::to_owned);
+        let bot = serde_json::json!({ "id": "b" });
+        let found = files(&data, &bot, false, Some(&data.join("home")), &called);
+        let mine = data.join("home/.agents/skills/mine/SKILL.md");
+        let mine = mine.to_string_lossy().into_owned();
+        assert_eq!(found, HashMap::from([("mine".to_owned(), mine)]));
+        fs::remove_dir_all(data).unwrap();
     }
 
     #[test]

@@ -2,6 +2,7 @@
 //! and Stop. One turn runs in a conversation at a time.
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLockWriteGuard};
 use std::thread;
@@ -13,15 +14,18 @@ use serde_json::value::RawValue;
 use serde_json::{Map, Value, json};
 
 use crate::admission::{self, Plan};
+use crate::commands;
 use crate::engine::{self, Said, Steered, Steering, Usage};
 use crate::followups::{self, Waiting};
 use crate::history;
 use crate::messages::Error;
+use crate::prompt;
 use crate::replies;
 use crate::reply::{self, Reply};
 use crate::roster::{Ended, Roster};
 use crate::routes::{Refused, Server, asked_thread};
 use crate::sessions::now;
+use crate::skills;
 use crate::stored;
 use crate::tool_text;
 
@@ -174,10 +178,10 @@ impl Sent {
             .map(|text| text.trim_matches(is_js_space))
             .filter(|text| !text.is_empty())
             .ok_or(wrong("text required"))?;
-        if text.starts_with('/') || text.contains('@') {
+        if let Some(command) = commands::built_in(text) {
             return Err(refused(
                 StatusCode::NOT_IMPLEMENTED,
-                "commands and mentions are not ported to omb-server",
+                format!("/{command} is not ported to omb-server"),
             ));
         }
         let send_id = match asked.get("sendId") {
@@ -244,6 +248,7 @@ struct Line<'a> {
     words: Option<&'a str>,
     send_id: Option<&'a str>,
     answers: Option<&'a Value>,
+    mentions: Option<&'a Value>,
     waited: Option<&'a str>,
 }
 
@@ -333,6 +338,7 @@ impl Server {
                     words: None,
                     send_id: sent.send_id.as_deref(),
                     answers: sent.answers.as_ref(),
+                    mentions: sent.mentions.as_ref(),
                     waited: None,
                 };
                 let stored = self.start(&mut roster, id, &thread, &line, earlier)?;
@@ -635,6 +641,7 @@ impl Server {
             words: Some(one.words()),
             send_id: one.send_id(),
             answers: one.answers(),
+            mentions: one.mentions(),
             waited: Some(&one.id),
         };
         let earlier = self.earlier(thread)?;
@@ -665,7 +672,7 @@ impl Server {
         let record = roster.bot(id).expect("the caller found the bot").record()?;
         let extension = self.pi_extension.as_deref();
         let leaf = earlier.leaf.as_deref();
-        let plan = admission::plan(
+        let mut plan = admission::plan(
             &self.data,
             extension,
             &record,
@@ -674,13 +681,29 @@ impl Server {
             leaf,
         )
         .map_err(|why| refused(StatusCode::NOT_IMPLEMENTED, why))?;
+        let called = commands::called(line.text);
+        let files = if called.is_empty() {
+            HashMap::new()
+        } else {
+            let set = plan
+                .launch
+                .environment
+                .iter()
+                .find(|(name, _)| name == "HOME");
+            let home = set.map(|(_, home)| home.clone().into());
+            let home = home.or_else(|| std::env::var_os("HOME")).map(PathBuf::from);
+            skills::files(&self.data, &record, plan.library, home.as_deref(), &called)
+        };
+        let read = commands::expand(line.text, &files);
         let words = match line.words {
-            Some(words) => words.to_owned(),
-            None => match answered(&earlier.messages, line.answers)? {
-                Some(target) => replies::prompt(line.text, target, &plan.person),
-                None => line.text.to_owned(),
+            Some(words) if read == line.text => words.to_owned(),
+            _ => match answered(&earlier.messages, line.answers)? {
+                Some(target) => replies::prompt(&read, target, &plan.person),
+                None => read,
             },
         };
+        let named = roster.named(id, line.text, line.mentions);
+        plan.launch.system.push_str(&prompt::out_of_reach(&named));
         let mut message = owners_row(line.text, line.answers, line.send_id);
         if let Some(waited) = line.waited {
             message.insert("queueId".into(), waited.into());

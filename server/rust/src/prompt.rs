@@ -471,6 +471,21 @@ pub fn notes(folder: &Path, today: &str) -> Result<String, String> {
     })
 }
 
+/// In place of Node's order to hand work to the teammates the person named, which takes tools Pi has not got here.
+pub fn out_of_reach(named: &[String]) -> String {
+    if named.is_empty() {
+        return String::new();
+    }
+    let named: Vec<String> = named
+        .iter()
+        .map(|name| format!("@{}", crate::notes::name(name)))
+        .collect();
+    format!(
+        "\n\nThe person named these teammates: {}. You cannot reach other bots from this conversation: say so in one line, never act as one of them, and do what you can yourself.",
+        named.join(", ")
+    )
+}
+
 /// What the conversation keeps for itself (`threadNotesPrompt` in server/thread-notes.ts), which is only read here.
 pub fn thread_notes(folder: &Path, thread: &str, today: &str) -> Result<String, String> {
     const LINES: usize = 100;

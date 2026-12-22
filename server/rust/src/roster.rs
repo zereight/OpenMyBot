@@ -12,6 +12,7 @@ use serde_json::{Map, Value, json};
 use crate::bot_edit::Patch;
 use crate::engine::{digest, uuid};
 use crate::fields::Fields;
+use crate::inbox;
 use crate::main_thread::{Candidate, main_thread};
 use crate::messages::{Error, Messages, Page, delete_memory_rows, delete_rows};
 use crate::new_bot::{self, Profile};
@@ -531,6 +532,19 @@ impl Roster {
             }
             task.put("unread", &ended.unread);
         })
+    }
+
+    /// The other bots the owner's words tag, or that they `picked` from the @ list.
+    pub fn named(&self, own: &str, text: &str, picked: Option<&Value>) -> Vec<String> {
+        let picked = picked.and_then(Value::as_array);
+        let picked = |id: &str| picked.is_some_and(|picked| picked.iter().any(|one| one == id));
+        let others = self.bots.iter();
+        let others = others.filter(|bot| bot.about.id != own && !bot.about.hidden);
+        others
+            .map(|bot| (bot.id(), bot.name()))
+            .filter(|(id, name)| text.contains('@') && (picked(id) || inbox::tags(text, name)))
+            .map(|(_, name)| name)
+            .collect()
     }
 
     /// Every conversation, and what the inbox says of it.

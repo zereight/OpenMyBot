@@ -182,7 +182,7 @@ fn clip(value: &str, max: usize) -> String {
     }
 }
 
-fn name(raw: &str) -> String {
+pub fn name(raw: &str) -> String {
     let visible: String = raw
         .chars()
         .filter(|c| !matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}'))

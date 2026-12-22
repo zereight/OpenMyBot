@@ -156,6 +156,8 @@ pub struct Plan {
     pub summary: Option<String>,
     /// What the person's lines are called.
     pub person: String,
+    /// Whether the library's skills are the bot's too.
+    pub library: bool,
     /// When the message was sent, which leads what Pi is asked.
     pub clock: String,
     /// What Pi is told before the person's words.
@@ -427,6 +429,7 @@ pub fn plan(
         preamble,
         moved,
         person,
+        library,
         summary,
         rewound,
         held: Held::read(data)?,

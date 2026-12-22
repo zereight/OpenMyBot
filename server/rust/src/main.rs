@@ -3,6 +3,7 @@ mod admission;
 mod automations;
 mod bot_edit;
 mod cjk;
+mod commands;
 mod engine;
 mod events;
 mod fields;

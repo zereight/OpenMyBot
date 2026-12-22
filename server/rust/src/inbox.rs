@@ -229,7 +229,7 @@ fn person_wrote(row: &Value) -> bool {
 }
 
 /// Whether the text tags the bot (`mentionsBot` in shared/person-wait.ts).
-fn tags(text: &str, name: &str) -> bool {
+pub fn tags(text: &str, name: &str) -> bool {
     let name = trimmed(name).to_lowercase();
     !name.is_empty()
         && text.match_indices('@').any(|(at, _)| {
