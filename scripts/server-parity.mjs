@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
 
-const HELP = `Usage: node scripts/server-parity.mjs --data <folder> --node <port> --rust <port> [--threads <count>]
+const HELP = `Usage: node scripts/server-parity.mjs --data <folder> --node <port> --rust <port> [--threads <count>] [--tokens <file>]
 
 Sends the same requests to the Node server and to omb-server (server/rust), both already running on one copy of a data
 folder, and compares status, content type and body byte for byte. It only sends GET requests and changes nothing.
@@ -14,12 +14,14 @@ folder, and compares status, content type and body byte for byte. It only sends 
   --node <port>      The Node server's port on 127.0.0.1.
   --rust <port>      omb-server's port on 127.0.0.1.
   --threads <count>  Only this many conversations. Default: all.
+  --tokens <file>    A JSON list of session tokens, live or not, that both servers read at start. Each is presented as
+                     each server's own cookie and as a bearer token, with and without an origin.
   --help, -h         Show this help.
 
 Prints one JSON object and exits 1 when an answer differs.`;
 
 const { values } = parseArgs({ options: {
-  data: { type: "string" }, node: { type: "string" }, rust: { type: "string" }, threads: { type: "string" },
+  data: { type: "string" }, node: { type: "string" }, rust: { type: "string" }, threads: { type: "string" }, tokens: { type: "string" },
   help: { type: "boolean", short: "h", default: false },
 } });
 if (values.help) {
@@ -32,11 +34,13 @@ if (!values.data || !values.node || !values.rust) {
 }
 
 const agent = new http.Agent({ keepAlive: true });
-const get = (port, { path, headers }) => new Promise((resolve, reject) => {
-  http.get({ host: "127.0.0.1", port, path, agent, headers }, (res) => {
+const environment = readFileSync(join(values.data, "environment-id"), "utf8").replace(/[^a-z0-9]/gi, "").slice(0, 12);
+const cookieName = (port) => `omb_session_${port}_${environment}`;
+const get = (port, { path, headers = {}, cookie }) => new Promise((resolve, reject) => {
+  http.get({ host: "127.0.0.1", port, path, agent, headers: { ...headers, ...(cookie ? { cookie: cookie(cookieName(port)) } : {}), ...(headers.origin === "own" ? { origin: `http://127.0.0.1:${port}` } : {}) } }, (res) => {
     const chunks = [];
     res.on("data", (chunk) => chunks.push(chunk));
-    res.on("end", () => resolve({ status: res.statusCode, type: res.headers["content-type"], body: Buffer.concat(chunks) }));
+    res.on("end", () => resolve({ status: res.statusCode, type: res.headers["content-type"], cookie: res.headers["set-cookie"]?.join(), body: Buffer.concat(chunks) }));
   }).on("error", reject);
 });
 
@@ -88,6 +92,35 @@ function* requests() {
   ]) yield { path: base, headers };
 }
 
+function* signedIn() {
+  const path = `/api/threads/${threads[0]}/messages?limit=2`;
+  const origins = [{}, { origin: "own" }, { origin: "https://evil.test" }, { origin: "http://localhost:1" }, { "sec-fetch-site": "same-origin" }];
+  for (const token of values.tokens ? JSON.parse(readFileSync(values.tokens, "utf8")) : []) {
+    for (const headers of origins) {
+      yield { path, headers, cookie: (name) => `a=b; ${name}=${token}` };
+      yield { path, headers: { ...headers, authorization: `Bearer ${token}` } };
+    }
+    yield { path, headers: { authorization: `bearer   ${token} ` } };
+    yield { path, headers: { authorization: `Bearer ${token} x` } };
+    yield { path, headers: { authorization: `Basic ${token}` } };
+    yield { path, headers: { "x-forwarded-proto": "https, http", host: "bots.example" }, cookie: (name) => `${name}=${token}` };
+    yield { path, headers: { "x-forwarded-proto": "https", host: "Bots.example", origin: "https://bots.example" }, cookie: (name) => `${name}=${token}` };
+    yield { path, headers: { host: "bots.example", authorization: `Bearer ${token}` } };
+    yield { path, cookie: (name) => `${name}=gone; ${name}=${token}` };
+    yield { path, cookie: (name) => `${name}=${token}; ${name}=gone` };
+    yield { path, cookie: (name) => `${name}=; other=${token}` };
+    yield { path, cookie: (name) => `${name}x=${token}` };
+  }
+}
+
+/** The two cookies are the same but for the port in the name and the second they were counted in. */
+const sameCookie = (node, rust) => {
+  const read = (cookie, port) => /^([^=]+)=(.*); Max-Age=(\d+)(; Secure)?$/.exec(cookie ?? "")?.slice(1).map((part) => (part === cookieName(port) ? "name" : part));
+  const [a, b] = [read(node, values.node), read(rust, values.rust)];
+  if (!a || !b) return node === rust;
+  return Math.abs(a[2] - b[2]) <= 2 && [0, 1, 3].every((at) => a[at] === b[at]);
+};
+
 const differences = [];
 const statuses = {};
 const ms = { node: 0, rust: 0 };
@@ -98,15 +131,15 @@ const timed = async (name, request) => {
   ms[name] += performance.now() - from;
   return reply;
 };
-for (const request of requests()) {
+for (const request of [...signedIn(), ...requests()]) {
   const node = settled(await timed("node", request)), rust = settled(await timed("rust", request));
   compared++;
   bytes += node.body.length;
   statuses[node.status] = (statuses[node.status] ?? 0) + 1;
-  if (node.status === rust.status && node.type === rust.type && node.body.equals(rust.body)) continue;
+  if (node.status === rust.status && node.type === rust.type && sameCookie(node.cookie, rust.cookie) && node.body.equals(rust.body)) continue;
   let at = 0;
   while (at < node.body.length && node.body[at] === rust.body[at]) at++;
-  const near = (reply) => ({ status: reply.status, type: reply.type, length: reply.body.length, near: reply.body.subarray(Math.max(0, at - 60), at + 60).toString() });
+  const near = (reply) => ({ status: reply.status, cookie: reply.cookie, type: reply.type, length: reply.body.length, near: reply.body.subarray(Math.max(0, at - 60), at + 60).toString() });
   differences.push({ ...request, at, node: near(node), rust: near(rust) });
 }
 agent.destroy();

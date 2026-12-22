@@ -6,6 +6,7 @@ mod peer;
 mod reply;
 mod roster;
 mod routes;
+mod sessions;
 
 use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -18,9 +19,11 @@ use hyper::service::service_fn;
 use hyper_util::rt::TokioIo;
 use tokio::net::TcpListener;
 
+use crate::access::Gate;
 use crate::messages::Messages;
 use crate::roster::Roster;
 use crate::routes::Server;
+use crate::sessions::{Sessions, cookie_name};
 
 const HELP: &str = "Usage: omb-server --data <folder> --port <number>
 
@@ -64,7 +67,14 @@ fn arguments(mut words: impl Iterator<Item = String>) -> Result<Option<Arguments
 }
 
 async fn serve(arguments: Arguments) -> Result<(), String> {
+    let environment = arguments.data.join("environment-id");
+    let environment = std::fs::read_to_string(&environment)
+        .map_err(|error| format!("{}: {error}", environment.display()))?;
     let server = Arc::new(Server {
+        gate: Gate {
+            sessions: Sessions::read(&arguments.data)?,
+            cookie_name: cookie_name(arguments.port, environment.trim()),
+        },
         roster: Roster::read(&arguments.data)?,
         messages: Messages::open(&arguments.data)?,
     });

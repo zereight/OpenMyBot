@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
 use hyper::body::Incoming;
+use hyper::header::SET_COOKIE;
 use hyper::{Method, Request, StatusCode};
 use serde_json::json;
 use url::Url;
 
-use crate::access;
+use crate::access::Gate;
 use crate::messages::{Error, Messages, Page, Place};
 use crate::reply::{self, Reply};
 use crate::roster::{Bot, Roster};
@@ -14,6 +15,7 @@ const DEFAULT_PAGE: usize = 50;
 const PAGE_MAX: f64 = 200.0;
 
 pub struct Server {
+    pub gate: Gate,
     pub roster: Roster,
     pub messages: Messages,
 }
@@ -30,10 +32,22 @@ impl Server {
         }) else {
             return reply::error(StatusCode::BAD_REQUEST, "invalid request URL");
         };
-        if let Err(refusal) = access::owner(request.headers()) {
-            return refusal.reply();
+        let allowed = match self.gate.judge(request.method(), request.headers()) {
+            Ok(allowed) => allowed,
+            Err(refusal) => return refusal.reply(),
+        };
+        let mut reply = self.route(request.method(), url).await;
+        if let Some(cookie) = allowed.cookie {
+            let cookie = cookie
+                .parse()
+                .expect("a cookie that came in a header fits one");
+            reply.headers_mut().insert(SET_COOKIE, cookie);
         }
-        if request.method() == Method::GET
+        reply
+    }
+
+    async fn route(self: Arc<Self>, method: &Method, url: Url) -> Reply {
+        if method == Method::GET
             && let Some(route) = Route::of(url.path())
         {
             return tokio::task::spawn_blocking(move || self.read(&route, &url))
@@ -42,11 +56,7 @@ impl Server {
         }
         reply::error(
             StatusCode::NOT_IMPLEMENTED,
-            &format!(
-                "{} {} is not ported to omb-server",
-                request.method(),
-                url.path()
-            ),
+            &format!("{} {} is not ported to omb-server", method, url.path()),
         )
     }
 

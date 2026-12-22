@@ -13,6 +13,7 @@ use serde_json::value::RawValue;
 use crate::fields::Fields;
 use crate::main_thread::{Candidate, main_thread};
 use crate::messages::{Error, Page};
+use crate::sessions::now;
 
 const BOT_PRIVATE: [&str; 10] = [
     "resumeCursors",
@@ -401,11 +402,6 @@ fn wire_thread(json: &str, model: &str, main: Option<&str>) -> Result<Box<RawVal
         thread.put("title", &"Main");
     }
     Ok(serde_json::value::to_raw_value(&thread)?)
-}
-
-fn now() -> f64 {
-    let since = std::time::SystemTime::UNIX_EPOCH.elapsed();
-    since.expect("the clock is past 1970").as_millis() as f64
 }
 
 impl Room {
