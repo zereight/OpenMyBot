@@ -58,21 +58,57 @@ pub fn now() -> f64 {
     since.expect("the clock is past 1970").as_millis() as f64
 }
 
-/// The local date as `YYYY-MM-DD`.
-pub fn today() -> String {
-    let seconds = (now() / 1_000.0) as libc::time_t;
+pub struct LocalTime {
+    pub weekday: &'static str,
+    /// As `YYYY-MM-DD`.
+    pub date: String,
+    pub hour: i32,
+    pub minute: i32,
+    /// Seconds east of UTC.
+    pub offset: i64,
+}
+
+/// `at` in milliseconds, on this computer's clock.
+pub fn local_time(at: f64) -> LocalTime {
+    let seconds = (at / 1_000.0) as libc::time_t;
     // SAFETY: localtime_r writes only the struct it is given, and every member of an all-zero `tm` is valid.
-    let date = unsafe {
-        let mut date: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&seconds, &mut date);
-        date
+    let local = unsafe {
+        let mut local: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&seconds, &mut local);
+        local
     };
-    format!(
-        "{:04}-{:02}-{:02}",
-        date.tm_year + 1900,
-        date.tm_mon + 1,
-        date.tm_mday
-    )
+    let days = [
+        "Sunday",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+    ];
+    LocalTime {
+        weekday: days[local.tm_wday as usize],
+        date: format!(
+            "{:04}-{:02}-{:02}",
+            local.tm_year + 1900,
+            local.tm_mon + 1,
+            local.tm_mday
+        ),
+        hour: local.tm_hour,
+        minute: local.tm_min,
+        offset: local.tm_gmtoff,
+    }
+}
+
+/// The name of this computer's time zone, such as `Asia/Seoul`, where it says.
+pub fn time_zone() -> Option<String> {
+    let set = std::env::var("TZ").ok();
+    let link = || Some(fs::read_link("/etc/localtime").ok()?.to_str()?.to_owned());
+    let zone = set.filter(|zone| !zone.is_empty()).or_else(link)?;
+    let zone = zone
+        .split_once("zoneinfo/")
+        .map_or(&*zone, |(_, name)| name);
+    Some(zone.trim_start_matches(':').to_owned())
 }
 
 fn digest(token: &str) -> String {

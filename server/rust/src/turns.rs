@@ -383,6 +383,7 @@ impl Server {
                 Some(preamble) => history::after(preamble, &text),
                 None => text,
             };
+            let text = format!("{}\n\n{text}", turn.plan.clock);
             pi.prompt(&text, |said| {
                 self.hear(turn, heard, said)
                     .map_err(|error| format!("the turn could not be stored: {error}"))

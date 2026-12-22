@@ -5,8 +5,10 @@ import { expect, it } from "vitest";
 
 import { soulSystemPrompt } from "./bot-folder.ts";
 import { PROVENANCE_PROMPT } from "./provenance-label.ts";
+import { replyHabitsPrompt } from "./reply-habits.ts";
 import { botPersona, userProfileSystemPrompt } from "./system-prompt.ts";
-import { ensureWorkspace, memoryNotesPrompt, workspaceDir, workspaceLocationsPrompt } from "./workspace.ts";
+import { turnClockLine } from "./turn-clock.ts";
+import { ensureWorkspace, memoryNotesPrompt, memoryRulesPrompt, workspaceDir, workspaceLocationsPrompt } from "./workspace.ts";
 
 const VECTORS = fileURLToPath(new URL("./rust/src/prompt.vectors.json", import.meta.url));
 const SEEDS = fileURLToPath(new URL("./rust/src/memory_seeds.json", import.meta.url));
@@ -58,6 +60,11 @@ it("writes what a bot is told the way the files server/rust reads say", () => {
     personas: bots.map((bot) => ({ bot, persona: botPersona(bot) })),
     locations,
     speaking: PROVENANCE_PROMPT,
+    habits: replyHabitsPrompt(false),
+    keeping: memoryRulesPrompt("loc", { fileTools: true }).replaceAll(shared, "/data/workspaces/loc"),
+    clocks: [["Asia/Seoul", 1_797_900_000_000], ["America/St_Johns", 1_797_979_140_000], ["Asia/Kathmandu", 1_783_000_000_000], ["UTC", 0]].map(([zone, at]) => ({
+      zone, at, told: turnClockLine(at as number, zone as string).replace(/\([^()]*(UTC[^()]*)\)\.$/, "($1)."),
+    })),
     texts: texts.map((input) => ({ input, soul: soulSystemPrompt(input), about: userProfileSystemPrompt({ aboutMe: input }) })),
     folders: [...folders, ...seeds.map((seed) => ({ "MEMORY.md": seed }))].map((files, at) => {
       const id = `vector-${at}`;

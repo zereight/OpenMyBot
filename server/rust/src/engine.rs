@@ -66,8 +66,8 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-pub fn digest(text: &str) -> String {
-    hex(&Sha256::digest(text.as_bytes()))
+pub fn digest(bytes: impl AsRef<[u8]>) -> String {
+    hex(&Sha256::digest(bytes))
 }
 
 pub fn session_dir(data: &Path, instance: &str, bot: &str, thread: &str) -> PathBuf {
@@ -112,7 +112,7 @@ impl Launch {
         private_dir(&self.session_dir).map_err(failed)?;
         private_dir(&self.cwd).map_err(failed)?;
         let private =
-            std::env::temp_dir().join(format!("omb-pi-{}", &digest(&unique().to_string())[..16]));
+            std::env::temp_dir().join(format!("omb-pi-{}", &digest(unique().to_string())[..16]));
         private_dir(&private).map_err(failed)?;
         let system = private.join("system.md");
         fs::OpenOptions::new()

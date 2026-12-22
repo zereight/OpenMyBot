@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use crate::engine::{self, Launch};
 use crate::held::Held;
-use crate::{history, limits, prompt, sessions, stored};
+use crate::{history, limits, prompt, sessions, skills, stored};
 
 const CONFIG: [&str; 3] = ["instances", "language", "profile"];
 /// Settings of other engines, of tools this server mounts none of, and of the app around a turn. None of them limits
@@ -144,6 +144,8 @@ pub struct Plan {
     pub rewound: bool,
     /// The bot has moved to a folder of its own since, so what was resumed is left behind.
     pub moved: bool,
+    /// When the message was sent, which leads what Pi is asked.
+    pub clock: String,
     /// What Pi is told before the person's words.
     pub preamble: Option<String>,
     pub held: Held,
@@ -388,16 +390,23 @@ pub fn plan(
     let about = config["profile"]["aboutMe"].as_str().unwrap_or_default();
     system.push_str(&prompt::about_the_user(about));
     system.push_str(prompt::WHO_IS_SPEAKING);
+    system.push_str(&prompt::tools_off(&bot["toolsOff"]));
+    system.push_str(&prompt::keeping_memory(&folder));
+    system.push_str(prompt::REPLY_HABITS);
     system.push_str(&prompt::locations(
         &cwd,
         &folder,
         &data.join("task-workspaces").join(id),
         bot["cwd"].as_str(),
     ));
-    system.push_str(&prompt::tools_off(&bot["toolsOff"]));
-    system.push_str(&prompt::notes(&folder, &sessions::today())?);
+    let now = sessions::local_time(sessions::now());
+    system.push_str(&prompt::notes(&folder, &now.date)?);
+    let library = config["features"]["skillsLibrary"] == true;
+    let started = messages.first().and_then(|first| first["at"].as_f64());
+    system.push_str(&skills::index(data, bot, library, started));
     Ok(Plan {
         instance: instance.to_owned(),
+        clock: prompt::clock(&now, sessions::time_zone().as_deref()),
         preamble,
         moved,
         rewound,
