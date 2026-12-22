@@ -59,6 +59,8 @@ pub struct Ended<'a> {
     pub session: Option<&'a str>,
     pub usage: Option<(u64, u64)>,
     pub unread: bool,
+    /// The rewind this turn replayed is done with, and so is every session from before it.
+    pub rewind_over: bool,
 }
 
 pub struct Room {
@@ -283,6 +285,14 @@ impl Roster {
     ) -> Result<(), Error> {
         self.work(bot, thread, false);
         self.change(data, bot, thread, |bot, task| {
+            if ended.rewind_over {
+                task.put("rewound", &false);
+                task.remove("resumeCursors");
+                if bot.get("threadId") == task.get("threadId") {
+                    bot.put("rewound", &false);
+                    bot.remove("resumeCursors");
+                }
+            }
             if let Some(session) = ended.session {
                 let cursors = |fields: &mut Fields| {
                     let mut cursors: Map<String, Value> = fields

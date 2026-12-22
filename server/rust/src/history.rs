@@ -270,6 +270,13 @@ fn lines(messages: &[Value], leaf: Option<&str>, bot: &str) -> Result<Vec<Line>,
         path.push(*message);
         at = message["parentId"].as_str().and_then(|id| by_id.get(id));
     }
+    // The path runs newest first. Nothing before the newest "start fresh" divider is read (server/fresh-start.ts).
+    let divider = |message: &&Value| {
+        message["kind"] == "compaction" && message["compaction"]["fresh"] == true
+    };
+    if let Some(end) = path.iter().position(divider) {
+        path.truncate(end);
+    }
     let mut lines = Vec::new();
     for message in path.into_iter().rev() {
         let record = message.as_object().ok_or("a message is not an object")?;
@@ -377,27 +384,39 @@ fn newest(lines: &[Line]) -> Vec<Line> {
     kept
 }
 
-/// What goes before the person's words when Pi starts a session in a conversation that already has lines. `had`:
-/// whether this engine left a session here; `same`: whether it answered last. `None` when the
-/// words go alone.
+/// Why Pi starts a session in a conversation that already has lines.
+#[derive(Clone, Copy)]
+pub enum Why {
+    /// The person went back to another version of the conversation.
+    Rewound,
+    /// No session to resume. `had`: this engine left one here; `same`: it answered last.
+    NoSession { had: bool, same: bool },
+}
+
+/// What goes before the person's words then; `None` when they go alone.
 pub fn preamble(
     messages: &[Value],
     leaf: Option<&str>,
     bot: &str,
-    had: bool,
-    same: bool,
+    why: Why,
 ) -> Result<Option<String>, String> {
     let lines = lines(messages, leaf, bot)?;
     let spoken = lines.iter().any(|line| line.person);
-    let lost = had && (same || !spoken);
-    if lines.is_empty() || (!lost && !spoken) {
+    let why = match why {
+        Why::Rewound => {
+            "[The user rewound this conversation (edited a message or switched to another version). Everything before this point was replaced by the following history:]"
+        }
+        Why::NoSession { had, same } if had && (same || !spoken) => {
+            "[Your previous session for this conversation could not be resumed, so this is a new session. The conversation so far:]"
+        }
+        Why::NoSession { .. } if spoken => {
+            "[You are joining this conversation mid-thread (the user switched this bot over to you). The conversation so far:]"
+        }
+        Why::NoSession { .. } => return Ok(None),
+    };
+    if lines.is_empty() {
         return Ok(None);
     }
-    let why = if lost {
-        "[Your previous session for this conversation could not be resumed, so this is a new session. The conversation so far:]"
-    } else {
-        "[You are joining this conversation mid-thread (the user switched this bot over to you). The conversation so far:]"
-    };
     let mut out = format!("{why}\n\n");
     for line in newest(&lines) {
         let who = if line.person { "User" } else { "Assistant" };
@@ -423,8 +442,24 @@ mod tests {
         for case in cases.as_array().unwrap() {
             let messages = case["messages"].as_array().unwrap();
             let leaf = messages.last().and_then(|message| message["id"].as_str());
-            for (lost, name) in [(false, "joined"), (true, "lost")] {
-                let before = preamble(messages, leaf, "Bot", lost, lost).unwrap();
+            for (why, name) in [
+                (
+                    Why::NoSession {
+                        had: false,
+                        same: false,
+                    },
+                    "joined",
+                ),
+                (
+                    Why::NoSession {
+                        had: true,
+                        same: true,
+                    },
+                    "lost",
+                ),
+                (Why::Rewound, "rewound"),
+            ] {
+                let before = preamble(messages, leaf, "Bot", why).unwrap();
                 let told = before.map_or_else(|| "now".to_owned(), |before| after(&before, "now"));
                 assert_eq!(
                     told,
@@ -467,7 +502,7 @@ mod tests {
                 serde_json::json!({ "id": "a", "role": role, "kind": kind, "text": "x" });
             message[member] = serde_json::json!({});
             assert!(
-                preamble(&[message], Some("a"), "Bot", false, false).is_err(),
+                preamble(&[message], Some("a"), "Bot", Why::Rewound).is_err(),
                 "{member}"
             );
         }

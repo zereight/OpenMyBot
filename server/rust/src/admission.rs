@@ -139,6 +139,8 @@ const THREAD: [&str; 35] = [
 
 pub struct Plan {
     pub instance: String,
+    /// The conversation was rewound, which is forgotten once a turn has answered.
+    pub rewound: bool,
     /// The bot has moved to a folder of its own since, so what was resumed is left behind.
     pub moved: bool,
     /// What Pi is told before the person's words.
@@ -264,9 +266,7 @@ pub fn plan(
     {
         return Err("the bot works on another computer, which is not ported".into());
     }
-    if bot["rewound"] == true || task["rewound"] == true {
-        return Err("the conversation was rewound, which is not ported".into());
-    }
+    let rewound = task["rewound"] == true;
     if std::env::var_os("OMB_BOT_BOX").is_some() {
         return Err("the bots' sandbox is not ported".into());
     }
@@ -340,7 +340,7 @@ pub fn plan(
         return Err("a person's own MausBot is not ported".into());
     }
     let session_dir = engine::session_dir(data, instance, id, thread);
-    let resume = (!moved && task["lastInstanceId"] == instance)
+    let resume = (!moved && !rewound && task["lastInstanceId"] == instance)
         .then(|| task["resumeCursors"][instance].as_str())
         .flatten()
         .map(PathBuf::from)
@@ -355,7 +355,12 @@ pub fn plan(
                 None => cursors.is_some_and(|cursors| cursors.len() == 1),
             };
             let name = bot["name"].as_str().unwrap_or_default();
-            history::preamble(messages, leaf, name, had, same)?
+            let why = if rewound {
+                history::Why::Rewound
+            } else {
+                history::Why::NoSession { had, same }
+            };
+            history::preamble(messages, leaf, name, why)?
         }
     };
     let folder = data.join("workspaces").join(id);
@@ -385,6 +390,7 @@ pub fn plan(
         instance: instance.to_owned(),
         preamble,
         moved,
+        rewound,
         held: Held::read(data)?,
         launch: Launch {
             cli: entry["config"]["cli"].as_str().unwrap_or("pi").to_owned(),
@@ -521,11 +527,9 @@ mod tests {
         used["tasks"][0]["archivedAt"] = json!(1);
         used["modelSelection"]["effort"] = json!("high");
         assert_eq!(refusal(&settings, &used, false), None);
-        for (member, value) in [("computer", json!("box")), ("rewound", json!(true))] {
-            let mut stopped = bot();
-            stopped[member] = value;
-            assert!(refusal(&config(), &stopped, false).is_some(), "{member}");
-        }
+        let mut elsewhere = bot();
+        elsewhere["computer"] = json!("box");
+        assert!(refusal(&config(), &elsewhere, false).is_some());
         for member in ["outside", "contextFloor"] {
             let mut stopped = bot();
             stopped["tasks"][0][member] = json!(true);

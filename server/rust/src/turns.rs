@@ -511,6 +511,7 @@ impl Server {
             session,
             usage,
             unread: !stopped,
+            rewind_over: turn.plan.rewound && succeeded,
         };
         let saved = roster.end_turn(&self.data, &turn.bot, thread, &ended);
         self.turns.state().running.remove(thread);

@@ -5,6 +5,7 @@ import { expect, it } from "vitest";
 import { selectReplay } from "./context-rebuild.ts";
 import { contextText, isContextMessage } from "./delta-context.ts";
 import { digestPromptLine } from "./digest.ts";
+import { sinceFreshStart } from "./fresh-start.ts";
 import type { Message } from "./store.ts";
 import { buildRecoveryText, buildTurnContext } from "./turn-context.ts";
 
@@ -30,12 +31,14 @@ const conversations: Record<string, Said[]> = {
   ].map((over): Said => ({ role: "bot", kind: "digest", text: "[digest]", digest: digest(over) as Message["digest"] }))],
   "over the count": Array.from({ length: 47 }, (_, i) => (i % 2 ? bot(`answer ${i}`) : you(`question ${i}`))),
   "over the bytes": Array.from({ length: 12 }, (_, i) => you(`${i} ${"가".repeat(1_000)}`)),
+  "started fresh": [you("gone"), bot("gone too"), { role: "bot", kind: "compaction", compaction: { summary: "", firstKeptId: "", foldedThroughId: "m1", tokensBefore: 0, by: "person", fresh: true } }, you("after"), bot("here")],
+  "nothing since fresh": [you("gone"), { role: "bot", kind: "compaction", compaction: { summary: "", firstKeptId: "", foldedThroughId: "m0", tokensBefore: 0, by: "person", fresh: true } }],
   "one too long": [you("first"), you("é😀".repeat(9_000))],
 };
 
 const computed = Object.entries(conversations).map(([name, said]) => {
   const messages = said.map((message, i) => ({ ...message, id: `m${i}`, at: i, ...(i ? { parentId: `m${i - 1}` } : {}) })) as Message[];
-  const context = messages.filter(isContextMessage).map((m) => ({
+  const context = sinceFreshStart(messages).filter(isContextMessage).map((m) => ({
     id: m.id, role: m.role === "user" ? "user" as const : "assistant" as const,
     text: m.kind === "digest" && m.digest ? digestPromptLine(m.digest, "Bot") : contextText(m),
   }));
@@ -43,7 +46,8 @@ const computed = Object.entries(conversations).map(([name, said]) => {
   const joined = context.some((m) => m.role === "user")
     ? buildTurnContext({ text: "now", transcript, rewound: false, fresh: true, externallyUpdated: false, replaysNatively: false }).turnText
     : "now";
-  return { name, messages, joined, lost: buildRecoveryText({ text: "now", transcript }) ?? "now" };
+  const rewound = buildTurnContext({ text: "now", transcript, rewound: true, fresh: false, externallyUpdated: false, replaysNatively: false }).turnText;
+  return { name, messages, joined, lost: buildRecoveryText({ text: "now", transcript }) ?? "now", rewound };
 });
 
 it("replays a conversation the way the file server/rust reads says", () => {
