@@ -40,6 +40,20 @@
   if (notifications && typeof window.Notification === "undefined") {
     window.Notification = class { static permission = "granted"; static requestPermission = () => Promise.resolve("granted"); };
   }
+  const createSpeechTranscript = __SPEECH_TRANSCRIPT__;
+  const dictates = __DICTATES__;
+  const heard = { line: new Set(), end: new Set() };
+  let transcript = createSpeechTranscript();
+  Object.defineProperty(window, "__ombShellSpeech", {
+    value(kind, body) {
+      const told = kind === "line" ? transcript(body) : body;
+      for (const listener of heard[kind]) listener(told);
+    },
+  });
+  const hear = (kind) => (listener) => {
+    heard[kind].add(listener);
+    return () => heard[kind].delete(listener);
+  };
   window.ogb = {
     platform: "darwin",
     confirm: (message) => ask("confirm", message),
@@ -48,12 +62,15 @@
     localControl: { status: absent("Local control"), enable: absent("Local control"), disable: absent("Local control"), retry: absent("Local control") },
     beginScreenPreviewIntent: () => false,
     screenFrame: () => Promise.resolve(null),
-    speechStart: absent("Dictation"),
-    speechStop: () => Promise.resolve(),
-    onSpeechTranscript: never,
-    onSpeechEnd: never,
-    permStatus: () => Promise.resolve({ mic: "unknown", pageMic: "refused" }),
-    permRequestMic: () => Promise.resolve(false),
+    speechStart: dictates
+      ? (options) => { transcript = createSpeechTranscript(); return ask("speechStart", options ?? null); }
+      : absent("Dictation"),
+    speechStop: () => (dictates ? ask("speechStop") : Promise.resolve()),
+    speechFinish: () => (dictates ? ask("speechFinish") : Promise.resolve()),
+    onSpeechTranscript: hear("line"),
+    onSpeechEnd: hear("end"),
+    permStatus: () => ask("permStatus"),
+    permRequestMic: () => (notifications ? ask("permRequestMic") : Promise.resolve(false)),
     permOpenSettings: (pane) => ask("permOpenSettings", pane),
     openExternal: (url) => ask("openExternal", url),
     setUnreadCount: (count) => { void ask("unreadCount", count); },

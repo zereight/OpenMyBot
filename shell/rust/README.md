@@ -37,6 +37,8 @@ it says why in a dialog. The app is not notarized, so it is for the Mac that bui
   the server and the bots with it.
 - A bot's notification is a macOS banner, and a click on it opens its thread. macOS asks once, at the first one. Run
   outside an app bundle the shell shows none: only an app has a notification center.
+- Dictation runs the app's speech helper, which has a microphone and speech recognition permission of its own; calls
+  use the page's microphone, which macOS asks about for this app. Hiding the window stops dictation.
 - With "Use this computer as an always-on home" turned on in the desktop app, the computer stays awake on power.
 
 ## The port is the shell's
@@ -192,7 +194,7 @@ computer hears.
 
 ## What it does not do yet
 
-- The rest of the desktop bridge (`window.ogb`): no updater, tray, companion, dictation, screen preview. A
+- The rest of the desktop bridge (`window.ogb`): no updater, companion, screen preview. A
   notification has no picture of its bot.
 - Allowing the browser extension to sign in, which the server takes only from the desktop app's main process. The window
   sees the requests and can deny them.
@@ -206,7 +208,6 @@ computer hears.
   the desktop app's store.
 - A keychain that is busy at launch is not retried, as the desktop app does.
 - `mailto:` and `obsidian:` links are refused.
-- Microphone and camera are not granted.
 
 ## Probing a run
 

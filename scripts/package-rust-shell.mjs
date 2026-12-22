@@ -88,6 +88,7 @@ writeFileSync(join(contents, "Info.plist"), `<?xml version="1.0" encoding="UTF-8
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>${Object.entries(info).map(([key, value]) => `<key>${key}</key>${plistValue(value)}`).join("")}</dict></plist>
 `);
-execFileSync("codesign", ["--force", "--sign", values.identity, app], { stdio: ["ignore", 2, 2] });
+const helpers = ["OpenMausBot Speech.app", "OpenMausBot Pointer.app"].map((name) => join(resources, name));
+for (const signed of [...helpers, app]) execFileSync("codesign", ["--force", "--sign", values.identity, signed], { stdio: ["ignore", 2, 2] });
 execFileSync("codesign", ["--verify", "--deep", "--strict", app], { stdio: ["ignore", 2, 2] });
 console.log(JSON.stringify({ app, identity: values.identity, version }, null, 2));

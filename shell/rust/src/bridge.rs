@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tao::{platform::macos::WindowExtMacOS, window::Window};
 
-use crate::{links, notifications, notifications::Notifications};
+use crate::{links, microphone, notifications, notifications::Notifications, speech::Speech};
 
 const CONFIRM_LIMIT: usize = 4096;
 const OK: &str = "OK";
@@ -52,6 +52,29 @@ impl Call {
         format!("__ombShellAnswer({}, {ok}, {value})", self.id)
     }
 
+    /// Starts what this call asks for that goes on after its answer: dictation, or macOS's question about the
+    /// microphone. False for any other call.
+    pub fn starts_listening(
+        &self,
+        speech: Option<&Speech>,
+        tell: impl Fn(String) + Clone + Send + 'static,
+    ) -> bool {
+        let id = self.id;
+        match (self.name.as_str(), speech) {
+            ("speechStart", Some(speech)) => {
+                let options = self.args.first().unwrap_or(&Value::Null);
+                let heard = tell.clone();
+                speech.start(options, move |said| heard(said.script()));
+                tell(format!("__ombShellAnswer({id}, true, null)"));
+            }
+            ("permRequestMic", _) => microphone::request(move |granted| {
+                tell(format!("__ombShellAnswer({id}, true, {granted})"))
+            }),
+            _ => return false,
+        }
+        true
+    }
+
     /// Has the system's notification center answer this call; false when the call is not about notifications.
     pub fn asks_notifications(
         &self,
@@ -70,10 +93,10 @@ impl Call {
         true
     }
 
-    pub fn answer(&self, window: &Window) -> String {
+    pub fn answer(&self, window: &Window, speech: Option<&Speech>) -> String {
         let text = |index: usize| self.args.get(index).and_then(Value::as_str);
         let (ok, value) = match self.name.as_str() {
-            "capabilities" => Ok(capabilities()),
+            "capabilities" => Ok(capabilities(speech.is_some())),
             "confirm" => Ok(json!(
                 text(0).is_some_and(|message| confirm(window, message))
             )),
@@ -83,6 +106,19 @@ impl Call {
             }
             "notificationSettings" => open(notifications::SETTINGS).map(|()| json!(true)),
             "pickFolder" => Ok(json!(pick_folder(window, text(0)))),
+            "speechStop" => {
+                if let Some(speech) = speech {
+                    speech.stop();
+                }
+                Ok(Value::Null)
+            }
+            "speechFinish" => {
+                if let Some(speech) = speech {
+                    speech.finish();
+                }
+                Ok(Value::Null)
+            }
+            "permStatus" => Ok(json!({ "mic": microphone::status(), "pageMic": "allowed" })),
             "openExternal" => open_external(text(0).unwrap_or_default()).map(Value::Bool),
             "permOpenSettings" => {
                 open(&privacy_pane(text(0).unwrap_or_default())).map(|()| Value::Null)
@@ -98,10 +134,17 @@ impl Call {
     }
 }
 
-pub fn script(origin: &str, notifies: bool) -> String {
+/// The page's side of the bridge. `as_app`: this shell runs as an app, which macOS gives notifications and a microphone.
+pub fn script(origin: &str, as_app: bool, dictates: bool) -> String {
+    let transcript = include_str!("../../../electron/speech-transcript.mjs");
     include_str!("bridge.js")
         .replace("__ORIGIN__", origin)
-        .replace("__NOTIFICATIONS__", if notifies { "true" } else { "false" })
+        .replace("__NOTIFICATIONS__", &as_app.to_string())
+        .replace("__DICTATES__", &dictates.to_string())
+        .replace(
+            "__SPEECH_TRANSCRIPT__",
+            &transcript.replace("export function", "function"),
+        )
 }
 
 pub fn notification_opened((bot, thread): &(String, String)) -> String {
@@ -116,11 +159,16 @@ fn badge(count: Option<&Value>) -> Option<String> {
         .map(|count| count.to_string())
 }
 
-fn capabilities() -> Value {
+fn capabilities(dictates: bool) -> Value {
     let off = |reason: &str| json!({ "available": false, "reasonCode": reason });
-    let mut dictation = off("unsupported-platform");
-    dictation["engine"] = json!("none");
-    dictation["onDevice"] = json!(false);
+    let dictation = if dictates {
+        json!({ "available": true, "engine": "apple-speech", "onDevice": true })
+    } else {
+        let mut dictation = off("unsupported-platform");
+        dictation["engine"] = json!("none");
+        dictation["onDevice"] = json!(false);
+        dictation
+    };
     let mut screen_preview = off("unsupported-platform");
     screen_preview["interaction"] = json!("none");
     let mut local_computer = off("unsupported-platform");
@@ -257,17 +305,18 @@ mod tests {
 
     #[test]
     fn says_what_this_shell_cannot_do() {
-        let told = capabilities();
+        let told = capabilities(false);
         assert_eq!(told["windowChrome"], "native");
         for part in ["screenPreview", "dictation", "localComputer"] {
             assert_eq!(told[part]["available"], false, "{part}");
         }
+        assert_eq!(capabilities(true)["dictation"]["available"], true);
     }
 
     #[test]
     fn the_page_script_names_only_the_servers_origin() {
         assert!(
-            script("http://127.0.0.1:8799", true)
+            script("http://127.0.0.1:8799", true, true)
                 .contains(r#"location.origin !== "http://127.0.0.1:8799""#)
         );
     }

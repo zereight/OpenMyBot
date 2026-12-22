@@ -6,11 +6,13 @@ mod computer;
 mod keychain;
 mod links;
 mod menu;
+mod microphone;
 mod notifications;
 mod own_window;
 mod safe_storage;
 mod saved_keys;
 mod server;
+mod speech;
 
 use std::path::{Path, PathBuf};
 
@@ -31,6 +33,7 @@ use channel::Arrivals;
 use notifications::Notifications;
 use own_window::OwnWindow;
 use server::Server;
+use speech::Speech;
 
 const USAGE: &str = "usage: omb-shell --server <dist-server/index.js> --ui <dist> [--port 8799] [--node node] [--user-data <dir>]";
 
@@ -204,6 +207,7 @@ fn main() {
             let _ = clicked.send_event(Wake::NotificationClicked(about));
         }))
     });
+    let speech = resources.as_deref().and_then(Speech::of_app);
     let menu = menu::install().unwrap_or_else(|error| stop_and_fail(error.to_string()));
     let window = WindowBuilder::new()
         .with_title("OpenMyBot")
@@ -213,7 +217,11 @@ fn main() {
     let origin = server.origin();
     let wake = event_loop.create_proxy();
     let app = origin.clone();
+    let listening = speech.clone();
     let builder = WebViewBuilder::new().with_on_page_load_handler(move |event, url| {
+        if let (PageLoadEvent::Started, Some(speech)) = (&event, &listening) {
+            speech.stop();
+        }
         if matches!(event, PageLoadEvent::Started) && !links::within(&app, &url) {
             let _ = wake.send_event(Wake::LeftApp);
         }
@@ -231,7 +239,11 @@ fn main() {
     let app = origin.clone();
     let builder = builder
         .with_background_throttling(BackgroundThrottlingPolicy::Disabled)
-        .with_initialization_script(bridge::script(&origin, notifications.is_some()))
+        .with_initialization_script(bridge::script(
+            &origin,
+            notifications.is_some(),
+            speech.is_some(),
+        ))
         .with_ipc_handler(move |request| {
             let from = request.uri().to_string();
             if !links::within(&app, &from) {
@@ -278,6 +290,9 @@ fn main() {
                     window.set_fullscreen(None);
                 } else {
                     window.set_visible(false);
+                    if let Some(speech) = &speech {
+                        speech.stop();
+                    }
                 }
             }
             Event::Reopen { .. } => reveal(&window),
@@ -310,8 +325,16 @@ fn main() {
                         let _ = answers.send_event(Wake::Answered(script));
                     })
                 }) => {}
+            Event::UserEvent(Wake::Asked(call))
+                if call.starts_listening(speech.as_ref(), {
+                    let answers = answers.clone();
+                    move |script| {
+                        let _ = answers.send_event(Wake::Answered(script));
+                    }
+                }) => {}
             Event::UserEvent(Wake::Asked(call)) => {
-                if let Err(error) = webview.evaluate_script(&call.answer(&window)) {
+                if let Err(error) = webview.evaluate_script(&call.answer(&window, speech.as_ref()))
+                {
                     eprintln!("omb-shell: could not answer the page: {error}");
                 }
             }
