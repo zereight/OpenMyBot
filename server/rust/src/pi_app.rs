@@ -115,20 +115,24 @@ fn status(config: &Value, off_the_grid: bool, do_not_track: bool) -> Value {
     out
 }
 
-pub fn config(data: &Path) -> Reply {
+/// The settings as the app is told them, or why it is not.
+pub fn told(data: &Path) -> Result<Value, (StatusCode, String)> {
     if let Some(why) = managed(data) {
-        return reply::error(StatusCode::NOT_IMPLEMENTED, why);
+        return Err((StatusCode::NOT_IMPLEMENTED, why.into()));
     }
     let set = |name: &str| std::env::var(name).is_ok_and(|value| value == "1");
-    match config_file(data) {
-        Ok(config) => reply::json(
-            StatusCode::OK,
-            &status(&config, set("OMB_OFF_THE_GRID"), set("DO_NOT_TRACK")),
-        ),
-        Err(why) => reply::error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            &format!("config.json: {why}"),
-        ),
+    config_file(data)
+        .map(|config| status(&config, set("OMB_OFF_THE_GRID"), set("DO_NOT_TRACK")))
+        .map_err(|why| {
+            let why = format!("config.json: {why}");
+            (StatusCode::INTERNAL_SERVER_ERROR, why)
+        })
+}
+
+pub fn config(data: &Path) -> Reply {
+    match told(data) {
+        Ok(told) => reply::json(StatusCode::OK, &told),
+        Err((status, why)) => reply::error(status, &why),
     }
 }
 

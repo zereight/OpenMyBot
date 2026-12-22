@@ -66,6 +66,10 @@ static PICTURE: LazyLock<Regex> = LazyLock::new(|| {
 static TINT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new("^#[0-9a-fA-F]{6}$").expect("a fixed pattern compiles"));
 
+pub fn is_picture(url: &str) -> bool {
+    PICTURE.find(url).is_some()
+}
+
 /// Members to set, or to drop where the value is `None`.
 pub type Patch = Vec<(&'static str, Option<Value>)>;
 
@@ -199,7 +203,7 @@ fn profile(data: &Path, asked: &Map<String, Value>, patch: &mut Patch) -> Result
     }
     if let Some(picture) = asked.get("avatarUrl") {
         let url = picture.as_str().unwrap_or_default();
-        let stored = PICTURE.find(url).is_some();
+        let stored = is_picture(url);
         if !(stored || picture.is_null() || picture == "") {
             let whose = if picture.is_string() {
                 ""

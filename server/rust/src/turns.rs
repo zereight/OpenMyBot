@@ -115,7 +115,7 @@ fn refused(status: StatusCode, why: impl Into<String>) -> Refused {
 }
 
 /// `new Date(ms).toISOString()`.
-fn iso(ms: f64) -> String {
+pub fn iso(ms: f64) -> String {
     let seconds = (ms / 1_000.0).floor() as libc::time_t;
     // SAFETY: gmtime_r writes only the struct it is given, and every member of an all-zero `tm` is valid.
     let date = unsafe {

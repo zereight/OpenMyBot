@@ -25,6 +25,7 @@ mod reply;
 mod roster;
 mod routes;
 mod sessions;
+mod settings;
 mod startup;
 mod stored;
 mod tool_text;

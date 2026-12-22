@@ -33,6 +33,7 @@ use crate::reactions;
 use crate::reply::{self, Reply};
 use crate::roster::{Bot, ModelPick, Roster, Selection, ThreadEdit, UNTITLED};
 use crate::sessions::now;
+use crate::settings;
 use crate::startup;
 use crate::stored::Text;
 use crate::turns::Turns;
@@ -300,6 +301,11 @@ impl Server {
                 messages,
                 seen,
             } => self.open_thread(&mut roster, (bot, thread), messages.as_deref(), *seen),
+            Change::SaveSettings if pinned => Err(Refused::Asked(
+                StatusCode::NOT_IMPLEMENTED,
+                "a signed-in device's settings are not ported to omb-server".into(),
+            )),
+            Change::SaveSettings => self.save_settings(body),
             Change::NewBot if pinned => Err(Refused::Asked(
                 StatusCode::NOT_IMPLEMENTED,
                 "a signed-in device's new bot is not ported to omb-server".into(),
@@ -532,6 +538,23 @@ impl Server {
             self.tell_thread(bot, thread)?;
         }
         Ok(self.with_thread(StatusCode::OK, bot, thread)?)
+    }
+
+    fn save_settings(&self, body: &Value) -> Result<Reply, Refused> {
+        let refused = |(status, why)| Refused::Asked(status, why);
+        pi_app::told(&self.data).map_err(refused)?;
+        settings::save(&self.data, body).map_err(refused)?;
+        let told = pi_app::told(&self.data).map_err(refused)?;
+        let mut event = json!({ "kind": "config" });
+        let members = event.as_object_mut().expect("it was just made");
+        members.extend(
+            told.as_object()
+                .into_iter()
+                .flatten()
+                .map(|(k, v)| (k.clone(), v.clone())),
+        );
+        self.events.tell(&event);
+        Ok(reply::json(StatusCode::OK, &told))
     }
 
     /// The owner makes a bot (server/routes/bots-create.ts), which the app then gives the rest of its profile.
@@ -1279,6 +1302,7 @@ enum Change {
     DeleteThreads(String),
     EditBot(String),
     NewBot,
+    SaveSettings,
 }
 
 impl Change {
@@ -1288,6 +1312,9 @@ impl Change {
             && let ["bots", bot, "tasks", thread] = parts[..]
         {
             return Some(Self::EditThread(word(bot)?, word(thread)?));
+        }
+        if [Method::PUT, Method::PATCH].contains(method) && parts[..] == ["config"] {
+            return Some(Self::SaveSettings);
         }
         if method == Method::PATCH
             && let ["bots", bot] = parts[..]
