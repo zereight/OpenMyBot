@@ -1,0 +1,7 @@
+[
+ "# Memory\n\nDurable notes this bot keeps between tasks. The first 200 lines\nload at the start of every session — keep this file short and curated.\nLonger notes belong in memory/<topic>.md files, read on demand.\n",
+ "# Memória\n\nNotas permanentes que este bot mantém entre tarefas. As primeiras 200 linhas\nsão carregadas no início de cada sessão — mantenha este arquivo curto e organizado.\nNotas mais longas ficam em memory/<tópico>.md e são lidas quando necessário.\n",
+ "# Memoria\n\nNotas permanentes que este bot mantiene entre tareas. Las primeras 200 líneas\nse cargan al inicio de cada sesión — mantén este archivo corto y organizado.\nLas notas más largas van en memory/<tema>.md y se leen cuando es necesario.\n",
+ "# 메모리\n\n이 봇이 작업 사이에 계속 보관하는 메모예요. 처음 200줄은\n세션을 시작할 때마다 불러와요 — 이 파일은 짧고 잘 정리된 상태로 유지하세요.\n더 긴 메모는 memory/<주제>.md 파일에 두고, 필요할 때 읽어요.\n",
+ "# 記憶\n\n這個機器人在不同任務之間保留的長期筆記。前 200 行\n會在每次工作階段開始時載入 — 請讓這個檔案保持簡短、整理好。\n較長的筆記放在 memory/<主題>.md 檔案裡，需要時再讀取。\n"
+]

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 use crate::engine::{self, Launch};
-use crate::stored;
+use crate::{prompt, sessions, stored};
 
 const CONFIG: [&str; 3] = ["instances", "language", "profile"];
 const INSTANCE: [&str; 4] = ["driver", "displayName", "config", "environment"];
@@ -179,12 +179,21 @@ pub fn plan(data: &Path, bot: &Value, thread: &str, spoken: bool) -> Result<Plan
                 .into(),
         );
     }
-    let name = bot["name"].as_str().unwrap_or_default();
-    let mut system = format!("You are {name}, a personal bot in OpenMyBot.");
-    if let Some(soul) = bot["soul"].as_str().filter(|soul| !soul.trim().is_empty()) {
-        system.push_str("\n\n");
-        system.push_str(soul);
+    let folder = data.join("workspaces").join(id);
+    if folder
+        .join("memory/threads")
+        .join(format!("{thread}.md"))
+        .exists()
+    {
+        return Err(
+            "this conversation has notes of its own, which omb-server does not read".into(),
+        );
     }
+    let mut system = prompt::persona(bot);
+    system.push_str(&prompt::soul(bot["soul"].as_str().unwrap_or_default()));
+    let about = config["profile"]["aboutMe"].as_str().unwrap_or_default();
+    system.push_str(&prompt::about_the_user(about));
+    system.push_str(&prompt::notes(&folder, &sessions::today())?);
     Ok(Plan {
         instance: instance.to_owned(),
         launch: Launch {

@@ -11,6 +11,7 @@ mod messages;
 mod notifications;
 mod pages;
 mod peer;
+mod prompt;
 mod reactions;
 mod reply;
 mod roster;

@@ -58,6 +58,23 @@ pub fn now() -> f64 {
     since.expect("the clock is past 1970").as_millis() as f64
 }
 
+/// The local date as `YYYY-MM-DD`.
+pub fn today() -> String {
+    let seconds = (now() / 1_000.0) as libc::time_t;
+    // SAFETY: localtime_r writes only the struct it is given, and every member of an all-zero `tm` is valid.
+    let date = unsafe {
+        let mut date: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&seconds, &mut date);
+        date
+    };
+    format!(
+        "{:04}-{:02}-{:02}",
+        date.tm_year + 1900,
+        date.tm_mon + 1,
+        date.tm_mday
+    )
+}
+
 fn digest(token: &str) -> String {
     let bytes = Sha256::digest(token);
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
