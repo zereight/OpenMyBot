@@ -1,3 +1,4 @@
+use objc2_foundation::{NSBundle, NSLocale, NSString, ns_string};
 use std::{
     fs::{self, File},
     io,
@@ -22,6 +23,27 @@ fn resources_of(executable: &Path) -> Option<PathBuf> {
     .then(|| contents.join("Resources"))
 }
 
+/// The version in the app's Info.plist.
+pub fn version() -> Option<String> {
+    NSBundle::mainBundle()
+        .objectForInfoDictionaryKey(ns_string!("CFBundleShortVersionString"))
+        .and_then(|version| version.downcast::<NSString>().ok())
+        .map(|version| version.to_string())
+}
+
+/// The Mac's language and region, as "ko-KR": an app opened from Finder has no LANG.
+pub fn locale() -> String {
+    language_tag(&NSLocale::currentLocale().localeIdentifier().to_string())
+}
+
+fn language_tag(identifier: &str) -> String {
+    identifier
+        .split('@')
+        .next()
+        .unwrap_or_default()
+        .replace('_', "-")
+}
+
 pub fn log_file(home: &Path) -> PathBuf {
     home.join("Library/Logs/OpenMyBot Rust/server.log")
 }
@@ -44,7 +66,13 @@ pub fn print_into(log: &Path) -> io::Result<()> {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::resources_of;
+    use super::{language_tag, resources_of};
+
+    #[test]
+    fn a_locale_is_named_as_a_language_tag() {
+        assert_eq!(language_tag("ko_KR"), "ko-KR");
+        assert_eq!(language_tag("en_KR@calendar=buddhist"), "en-KR");
+    }
 
     #[test]
     fn only_an_apps_main_executable_has_resources() {

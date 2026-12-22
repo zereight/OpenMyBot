@@ -1,3 +1,4 @@
+mod awake;
 mod bridge;
 mod bundle;
 mod channel;
@@ -5,6 +6,7 @@ mod computer;
 mod keychain;
 mod links;
 mod menu;
+mod notifications;
 mod own_window;
 mod safe_storage;
 mod saved_keys;
@@ -21,11 +23,12 @@ use tao::{
     dpi::LogicalSize,
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder},
-    window::WindowBuilder,
+    window::{Window, WindowBuilder},
 };
-use wry::{NewWindowResponse, PageLoadEvent, WebViewBuilder};
+use wry::{BackgroundThrottlingPolicy, NewWindowResponse, PageLoadEvent, WebViewBuilder};
 
 use channel::Arrivals;
+use notifications::Notifications;
 use own_window::OwnWindow;
 use server::Server;
 
@@ -35,6 +38,7 @@ enum Wake {
     ServerExited(Option<i32>),
     Asked(bridge::Call),
     Answered(String),
+    NotificationClicked(Option<(String, String)>),
     LeftApp,
     LookForWindow,
 }
@@ -104,6 +108,11 @@ fn fail(message: String) -> ! {
 /// What the desktop app tells its server about the files it ships with. Called before any thread is started.
 fn name_resources(resources: &Path, args: &Args) {
     let set = [
+        (
+            "OMB_APP_VERSION",
+            bundle::version().unwrap_or_default().into(),
+        ),
+        ("OMB_HOST_LOCALE", bundle::locale().into()),
         ("OMB_RESOURCES_PATH", resources.to_owned()),
         ("OMB_SKILLS_DIR", resources.join("skills")),
         (
@@ -114,6 +123,12 @@ fn name_resources(resources: &Path, args: &Args) {
     for (name, value) in set {
         unsafe { std::env::set_var(name, value) };
     }
+}
+
+fn reveal(window: &Window) {
+    window.set_visible(true);
+    window.set_minimized(false);
+    window.set_focus();
 }
 
 fn main() {
@@ -139,7 +154,16 @@ fn main() {
         }
     };
     let arrivals = Arrivals::bind(args.port, made_by_window)
-        .unwrap_or_else(|error| fail(format!("could not listen: {error}")));
+        .unwrap_or_else(|error| {
+            fail(if error.kind() == std::io::ErrorKind::AddrInUse {
+                format!("Another OpenMyBot is open, or another program uses its port ({error}). Quit OpenMausBot (Cmd+Q), then open this app again.")
+            } else {
+                format!("could not listen: {error}")
+            })
+        });
+    if let Err(error) = awake::hold(&args.user_data) {
+        eprintln!("omb-shell: could not keep this computer awake: {error}");
+    }
     let wake = event_loop.create_proxy();
     let server = Server::start(
         &args.node,
@@ -172,6 +196,14 @@ fn main() {
         .wait_until_listening()
         .unwrap_or_else(|message| stop_and_fail(message));
 
+    let clicked = event_loop.create_proxy();
+    let notifications = resources.is_some().then(|| {
+        let clicked = std::sync::Mutex::new(clicked);
+        Notifications::of_this_app(Box::new(move |about| {
+            let clicked = clicked.lock().unwrap_or_else(|held| held.into_inner());
+            let _ = clicked.send_event(Wake::NotificationClicked(about));
+        }))
+    });
     let menu = menu::install().unwrap_or_else(|error| stop_and_fail(error.to_string()));
     let window = WindowBuilder::new()
         .with_title("OpenMyBot")
@@ -198,7 +230,8 @@ fn main() {
     let wake = event_loop.create_proxy();
     let app = origin.clone();
     let builder = builder
-        .with_initialization_script(bridge::script(&origin))
+        .with_background_throttling(BackgroundThrottlingPolicy::Disabled)
+        .with_initialization_script(bridge::script(&origin, notifications.is_some()))
         .with_ipc_handler(move |request| {
             let from = request.uri().to_string();
             if !links::within(&app, &from) {
@@ -241,7 +274,21 @@ fn main() {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
-                *control_flow = ControlFlow::Exit;
+                if window.fullscreen().is_some() {
+                    window.set_fullscreen(None);
+                } else {
+                    window.set_visible(false);
+                }
+            }
+            Event::Reopen { .. } => reveal(&window),
+            Event::UserEvent(Wake::NotificationClicked(about)) => {
+                reveal(&window);
+                if let Some(about) = about
+                    && let Err(error) =
+                        webview.evaluate_script(&bridge::notification_opened(&about))
+                {
+                    eprintln!("omb-shell: could not open the notification's thread: {error}");
+                }
             }
             Event::UserEvent(Wake::Asked(call)) if call.saves_key().is_some() => {
                 let (server, answers) = (server.clone(), answers.clone());
@@ -256,6 +303,13 @@ fn main() {
                     }
                 });
             }
+            Event::UserEvent(Wake::Asked(call))
+                if notifications.as_ref().is_some_and(|notifications| {
+                    let answers = answers.clone();
+                    call.asks_notifications(notifications, move |script| {
+                        let _ = answers.send_event(Wake::Answered(script));
+                    })
+                }) => {}
             Event::UserEvent(Wake::Asked(call)) => {
                 if let Err(error) = webview.evaluate_script(&call.answer(&window)) {
                     eprintln!("omb-shell: could not answer the page: {error}");
@@ -296,6 +350,19 @@ fn main() {
 #[cfg(feature = "probe")]
 fn heard(body: &str) {
     println!("{body}");
+    if body == "close" {
+        let app: objc2::rc::Retained<objc2::runtime::AnyObject> =
+            unsafe { objc2::msg_send![objc2::class!(NSApplication), sharedApplication] };
+        let windows: objc2::rc::Retained<objc2::runtime::AnyObject> =
+            unsafe { objc2::msg_send![&*app, windows] };
+        let window: Option<objc2::rc::Retained<objc2::runtime::AnyObject>> =
+            unsafe { objc2::msg_send![&*windows, firstObject] };
+        if let Some(window) = window {
+            let _: () = unsafe {
+                objc2::msg_send![&*window, performClose: None::<&objc2::runtime::AnyObject>]
+            };
+        }
+    }
 }
 
 #[cfg(not(feature = "probe"))]

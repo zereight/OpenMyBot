@@ -3,9 +3,9 @@ use std::{path::PathBuf, process::Command};
 use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tao::window::Window;
+use tao::{platform::macos::WindowExtMacOS, window::Window};
 
-use crate::links;
+use crate::{links, notifications, notifications::Notifications};
 
 const CONFIRM_LIMIT: usize = 4096;
 const OK: &str = "OK";
@@ -52,6 +52,24 @@ impl Call {
         format!("__ombShellAnswer({}, {ok}, {value})", self.id)
     }
 
+    /// Has the system's notification center answer this call; false when the call is not about notifications.
+    pub fn asks_notifications(
+        &self,
+        notifications: &Notifications,
+        answered: impl Fn(String) + Clone + 'static,
+    ) -> bool {
+        let id = self.id;
+        let answer = move |value: Value| answered(format!("__ombShellAnswer({id}, true, {value})"));
+        let note = self.args.first().unwrap_or(&Value::Null);
+        match self.name.as_str() {
+            "notify" => notifications.show(note, answer),
+            "notificationTest" => notifications.test(note, answer),
+            "notificationStatus" => notifications.status(answer),
+            _ => return false,
+        }
+        true
+    }
+
     pub fn answer(&self, window: &Window) -> String {
         let text = |index: usize| self.args.get(index).and_then(Value::as_str);
         let (ok, value) = match self.name.as_str() {
@@ -59,6 +77,11 @@ impl Call {
             "confirm" => Ok(json!(
                 text(0).is_some_and(|message| confirm(window, message))
             )),
+            "unreadCount" => {
+                window.set_badge_label(badge(self.args.first()));
+                Ok(Value::Null)
+            }
+            "notificationSettings" => open(notifications::SETTINGS).map(|()| json!(true)),
             "pickFolder" => Ok(json!(pick_folder(window, text(0)))),
             "openExternal" => open_external(text(0).unwrap_or_default()).map(Value::Bool),
             "permOpenSettings" => {
@@ -75,8 +98,22 @@ impl Call {
     }
 }
 
-pub fn script(origin: &str) -> String {
-    include_str!("bridge.js").replace("__ORIGIN__", origin)
+pub fn script(origin: &str, notifies: bool) -> String {
+    include_str!("bridge.js")
+        .replace("__ORIGIN__", origin)
+        .replace("__NOTIFICATIONS__", if notifies { "true" } else { "false" })
+}
+
+pub fn notification_opened((bot, thread): &(String, String)) -> String {
+    let target = json!({ "botId": bot, "threadId": thread });
+    format!("window.__ombShellNotificationOpened?.({target})")
+}
+
+fn badge(count: Option<&Value>) -> Option<String> {
+    count
+        .and_then(Value::as_u64)
+        .filter(|count| *count > 0)
+        .map(|count| count.to_string())
 }
 
 fn capabilities() -> Value {
@@ -156,7 +193,9 @@ pub fn open(target: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Call, capabilities, open_external, privacy_pane, script};
+    use serde_json::json;
+
+    use super::{Call, badge, capabilities, open_external, privacy_pane, script};
 
     #[test]
     fn reads_a_call_and_nothing_else() {
@@ -174,6 +213,15 @@ mod tests {
         ] {
             assert!(Call::parse(body).is_none(), "{body}");
         }
+    }
+
+    #[test]
+    fn the_dock_shows_a_count_above_zero_only() {
+        assert_eq!(badge(Some(&json!(3))), Some("3".to_owned()));
+        for none in [json!(0), json!(-1), json!("3"), json!(null)] {
+            assert_eq!(badge(Some(&none)), None, "{none}");
+        }
+        assert_eq!(badge(None), None);
     }
 
     #[test]
@@ -219,7 +267,7 @@ mod tests {
     #[test]
     fn the_page_script_names_only_the_servers_origin() {
         assert!(
-            script("http://127.0.0.1:8799")
+            script("http://127.0.0.1:8799", true)
                 .contains(r#"location.origin !== "http://127.0.0.1:8799""#)
         );
     }

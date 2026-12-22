@@ -74,6 +74,7 @@ const info = {
   CFBundleVersion: version,
   LSMinimumSystemVersion: "14.0",
   NSHighResolutionCapable: true,
+  NSAppSleepDisabled: true,
   ...builder.mac.extendInfo,
 };
 

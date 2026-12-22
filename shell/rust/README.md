@@ -33,6 +33,12 @@ server. It needs no options there, and it shares the desktop app's data folder a
 can be open. What it and its server print goes to `~/Library/Logs/OpenMyBot Rust/server.log`, and when it cannot start
 it says why in a dialog. The app is not notarized, so it is for the Mac that built it.
 
+- Closing the window hides it and bots keep working (a full-screen one first leaves full screen); a click on its Dock icon brings the window back. Cmd+Q stops
+  the server and the bots with it.
+- A bot's notification is a macOS banner, and a click on it opens its thread. macOS asks once, at the first one. Run
+  outside an app bundle the shell shows none: only an app has a notification center.
+- With "Use this computer as an always-on home" turned on in the desktop app, the computer stays awake on power.
+
 ## The port is the shell's
 
 The shell listens on the server's port itself (`127.0.0.1`, or every IPv4 address with `OMB_LAN=1`) and the server
@@ -69,7 +75,7 @@ node scripts/try-rust-shell.mjs             # quit the desktop app first
 The script runs this checkout's builds on your data folder (`OMB_DATA_DIR`, or `~/.openmausbot`). It refuses while
 another OpenMyBot has the folder open or the port is taken, and names the build command for whatever is not built.
 Before the shell starts, the folder's top-level `.json` files are copied to `backups/try-rust-shell-<time>` inside it.
-Closing the window, or stopping the script, stops the shell and its server; open the desktop app again to go back.
+Quitting the shell (Cmd+Q), or stopping the script, stops the shell and its server; open the desktop app again to go back.
 
 - The server is this checkout's, not the installed app's: starting it is the same step as updating the app.
   Routines due at start run, and idle threads are archived, as at any start.
@@ -186,7 +192,8 @@ computer hears.
 
 ## What it does not do yet
 
-- The rest of the desktop bridge (`window.ogb`): no updater, tray, companion, dictation, screen preview.
+- The rest of the desktop bridge (`window.ogb`): no updater, tray, companion, dictation, screen preview. A
+  notification has no picture of its bot.
 - Allowing the browser extension to sign in, which the server takes only from the desktop app's main process. The window
   sees the requests and can deny them.
 - What the server asks its desktop parent for is named on standard error and left unanswered, apart from the cloud
@@ -204,5 +211,5 @@ computer hears.
 ## Probing a run
 
 A build with `--features probe` reads `OMB_SHELL_PROBE=<file.js>`, runs that script in every page before its own
-scripts, and prints what the script passes to `window.ipc.postMessage` on standard output unless it is a bridge call. The shipped build has
-neither.
+scripts, and prints what the script passes to `window.ipc.postMessage` on standard output unless it is a bridge call. The
+message `close` closes the window as its close button does. The shipped build has none of this.

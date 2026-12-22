@@ -16,6 +16,30 @@
   });
   const absent = (what) => () => Promise.reject(new Error(`${what} is not available in this shell`));
   const never = () => () => {};
+  const opened = new Set();
+  let unheard = null;
+  Object.defineProperty(window, "__ombShellNotificationOpened", {
+    value(target) {
+      if (!opened.size) unheard = target;
+      for (const listener of opened) listener(target);
+    },
+  });
+  // WKWebView has no Notification, and the page shows nothing without one that says it may.
+  const notifications = __NOTIFICATIONS__ && {
+    show: (note) => ask("notify", note),
+    status: () => ask("notificationStatus"),
+    test: (note) => ask("notificationTest", note),
+    openSettings: () => ask("notificationSettings"),
+    onOpen: (listener) => {
+      opened.add(listener);
+      if (unheard) listener(unheard);
+      unheard = null;
+      return () => opened.delete(listener);
+    },
+  };
+  if (notifications && typeof window.Notification === "undefined") {
+    window.Notification = class { static permission = "granted"; static requestPermission = () => Promise.resolve("granted"); };
+  }
   window.ogb = {
     platform: "darwin",
     confirm: (message) => ask("confirm", message),
@@ -32,6 +56,8 @@
     permRequestMic: () => Promise.resolve(false),
     permOpenSettings: (pane) => ask("permOpenSettings", pane),
     openExternal: (url) => ask("openExternal", url),
+    setUnreadCount: (count) => { void ask("unreadCount", count); },
+    ...(notifications && { desktopNotifications: notifications }),
     pickFolder: (current) => ask("pickFolder", current),
     setCredential: (name, value, options) => ask("setCredential", name, value, options),
   };
