@@ -42,12 +42,13 @@ mod stored;
 mod team;
 mod tool_text;
 mod turns;
+mod webhooks;
 
 use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
 use hyper::server::conn::http1;
@@ -66,6 +67,7 @@ use crate::routes::Server;
 use crate::runner::Runner;
 use crate::sessions::{Sessions, cookie_name};
 use crate::turns::Turns;
+use crate::webhooks::Webhooks;
 
 const HELP: &str = "Usage: omb-server --data <folder> --port <number> --pages <folder> [--own] [--pi-extension <file>] [--window-token-stdin]
 
@@ -171,6 +173,7 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         messages: Messages::open(&arguments.data, arguments.own)?,
         turns: Turns::default(),
         runner: Runner::default(),
+        webhooks: Webhooks::default(),
     });
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, arguments.port));
     let listener = TcpListener::bind(address)
@@ -178,6 +181,7 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         .map_err(|error| format!("cannot listen on {address}: {error}"))?;
     eprintln!("omb-server on http://{address}");
     if arguments.own {
+        tokio::spawn(take_events(server.clone(), arguments.port));
         let server = server.clone();
         tokio::task::spawn_blocking(move || {
             server.drain();
@@ -209,6 +213,38 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
     server.turns.close();
     server.runner.close();
     Ok(())
+}
+
+/// Outside events come in beside the app's own port, as on the Node server. The app works without them.
+async fn take_events(server: Arc<Server>, app: u16) {
+    let named = std::env::var("OMB_WEBHOOK_PORT").ok();
+    let port = named.map_or(app.checked_add(1), |port| port.parse().ok());
+    let listener = match port {
+        Some(port) => TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await,
+        None => Err(std::io::ErrorKind::InvalidInput.into()),
+    };
+    let listener = match listener {
+        Ok(listener) => listener,
+        Err(error) => {
+            eprintln!("omb-server: no webhook can come in, its port cannot be opened: {error}");
+            return;
+        }
+    };
+    let port = listener.local_addr().map_or(0, |address| address.port());
+    server.webhooks.port.store(port, Ordering::Relaxed);
+    while let Ok((stream, _)) = listener.accept().await {
+        let server = server.clone();
+        tokio::spawn(async move {
+            let service = service_fn(|request| {
+                let server = server.clone();
+                async move { Ok::<_, Infallible>(server.receive(request).await) }
+            });
+            let served = http1::Builder::new().serve_connection(TokioIo::new(stream), service);
+            if let Err(error) = served.await {
+                eprintln!("omb-server: a webhook's connection ended: {error}");
+            }
+        });
+    }
 }
 
 /// The lease outlasts the runtime, which is dropped only when every write and turn that began is done.

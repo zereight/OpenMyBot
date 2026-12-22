@@ -248,6 +248,15 @@ pub fn run(name: &str, kind: &str, why: &str) -> String {
     format!("[From {} · run · {BEHALF} — {why}]", field(&who, 400))
 }
 
+/// The note over an outside event nobody set instructions for.
+pub fn event(name: &str) -> String {
+    let who = match name.trim_matches(is_js_space) {
+        "" => "a webhook".to_owned(),
+        name => format!("webhook {}", Value::from(name)),
+    };
+    format!("[From {} · event · {INFO}]", field(&who, 400))
+}
+
 /// A teammate's result or a routed answer (`reportNote` over the body).
 pub fn report(sender: &str, text: &str) -> String {
     let who = format!("@{} (bot)", name(sender));

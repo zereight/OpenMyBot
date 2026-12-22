@@ -40,6 +40,7 @@ use crate::settings;
 use crate::startup;
 use crate::stored::Text;
 use crate::turns::Turns;
+use crate::webhooks::{Webhook, Webhooks};
 
 const DEFAULT_PAGE: usize = 50;
 const PAGE_MAX: f64 = 200.0;
@@ -58,6 +59,7 @@ pub struct Server {
     pub messages: Messages,
     pub turns: Turns,
     pub runner: Runner,
+    pub webhooks: Webhooks,
 }
 
 impl Server {
@@ -143,6 +145,14 @@ impl Server {
                 .expect("a writing task neither panics nor is cancelled");
         }
         if let Some(route) = Route::of(&method, url.path()) {
+            if let Route::WebhookAddress(_) = route
+                && session
+            {
+                return reply::error(
+                    StatusCode::NOT_IMPLEMENTED,
+                    "a signed-in device's automations are not ported to omb-server",
+                );
+            }
             if let Route::Session = route {
                 return startup::session(&self.environment, session);
             }
@@ -192,7 +202,8 @@ impl Server {
                 StatusCode::OK,
                 &serde_json::json!({ "app": "openmausbot", "static": true }),
             )),
-            Route::Webhooks => automations::webhooks(&self.data)
+            Route::WebhookAddress(id) => self.webhook_address(id),
+            Route::Webhooks => automations::webhooks(&self.data, self.ingress())
                 .map(|listing| reply::json(StatusCode::OK, &listing))
                 .map_err(Refused::Failed),
         };
@@ -299,7 +310,7 @@ impl Server {
             }
             _ => {}
         }
-        if let Change::Automation(_) = change
+        if let Change::Automation(_) | Change::Webhook(_) = change
             && pinned
         {
             let why = "a signed-in device's automations are not ported to omb-server";
@@ -309,9 +320,13 @@ impl Server {
             let view = self.view_of(&self.roster());
             return self.change_automation(&view, change, body);
         }
+        if let Change::Webhook(change) = change {
+            return self.change_webhook(change, body);
+        }
         let mut roster = self.roster.write().unwrap_or_else(PoisonError::into_inner);
         match change {
-            Change::Automation(_)
+            Change::Webhook(_)
+            | Change::Automation(_)
             | Change::Send(_)
             | Change::SteerQueued(..)
             | Change::Respond(_)
@@ -849,7 +864,9 @@ impl Server {
         let rooms = roster.delete_bot(&self.data, id, &self.messages)?;
         self.events
             .tell(&json!({ "kind": "bot.deleted", "botId": id }));
-        match self.alone_with_book(|| automations::forget_bot(&self.data, id)) {
+        match self.alone_with_webhooks(|| {
+            self.alone_with_book(|| automations::forget_bot(&self.data, id))
+        }) {
             Ok((routines, webhooks)) => {
                 for routine in routines {
                     self.events
@@ -1477,6 +1494,7 @@ enum Change {
     NewBot,
     SaveSettings,
     Automation(Automation),
+    Webhook(Webhook),
 }
 
 impl Change {
@@ -1527,6 +1545,17 @@ impl Change {
         };
         if automation.is_some() {
             return automation.map(Self::Automation);
+        }
+        let webhook = match (method.as_str(), &parts[..]) {
+            ("POST", ["webhooks"]) => Some(Webhook::New),
+            ("PATCH", ["webhooks", id]) => Some(Webhook::Edit(word(id)?)),
+            ("DELETE", ["webhooks", id]) => Some(Webhook::Delete(word(id)?)),
+            ("POST", ["webhooks", id, "rotate"]) => Some(Webhook::Rotate(word(id)?)),
+            ("POST", ["webhooks", id, "test"]) => Some(Webhook::Test(word(id)?)),
+            _ => None,
+        };
+        if webhook.is_some() {
+            return webhook.map(Self::Webhook);
         }
         if method != Method::POST {
             return None;
@@ -1717,6 +1746,7 @@ enum Route {
     Notifications,
     Routines,
     WakeHold,
+    WebhookAddress(String),
     Webhooks,
     Session,
     Brand,
@@ -1787,6 +1817,9 @@ impl Route {
         }
         if let Some(id) = path.strip_prefix("/api/bots/") {
             return word(id).map(Self::Bot);
+        }
+        if let Some(rest) = path.strip_prefix("/api/webhooks/") {
+            return word(rest.strip_suffix("/address")?).map(Self::WebhookAddress);
         }
         let parts: Vec<&str> = path.strip_prefix("/api/threads/")?.split('/').collect();
         match parts[..] {

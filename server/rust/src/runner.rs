@@ -720,6 +720,9 @@ impl Server {
         let written = Value::Object(message.clone());
         self.tell_line(&chat, message, None)?;
         reported(Some(posted(&written)))?;
+        if let Some(webhook) = run["webhookId"].as_str() {
+            self.webhook_reported(webhook, bot, &chat)?;
+        }
         let mut roster = self.held_roster();
         roster.told_from_outside(&self.data, bot, &chat, failed || asks.is_some())?;
         let bot = roster.bot(bot).expect("it has the chat");

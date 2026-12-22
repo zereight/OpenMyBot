@@ -385,7 +385,10 @@ pub fn foreign_paths<'a>(texts: impl Iterator<Item = &'a str>, linux_host: bool)
 }
 
 /// Security: a webhook's secret, even hashed or sealed, never leaves this function.
-pub fn webhooks(data: &Path) -> Result<impl serde::Serialize + use<>, Error> {
+pub fn webhooks(
+    data: &Path,
+    ingress: serde_json::Value,
+) -> Result<impl serde::Serialize + use<>, Error> {
     #[derive(Deserialize)]
     struct Webhooks {
         webhooks: Vec<Box<RawValue>>,
@@ -414,7 +417,7 @@ pub fn webhooks(data: &Path) -> Result<impl serde::Serialize + use<>, Error> {
     Ok(Listing {
         webhooks,
         attempts: file.attempts,
-        ingress: json!({ "available": false, "baseUrl": "", "error": "omb-server receives no webhooks yet" }),
+        ingress,
     })
 }
 
@@ -489,7 +492,7 @@ mod tests {
             r#"{"webhooks":[{"id":"w","secretHash":"h","sealedSecret":"s","name":"n"}]}"#,
         )
         .unwrap();
-        let told = serde_json::to_string(&webhooks(&dir).unwrap()).unwrap();
+        let told = serde_json::to_string(&webhooks(&dir, json!({})).unwrap()).unwrap();
         std::fs::remove_dir_all(dir).unwrap();
         assert!(
             told.starts_with(r#"{"webhooks":[{"id":"w","name":"n"}],"attempts":[],"#),

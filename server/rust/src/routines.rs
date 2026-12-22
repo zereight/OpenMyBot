@@ -20,6 +20,7 @@ use crate::stored;
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
 const MAX_RUNS: usize = 2_000;
+const EVENT_WINDOW: i64 = 7 * 24 * HOUR;
 const LINE_MAX: usize = 500;
 const OUTPUT_MAX: usize = 2_000;
 /// An occurrence found later than this runs only if it is the newest; the newest past `CATCH_UP` is missed.
@@ -432,6 +433,41 @@ impl Book {
         }
         run["createdAt"] = self.now.into();
         run
+    }
+
+    /// The run an outside event already started, however often it is sent.
+    pub fn received(&self, webhook: &str, delivery: &str) -> Option<String> {
+        let known = |of: &&Value| of["webhookId"] == *webhook && of["deliveryId"] == *delivery;
+        let receipts = self
+            .file
+            .get("webhookRunReceipts")
+            .and_then(Value::as_array);
+        let since = self.now - EVENT_WINDOW;
+        let mut receipts = receipts.into_iter().flatten();
+        let receipt = receipts.find(|one| known(one) && time(one, "acceptedAt") >= Some(since));
+        let run = || self.runs.iter().find(|run| known(run) && active(run));
+        receipt
+            .map(|receipt| text(receipt, "runId").to_owned())
+            .or_else(|| run().map(|run| text(run, "id").to_owned()))
+    }
+
+    /// An outside event's run, kept with the receipt that makes sending it again start nothing.
+    pub fn accept(&mut self, run: Value) {
+        let since = self.now - EVENT_WINDOW;
+        let receipts = self
+            .file
+            .entry("webhookRunReceipts")
+            .or_insert_with(|| json!([]));
+        if let Some(receipts) = receipts.as_array_mut() {
+            receipts.retain(|one| time(one, "acceptedAt") >= Some(since));
+            receipts.push(json!({
+                "webhookId": run["webhookId"],
+                "deliveryId": run["deliveryId"],
+                "runId": run["id"],
+                "acceptedAt": self.now,
+            }));
+        }
+        self.add_run(run);
     }
 
     /// The owner starts one now.
