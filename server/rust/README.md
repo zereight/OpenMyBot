@@ -42,3 +42,20 @@ node scripts/server-parity.mjs --data <the copy> --node <port> --rust <port>
 ```
 
 `--tokens` adds signed-in requests and `--pages` the app's files. It compares status, content type and body byte for byte, and names what it leaves out (`leftOut`). A route counts as ported when this finds no difference.
+
+## What is left
+
+15 of about 700 routes answer, and no bot runs here. The app cannot start this server until the third step below is done, and nothing is saved by starting it sooner: Node's 200 MB of loaded code goes only when Node does.
+
+Lines are what `esbuild` bundles from an entry point, other modules it imports included, so each figure is the most a step can need, and each holds the one before it.
+
+| Step | Done when | Lines of TypeScript behind it |
+|---|---|---|
+| 1. One turn of one engine: add a line to a conversation, start Pi, stream its answer, stop it, survive a restart | the same message to both servers on two copies leaves the same rows, files and events | 100,250 (`store.ts`, `coordinator.ts`, `drivers/pi.ts`) |
+| 2. The other engines in use, Codex and Claude, with approvals and hand-offs between bots | the same for each | 136,425 (with `drivers/codex.ts`, `drivers/claude.ts`) |
+| 3. What works without anyone looking: routines, webhooks, the browser, the phone link, memory and skills | the app runs on this server alone for a day | about 305,000 |
+| 4. The app starts this server; `server/` and the bundled Node are deleted | no Node process runs while the app is open | |
+
+Left out of step 3 unless somebody asks: engines nobody here uses, the Cloud and VPS homes, connected apps, teams and licences, and live calls, about 107,000 of the 412,125 lines `server/index.ts` reaches.
+
+**In what order inside a step:** a write goes in only with the route that uses it, and a route counts as ported when the same requests to both servers differ in nothing that is not named. A route that needs what is missing answers 501 before it stores anything.
