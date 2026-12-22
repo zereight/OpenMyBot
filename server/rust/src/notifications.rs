@@ -4,6 +4,8 @@ use serde::Serialize;
 use crate::messages::Error;
 
 const KEPT: usize = 500;
+/// The rows of the feed; one past it is no longer listed, so nothing marks or clears it.
+const FEED: &str = "SELECT id FROM notification_log ORDER BY at DESC, rowid DESC LIMIT 500";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -52,4 +54,25 @@ pub fn recent(database: &Connection) -> Result<Vec<Notification>, Error> {
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+
+pub fn read_all(database: &Connection) -> Result<(), Error> {
+    let query = format!("UPDATE notification_log SET read = 1 WHERE read = 0 AND id IN ({FEED})");
+    database.execute(&query, [])?;
+    Ok(())
+}
+
+/// Clears what came before `before`, or everything.
+pub fn clear(database: &Connection, before: Option<f64>) -> Result<(), Error> {
+    let query =
+        format!("DELETE FROM notification_log WHERE id IN ({FEED}) AND at < coalesce(?, 9e999)");
+    database.execute(&query, [before])?;
+    Ok(())
+}
+
+/// False when the feed has no such notification.
+pub fn read(database: &Connection, id: &str) -> Result<bool, Error> {
+    let query =
+        format!("UPDATE notification_log SET read = max(read, 1) WHERE id = ? AND id IN ({FEED})");
+    Ok(database.execute(&query, [id])? > 0)
 }

@@ -10,13 +10,14 @@ bytes = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
+libc = "0.2"
 regress = "0.12"
 rusqlite = { version = "0.37", features = ["bundled"] }
 ryu-js = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "raw_value"] }
 sha2 = "0.10"
-tokio = { version = "1", features = ["net", "rt", "time"] }
+tokio = { version = "1", features = ["macros", "net", "rt", "signal", "time"] }
 url = "2"
 
 [profile.release]

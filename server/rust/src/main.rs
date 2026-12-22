@@ -2,6 +2,7 @@ mod access;
 mod automations;
 mod events;
 mod fields;
+mod lease;
 mod main_thread;
 mod messages;
 mod notifications;
@@ -23,36 +24,46 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::TokioIo;
 use tokio::net::TcpListener;
+use tokio::signal::unix::{SignalKind, signal};
 
 use crate::access::Gate;
 use crate::events::Events;
+use crate::lease::Lease;
 use crate::messages::Messages;
 use crate::pages::Pages;
 use crate::roster::Roster;
 use crate::routes::Server;
 use crate::sessions::{Sessions, cookie_name};
 
-const HELP: &str = "Usage: omb-server --data <folder> --port <number> --pages <folder>
+const HELP: &str = "Usage: omb-server --data <folder> --port <number> --pages <folder> [--own]
 
-Reads a copy of an OpenMyBot data folder and answers the routes ported so far on 127.0.0.1.
-Any other route answers 501. It writes nothing to the folder's conversations.
+Answers the routes ported so far on 127.0.0.1 from an OpenMyBot data folder that the Node server has opened.
+Any other route answers 501.
 
   --data <folder>   The data folder (what OMB_DATA_DIR names for the Node server).
   --port <number>   The port to listen on.
   --pages <folder>  The built app (dist in a checkout).
+  --own             Take the folder's lease, as the Node server does, and answer the ported writes. Refused while
+                    another server has it. Without this nothing in the folder changes.
   --help            Show this help.";
 
 struct Arguments {
     data: PathBuf,
     port: u16,
     pages: PathBuf,
+    own: bool,
 }
 
 fn arguments(mut words: impl Iterator<Item = String>) -> Result<Option<Arguments>, String> {
     let (mut data, mut port, mut pages) = (None, None, None);
+    let mut own = false;
     while let Some(word) = words.next() {
         if word == "--help" {
             return Ok(None);
+        }
+        if word == "--own" {
+            own = true;
+            continue;
         }
         let value = words
             .next()
@@ -74,10 +85,12 @@ fn arguments(mut words: impl Iterator<Item = String>) -> Result<Option<Arguments
         data: data.ok_or("--data is required; see --help")?,
         port: port.ok_or("--port is required; see --help")?,
         pages: pages.ok_or("--pages is required; see --help")?,
+        own,
     }))
 }
 
-async fn serve(arguments: Arguments) -> Result<(), String> {
+async fn serve(arguments: &Arguments) -> Result<(), String> {
+    stored::check_format(&arguments.data)?;
     let environment = arguments.data.join("environment-id");
     let environment = std::fs::read_to_string(&environment)
         .map_err(|error| format!("{}: {error}", environment.display()))?;
@@ -88,17 +101,23 @@ async fn serve(arguments: Arguments) -> Result<(), String> {
         },
         events: Events::new(),
         data: arguments.data.clone(),
-        pages: Pages(arguments.pages),
+        pages: Pages(arguments.pages.clone()),
         roster: Roster::read(&arguments.data)?,
-        messages: Messages::open(&arguments.data)?,
+        messages: Messages::open(&arguments.data, arguments.own)?,
     });
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, arguments.port));
     let listener = TcpListener::bind(address)
         .await
         .map_err(|error| format!("cannot listen on {address}: {error}"))?;
     eprintln!("omb-server on http://{address}");
+    let mut ended = signal(SignalKind::terminate()).map_err(|error| error.to_string())?;
+    let mut interrupted = signal(SignalKind::interrupt()).map_err(|error| error.to_string())?;
     loop {
-        let (stream, _) = listener.accept().await.map_err(|error| error.to_string())?;
+        let (stream, _) = tokio::select! {
+            accepted = listener.accept() => accepted.map_err(|error| error.to_string())?,
+            _ = ended.recv() => return Ok(()),
+            _ = interrupted.recv() => return Ok(()),
+        };
         let server = server.clone();
         tokio::spawn(async move {
             let service = service_fn(|request| {
@@ -115,17 +134,27 @@ async fn serve(arguments: Arguments) -> Result<(), String> {
     }
 }
 
+/// The lease outlasts the runtime, which is dropped only when every write that began is done.
+fn run(arguments: &Arguments) -> Result<(), String> {
+    let lease = arguments
+        .own
+        .then(|| Lease::take(&arguments.data))
+        .transpose()?;
+    let served = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| error.to_string())
+        .and_then(|runtime| runtime.block_on(serve(arguments)));
+    served.and(lease.map_or(Ok(()), Lease::release))
+}
+
 fn main() -> ExitCode {
     let done = match arguments(std::env::args().skip(1)) {
         Ok(None) => {
             println!("{HELP}");
             return ExitCode::SUCCESS;
         }
-        Ok(Some(arguments)) => tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|error| error.to_string())
-            .and_then(|runtime| runtime.block_on(serve(arguments))),
+        Ok(Some(arguments)) => run(&arguments),
         Err(why) => Err(why),
     };
     if let Err(why) = done {

@@ -28,6 +28,24 @@ pub fn required<T: DeserializeOwned>(data: &Path, name: &str) -> Result<T, Strin
     serde_json::from_str(&text).map_err(|error| format!("{name}: {error}"))
 }
 
+/// The one layout this server reads: conversations listed in bots.json and groups.json (server/data-format.ts).
+const FORMAT: u32 = 2;
+
+pub fn check_format(data: &Path) -> Result<(), String> {
+    #[derive(Deserialize)]
+    struct Marker {
+        format: u32,
+    }
+    let marker: Marker = required(data, "data-format.json")?;
+    if marker.format != FORMAT {
+        return Err(format!(
+            "the data folder is in format {}, and omb-server knows only format {FORMAT}; nothing was changed",
+            marker.format
+        ));
+    }
+    Ok(())
+}
+
 fn canonical(text: &str) -> Result<String, Error> {
     serde_json::from_str::<serde::de::IgnoredAny>(text)?;
     let mut out = String::with_capacity(text.len());

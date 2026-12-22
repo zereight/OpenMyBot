@@ -6,6 +6,7 @@ use base64::engine::general_purpose::STANDARD;
 use hyper::body::Incoming;
 use hyper::header::{SET_COOKIE, UPGRADE};
 use hyper::{Method, Request, StatusCode};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use serde_json::value::RawValue;
@@ -91,9 +92,7 @@ impl Server {
     }
 
     async fn route(self: Arc<Self>, method: &Method, url: Url) -> Reply {
-        if method == Method::GET
-            && let Some(route) = Route::of(url.path())
-        {
+        if let Some(route) = Route::of(method, url.path()) {
             return tokio::task::spawn_blocking(move || self.read(&route, &url))
                 .await
                 .expect("a reading task neither panics nor is cancelled");
@@ -113,6 +112,9 @@ impl Server {
             Route::Picture(thread, id) => self.picture(thread, id),
             Route::Output(thread, id) => self.output(thread, id),
             Route::Notifications => self.notifications(),
+            Route::ReadAll => self.change(notifications::read_all),
+            Route::ReadOne(id) => self.read_one(id),
+            Route::Clear => self.clear(&asked),
             Route::Routines => self.routines(&asked),
             Route::Webhooks => automations::webhooks(&self.data)
                 .map(|listing| reply::json(StatusCode::OK, &listing))
@@ -120,6 +122,10 @@ impl Server {
         };
         answered.unwrap_or_else(|refused| match refused {
             Refused::Asked(status, why) => reply::error(status, &why),
+            Refused::Failed(Error::NotOwned) => reply::error(
+                StatusCode::NOT_IMPLEMENTED,
+                "this omb-server only reads; start it with --own to change the folder",
+            ),
             Refused::Failed(error) => {
                 eprintln!("omb-server: {}: {error}", url.path());
                 reply::error(
@@ -316,6 +322,38 @@ impl Server {
         Ok(reply::json(StatusCode::OK, &Feed { notifications }))
     }
 
+    fn change(
+        &self,
+        writing: impl FnOnce(&Connection) -> Result<(), Error>,
+    ) -> Result<Reply, Refused> {
+        self.messages.write(writing)?;
+        Ok(reply::json(StatusCode::OK, &json!({ "ok": true })))
+    }
+
+    fn read_one(&self, id: &str) -> Result<Reply, Refused> {
+        if self
+            .messages
+            .write(|database| notifications::read(database, id))?
+        {
+            return Ok(reply::json(StatusCode::OK, &json!({ "ok": true })));
+        }
+        let body = json!({ "error": "no such notification", "errorKey": "serverError.notification.missing" });
+        Ok(reply::json(StatusCode::NOT_FOUND, &body))
+    }
+
+    fn clear(&self, asked: &Asked) -> Result<Reply, Refused> {
+        let before = asked
+            .raw("before")
+            .map(|raw| {
+                number(&raw).ok_or(Refused::Asked(
+                    StatusCode::BAD_REQUEST,
+                    "before must be a time in milliseconds".into(),
+                ))
+            })
+            .transpose()?;
+        self.change(|database| notifications::clear(database, before))
+    }
+
     fn routines(&self, asked: &Asked) -> Result<Reply, Refused> {
         let time = |name| asked.raw(name).as_deref().and_then(number);
         let runs = match (
@@ -374,6 +412,11 @@ impl Asked<'_> {
     }
 }
 
+fn word(id: &str) -> Option<String> {
+    let kept = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-');
+    (!id.is_empty() && id.bytes().all(kept)).then(|| id.to_owned())
+}
+
 #[derive(Debug, PartialEq)]
 enum Route {
     Bots,
@@ -384,14 +427,29 @@ enum Route {
     Notifications,
     Routines,
     Webhooks,
+    ReadAll,
+    ReadOne(String),
+    Clear,
 }
 
 impl Route {
-    fn of(path: &str) -> Option<Self> {
-        let word = |id: &str| {
-            let kept = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-');
-            (!id.is_empty() && id.bytes().all(kept)).then(|| id.to_owned())
-        };
+    fn of(method: &Method, path: &str) -> Option<Self> {
+        match *method {
+            Method::GET => Self::read(path),
+            Method::POST => Self::write(path),
+            _ => None,
+        }
+    }
+
+    fn write(path: &str) -> Option<Self> {
+        match path.strip_prefix("/api/notifications/")? {
+            "read-all" => Some(Self::ReadAll),
+            "clear" => Some(Self::Clear),
+            one => word(one.strip_suffix("/read")?).map(Self::ReadOne),
+        }
+    }
+
+    fn read(path: &str) -> Option<Self> {
         match path {
             "/api/bots" => return Some(Self::Bots),
             "/api/notifications" => return Some(Self::Notifications),
@@ -478,13 +536,13 @@ mod tests {
 
     #[test]
     fn a_path_names_a_route_only_whole() {
-        assert_eq!(Route::of("/api/bots"), Some(Route::Bots));
+        assert_eq!(Route::of(&Method::GET, "/api/bots"), Some(Route::Bots));
         assert_eq!(
-            Route::of("/api/bots/a-B_1"),
+            Route::of(&Method::GET, "/api/bots/a-B_1"),
             Some(Route::Bot("a-B_1".into()))
         );
         assert_eq!(
-            Route::of("/api/threads/a/messages"),
+            Route::of(&Method::GET, "/api/threads/a/messages"),
             Some(Route::Messages("a".into()))
         );
         for path in [
@@ -495,7 +553,7 @@ mod tests {
             "/api/threads/a%20/messages",
             "/api/threads/a/messages/",
         ] {
-            assert_eq!(Route::of(path), None, "{path}");
+            assert_eq!(Route::of(&Method::GET, path), None, "{path}");
         }
     }
 }

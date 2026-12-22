@@ -26,6 +26,7 @@ pub enum Refusal {
     NotPorted,
     Ended(End),
     BrowsersOwn,
+    NotOwnPage,
     LacksChat,
     Proxied,
     HostNotLoopback,
@@ -72,6 +73,12 @@ impl Refusal {
                 unauthorized,
                 "browserSessionBearer",
                 "unauthorized: this session belongs to a browser; sign in with a pairing code",
+                json!({}),
+            ),
+            Self::NotOwnPage => (
+                forbidden,
+                "browserSessionOwnPage",
+                "forbidden: this browser's session makes changes only from its own page",
                 json!({}),
             ),
             Self::LacksChat => (
@@ -132,7 +139,7 @@ impl Gate {
             return Err(Refusal::NotPorted);
         }
         if let Some(token) = bearer(headers).filter(|token| token.starts_with("omb_sess_")) {
-            let session = self.session(token, method)?;
+            let session = self.sessions.authenticate(token).map_err(Refusal::Ended)?;
             if session.cookie_only {
                 return Err(Refusal::BrowsersOwn);
             }
@@ -143,9 +150,13 @@ impl Gate {
             });
         }
         if let Some(token) = cookie(headers, &self.cookie_name).filter(|token| !token.is_empty()) {
-            let session = self.session(&token, method)?;
+            let session = self.sessions.authenticate(&token).map_err(Refusal::Ended)?;
             if !same_origin(headers) {
                 return Err(Refusal::CrossOrigin);
+            }
+            let changes = !matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS);
+            if session.cookie_only && changes && !proves_same_origin(headers) {
+                return Err(Refusal::NotOwnPage);
             }
             self.scoped(session)?;
             let seconds = ((session.expires_at - now()) / 1000.0).floor().max(1.0);
@@ -164,14 +175,6 @@ impl Gate {
             cookie: None,
             until: None,
         })
-    }
-
-    fn session(&self, token: &str, method: &Method) -> Result<&Session, Refusal> {
-        let session = self.sessions.authenticate(token).map_err(Refusal::Ended)?;
-        if method != Method::GET {
-            return Err(Refusal::NotPorted);
-        }
-        Ok(session)
     }
 
     fn scoped(&self, session: &Session) -> Result<(), Refusal> {
@@ -235,6 +238,15 @@ fn same_origin(headers: &HeaderMap) -> bool {
             let own = format!("{}://{}", scheme(headers), host.to_lowercase());
             origin.trim().to_lowercase() == own
         })
+}
+
+/// Unlike `same_origin`, a request that says nothing of where it comes from fails.
+fn proves_same_origin(headers: &HeaderMap) -> bool {
+    if text(headers, ORIGIN).is_some_and(|origin| !origin.is_empty()) {
+        return same_origin(headers);
+    }
+    let site = text(headers, HeaderName::from_static("sec-fetch-site"));
+    site.is_some_and(|site| site.trim().eq_ignore_ascii_case("same-origin"))
 }
 
 /// Only for a listener bound to loopback, where every peer is this machine.

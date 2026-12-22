@@ -7,7 +7,9 @@ use std::fs;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use rusqlite::{Connection, OpenFlags, OptionalExtension, Params, Row, params};
+use rusqlite::{
+    Connection, OpenFlags, OptionalExtension, Params, Row, TransactionBehavior, params,
+};
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::value::{RawValue, to_raw_value};
@@ -33,7 +35,10 @@ pub struct Page {
     pub active_leaf_id: Option<String>,
 }
 
-pub struct Messages(Mutex<Connection>);
+pub struct Messages {
+    database: Mutex<Connection>,
+    owned: bool,
+}
 
 struct Stored {
     id: String,
@@ -43,6 +48,8 @@ struct Stored {
 
 #[derive(Debug)]
 pub enum Error {
+    /// A write was asked of a server that was not started with the folder's lease.
+    NotOwned,
     File(std::io::Error),
     Database(rusqlite::Error),
     Json(serde_json::Error),
@@ -63,6 +70,7 @@ impl From<serde_json::Error> for Error {
 impl fmt::Display for Error {
     fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::NotOwned => to.write_str("this server only reads"),
             Self::File(error) => error.fmt(to),
             Self::Database(error) => error.fmt(to),
             Self::Json(error) => error.fmt(to),
@@ -71,7 +79,8 @@ impl fmt::Display for Error {
 }
 
 impl Messages {
-    pub fn open(data: &Path) -> Result<Self, String> {
+    /// `owned` when this server has the folder's lease, without which it never writes.
+    pub fn open(data: &Path, owned: bool) -> Result<Self, String> {
         let entries = fs::read_dir(data).map_err(|error| format!("{}: {error}", data.display()))?;
         for entry in entries {
             let name = entry.map_err(|error| error.to_string())?.file_name();
@@ -83,10 +92,25 @@ impl Messages {
             }
         }
         let file = data.join("messages.db");
-        let read_only = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-        Connection::open_with_flags(&file, read_only)
-            .map(|database| Self(Mutex::new(database)))
-            .map_err(|error| format!("{}: {error}", file.display()))
+        let mode = if owned {
+            OpenFlags::SQLITE_OPEN_READ_WRITE
+        } else {
+            OpenFlags::SQLITE_OPEN_READ_ONLY
+        };
+        let open = || {
+            let database =
+                Connection::open_with_flags(&file, mode | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+            database.execute_batch(
+                "PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL; PRAGMA journal_size_limit = 67108864;",
+            )?;
+            Ok(database)
+        };
+        open()
+            .map(|database| Self {
+                database: Mutex::new(database),
+                owned,
+            })
+            .map_err(|error: rusqlite::Error| format!("{}: {error}", file.display()))
     }
 
     /// `None` when the message a page is asked before or around is not in the conversation.
@@ -148,8 +172,23 @@ impl Messages {
         &self,
         reading: impl FnOnce(&Connection) -> Result<T, Error>,
     ) -> Result<T, Error> {
-        let mut database = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut database = self.database.lock().unwrap_or_else(PoisonError::into_inner);
         reading(&*database.transaction()?)
+    }
+
+    /// All of `writing` reaches the database, or none of it.
+    pub fn write<T>(
+        &self,
+        writing: impl FnOnce(&Connection) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        if !self.owned {
+            return Err(Error::NotOwned);
+        }
+        let mut database = self.database.lock().unwrap_or_else(PoisonError::into_inner);
+        let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let written = writing(&change)?;
+        change.commit()?;
+        Ok(written)
     }
 
     /// One message as stored.
@@ -493,7 +532,10 @@ mod tests {
         database
             .execute("INSERT INTO thread_state VALUES ('t', ?)", [leaf])
             .unwrap();
-        Messages(Mutex::new(database))
+        Messages {
+            database: Mutex::new(database),
+            owned: false,
+        }
     }
 
     fn told(messages: &Messages, place: &Place, limit: usize) -> String {

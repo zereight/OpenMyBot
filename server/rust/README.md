@@ -17,13 +17,15 @@ server/rust/target/release/omb-server --data <copy of a data folder> --port 3882
 | `GET /api/notifications` | ported |
 | `GET /api/routines` (`since`, `from`, `to`, `thread`) | ported, with each routine's health; `history` answers 501. The run limits are the defaults, whatever `OMB_ROUTINE_*_LIMIT_HOURS` says |
 | `GET /api/webhooks` | ported, never with a secret; `ingress` says no webhook is received here |
+| `POST /api/notifications/read-all`, `/clear` (`before`) and `/:id/read` | ported; answered only with `--own` |
 | Every other route | answers 501 naming itself |
 
 - **Who may ask:** a local program, or the owner's own signed-in device by its cookie or bearer token, judged as `resolveRequestAuth` (`server/request-auth.ts`) does without a desktop token. `sessions.json` is read once at start: no session is opened, renewed or ended here, and its last use is not written. It listens on 127.0.0.1 only.
-- **Who may not yet:** guests, chat-only devices, email, team and MausBot-copy sign-ins (what they see is narrowed by rules that are not ported), any signed-in request that is not a GET, and the desktop's phone link. Each gets 501 and is never taken for the owner.
+- **Who may not yet:** guests, chat-only devices, email, team and MausBot-copy sign-ins (what they see is narrowed by rules that are not ported), and the desktop's phone link. Each gets 501 and is never taken for the owner.
+- **Who owns the folder:** without `--own` nothing in it changes, and it can run beside the Node server. With `--own` it takes `openmausbot-server.lease` by the rules of `electron/data-dir-lease.mjs` (`src/lease.rs`) before it reads anything, so it and a Node server refuse each other, and either takes over from the other's crash. It gives the lease back on SIGTERM and SIGINT, after every write that began is done.
 - **What it reads:** `bots.json`, `groups.json` and `section-contexts.json` once at start, `messages.db`, `routines.json` and `webhooks.json` on every request. Message rows go out as stored; no conversation is kept in memory. The JSON files are respelled as `JSON.stringify` would write them (`src/stored.rs`), because one edited by hand or by a script is not. Text somebody wrote is read as `stored::Text`, never as `String`: JavaScript stores half an emoji, which a `String` refuses.
 - **What a snapshot does not know yet:** nothing runs here, so every bot, conversation and room is told as idle, nothing is queued, waiting or handed off, and a room's usage is null.
-- **What it refuses at start:** a folder with `messages-<id>.json` files from before `messages.db`, with conversations made ahead (`prepared-threads.json`), or with department people, defaults or coordination. Open an older folder with the Node server once first: it brings the records up to date.
+- **What it refuses at start:** a folder in another data format than 2 (`data-format.json`: format 3 keeps conversations elsewhere), a folder with `messages-<id>.json` files from before `messages.db`, with conversations made ahead (`prepared-threads.json`), or with department people, defaults or coordination. Open an older folder with the Node server once first: it brings the records up to date.
 
 With a signed-in cookie the app opens on this server alone: the bots, their faces and the conversations show, and what asks for an unported route stays empty.
 
