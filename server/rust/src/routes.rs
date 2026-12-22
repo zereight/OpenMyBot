@@ -1,14 +1,22 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use hyper::body::Incoming;
 use hyper::header::{SET_COOKIE, UPGRADE};
 use hyper::{Method, Request, StatusCode};
+use serde::{Deserialize, Serialize};
 use serde_json::json;
+use serde_json::value::RawValue;
 use url::Url;
 
 use crate::access::Gate;
+use crate::automations::{self, Runs};
 use crate::events::Events;
+use crate::fields::Fields;
 use crate::messages::{Error, Messages, Page, Place};
+use crate::notifications;
 use crate::pages::Pages;
 use crate::reply::{self, Reply};
 use crate::roster::{Bot, Roster};
@@ -18,6 +26,7 @@ const PAGE_MAX: f64 = 200.0;
 
 pub struct Server {
     pub gate: Gate,
+    pub data: PathBuf,
     pub events: Events,
     pub pages: Pages,
     pub roster: Roster,
@@ -101,6 +110,13 @@ impl Server {
             Route::Bots => self.bots(&asked),
             Route::Bot(id) => self.bot(id, &asked),
             Route::Messages(thread) => self.thread_messages(thread, &asked),
+            Route::Picture(thread, id) => self.picture(thread, id),
+            Route::Output(thread, id) => self.output(thread, id),
+            Route::Notifications => self.notifications(),
+            Route::Routines => self.routines(&asked),
+            Route::Webhooks => automations::webhooks(&self.data)
+                .map(|listing| reply::json(StatusCode::OK, &listing))
+                .map_err(Refused::Failed),
         };
         answered.unwrap_or_else(|refused| match refused {
             Refused::Asked(status, why) => reply::error(status, &why),
@@ -154,7 +170,7 @@ impl Server {
                 )
             })
             .collect::<serde_json::Map<_, _>>();
-        #[derive(serde::Serialize)]
+        #[derive(Serialize)]
         #[serde(rename_all = "camelCase")]
         struct Snapshot<'a, B, R> {
             cursor: String,
@@ -184,7 +200,7 @@ impl Server {
     fn bot(&self, id: &str, asked: &Asked) -> Result<Reply, Refused> {
         let bot = self.roster.bot(id).ok_or(missing("no such bot"))?;
         let page = self.bot_page(bot, asked.size("messages")?, None)?;
-        #[derive(serde::Serialize)]
+        #[derive(Serialize)]
         struct One<B> {
             bot: B,
         }
@@ -246,6 +262,79 @@ impl Server {
     }
 }
 
+impl Server {
+    fn message(&self, thread: &str, id: &str) -> Result<Option<String>, Refused> {
+        Ok(self.messages.message(thread, id)?)
+    }
+
+    fn picture(&self, thread: &str, id: &str) -> Result<Reply, Refused> {
+        #[derive(Deserialize)]
+        struct Picture {
+            png: Option<String>,
+            mime: Option<String>,
+        }
+        if !self.roster.has_thread(thread) {
+            return Err(missing("no such conversation"));
+        }
+        let none = || missing("no image on that message");
+        let message = self.message(thread, id)?.ok_or_else(none)?;
+        let picture: Picture = serde_json::from_str(&message).map_err(Error::Json)?;
+        let encoded = picture.png.filter(|png| !png.is_empty()).ok_or_else(none)?;
+        let bytes = STANDARD.decode(encoded).map_err(|_| none())?;
+        let mime = picture.mime.as_deref().unwrap_or("image/png");
+        Ok(reply::private(mime, bytes))
+    }
+
+    fn output(&self, thread: &str, id: &str) -> Result<Reply, Refused> {
+        if !self.roster.has_thread(thread) {
+            let body = json!({ "error": "no such conversation", "errorKey": "serverError.chat.missingConversation" });
+            return Ok(reply::json(StatusCode::NOT_FOUND, &body));
+        }
+        let none = || missing("no tool output on that message");
+        let message = self.message(thread, id)?.ok_or_else(none)?;
+        let message: Fields = serde_json::from_str(&message).map_err(Error::Json)?;
+        let tool = message
+            .get("tool")
+            .filter(|tool| tool.starts_with('{'))
+            .ok_or_else(none)?;
+        let tool: Fields = serde_json::from_str(tool).map_err(Error::Json)?;
+        let output = tool.get("output").ok_or_else(none)?;
+        let output: &RawValue = serde_json::from_str(output).map_err(Error::Json)?;
+        #[derive(Serialize)]
+        struct Output<'a> {
+            output: &'a RawValue,
+        }
+        Ok(reply::json(StatusCode::OK, &Output { output }))
+    }
+
+    fn notifications(&self) -> Result<Reply, Refused> {
+        let notifications = self.messages.snapshot(notifications::recent)?;
+        #[derive(Serialize)]
+        struct Feed<N> {
+            notifications: Vec<N>,
+        }
+        Ok(reply::json(StatusCode::OK, &Feed { notifications }))
+    }
+
+    fn routines(&self, asked: &Asked) -> Result<Reply, Refused> {
+        let time = |name| asked.raw(name).as_deref().and_then(number);
+        let runs = match (
+            asked.raw("thread").filter(|id| !id.is_empty()),
+            time("since"),
+        ) {
+            (Some(thread), _) => Runs::In(thread),
+            (None, Some(since)) => Runs::Window(since),
+            (None, None) => Runs::Between(time("from"), time("to")),
+        };
+        let listing = automations::routines(&self.data, &runs, asked.raw("history").as_deref())?;
+        let listing = listing.ok_or(Refused::Asked(
+            StatusCode::NOT_IMPLEMENTED,
+            "a routine's history is not ported to omb-server".into(),
+        ))?;
+        Ok(reply::json(StatusCode::OK, &listing))
+    }
+}
+
 enum Refused {
     Asked(StatusCode, String),
     Failed(Error),
@@ -290,6 +379,11 @@ enum Route {
     Bots,
     Bot(String),
     Messages(String),
+    Picture(String, String),
+    Output(String, String),
+    Notifications,
+    Routines,
+    Webhooks,
 }
 
 impl Route {
@@ -298,16 +392,23 @@ impl Route {
             let kept = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-');
             (!id.is_empty() && id.bytes().all(kept)).then(|| id.to_owned())
         };
-        if path == "/api/bots" {
-            return Some(Self::Bots);
+        match path {
+            "/api/bots" => return Some(Self::Bots),
+            "/api/notifications" => return Some(Self::Notifications),
+            "/api/routines" => return Some(Self::Routines),
+            "/api/webhooks" => return Some(Self::Webhooks),
+            _ => {}
         }
         if let Some(id) = path.strip_prefix("/api/bots/") {
             return word(id).map(Self::Bot);
         }
-        let thread = path
-            .strip_prefix("/api/threads/")?
-            .strip_suffix("/messages")?;
-        word(thread).map(Self::Messages)
+        let parts: Vec<&str> = path.strip_prefix("/api/threads/")?.split('/').collect();
+        match parts[..] {
+            [thread, "messages"] => word(thread).map(Self::Messages),
+            [thread, "messages", id, "image"] => Some(Self::Picture(word(thread)?, word(id)?)),
+            [thread, "messages", id, "tool"] => Some(Self::Output(word(thread)?, word(id)?)),
+            _ => None,
+        }
     }
 }
 

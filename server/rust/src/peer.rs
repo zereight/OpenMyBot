@@ -1,11 +1,13 @@
 use std::sync::LazyLock;
 
-use regex::Regex;
+use regress::Regex;
 use serde::Deserialize;
+
+use crate::stored::Text;
 
 #[derive(Deserialize)]
 pub struct Ask {
-    name: Option<String>,
+    name: Option<Text>,
 }
 
 /// The note another bot's words arrive under, as src/lib/peer-message.ts reads it.
@@ -18,12 +20,11 @@ static NOTE: LazyLock<Regex> = LazyLock::new(|| {
 
 /// Whether a user-role line holds another bot's words rather than the person's.
 pub fn wrote(ask: Option<&Ask>, text: &str) -> bool {
-    match ask.and_then(|ask| ask.name.as_deref()) {
-        Some(name) => !name.is_empty(),
-        None => NOTE.captures(text).is_some_and(|note| {
-            note.get(1)
-                .or(note.get(2))
-                .is_some_and(|name| !name.as_str().trim().is_empty())
+    match ask.and_then(|ask| ask.name.as_ref()) {
+        Some(name) => !name.0.is_empty(),
+        None => NOTE.find(text).is_some_and(|note| {
+            let name = note.group(1).or(note.group(2));
+            name.is_some_and(|name| !text[name].trim().is_empty())
         }),
     }
 }
@@ -52,7 +53,7 @@ mod tests {
         }
         assert!(wrote(
             Some(&Ask {
-                name: Some("Bot".into())
+                name: Some(Text("Bot".into()))
             }),
             "hi"
         ));

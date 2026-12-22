@@ -13,11 +13,15 @@ server/rust/target/release/omb-server --data <copy of a data folder> --port 3882
 | `GET /api/bots` (`messages`, `tail`, `open`) and `GET /api/bots/:id` | ported, read only; `threads=page` answers 501 |
 | `GET /api/events` | hello, the cursor and the 15-second heartbeat; no event is ever sent, because nothing happens here yet. Event sockets and stream tickets answer 501 |
 | The app's page and its files (every GET outside `/api/` and `/.well-known/`) | ported |
+| `GET /api/threads/:id/messages/:id/image` and `/tool` | ported |
+| `GET /api/notifications` | ported |
+| `GET /api/routines` (`since`, `from`, `to`, `thread`) | ported, with each routine's health; `history` answers 501. The run limits are the defaults, whatever `OMB_ROUTINE_*_LIMIT_HOURS` says |
+| `GET /api/webhooks` | ported, never with a secret; `ingress` says no webhook is received here |
 | Every other route | answers 501 naming itself |
 
 - **Who may ask:** a local program, or the owner's own signed-in device by its cookie or bearer token, judged as `resolveRequestAuth` (`server/request-auth.ts`) does without a desktop token. `sessions.json` is read once at start: no session is opened, renewed or ended here, and its last use is not written. It listens on 127.0.0.1 only.
 - **Who may not yet:** guests, chat-only devices, email, team and MausBot-copy sign-ins (what they see is narrowed by rules that are not ported), any signed-in request that is not a GET, and the desktop's phone link. Each gets 501 and is never taken for the owner.
-- **What it reads:** `bots.json`, `groups.json` and `section-contexts.json` once at start, `messages.db` on every request. Rows go out as stored; no conversation is kept in memory.
+- **What it reads:** `bots.json`, `groups.json` and `section-contexts.json` once at start, `messages.db`, `routines.json` and `webhooks.json` on every request. Message rows go out as stored; no conversation is kept in memory. The JSON files are respelled as `JSON.stringify` would write them (`src/stored.rs`), because one edited by hand or by a script is not. Text somebody wrote is read as `stored::Text`, never as `String`: JavaScript stores half an emoji, which a `String` refuses.
 - **What a snapshot does not know yet:** nothing runs here, so every bot, conversation and room is told as idle, nothing is queued, waiting or handed off, and a room's usage is null.
 - **What it refuses at start:** a folder with `messages-<id>.json` files from before `messages.db`, with conversations made ahead (`prepared-threads.json`), or with department people, defaults or coordination. Open an older folder with the Node server once first: it brings the records up to date.
 

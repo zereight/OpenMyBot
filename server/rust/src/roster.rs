@@ -2,11 +2,10 @@
 //! server/index.ts and `toWireTask` in server/store.ts). Nothing runs here yet, so every one is told as idle.
 
 use std::collections::HashSet;
-use std::fs;
 use std::path::Path;
 
-use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
+use serde::de::{Error as _, IgnoredAny};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
 use serde_json::value::RawValue;
 
@@ -14,6 +13,7 @@ use crate::fields::Fields;
 use crate::main_thread::{Candidate, main_thread};
 use crate::messages::{Error, Page};
 use crate::sessions::now;
+use crate::stored::{self, Text};
 
 const BOT_PRIVATE: [&str; 10] = [
     "resumeCursors",
@@ -62,8 +62,8 @@ pub struct Room {
 struct About {
     id: String,
     thread_id: String,
-    name: String,
-    section: Option<String>,
+    name: Box<RawValue>,
+    section: Option<Text>,
     #[serde(default)]
     chief_of_staff: bool,
     #[serde(default)]
@@ -94,7 +94,7 @@ struct Thread {
     asked_at: Option<f64>,
     archived_at: Option<f64>,
     routine_run_id: Option<String>,
-    opened_by: Option<serde::de::IgnoredAny>,
+    opened_by: Option<IgnoredAny>,
     last_read_message_id: Option<String>,
 }
 
@@ -102,7 +102,7 @@ struct Thread {
 #[serde(rename_all = "camelCase")]
 struct AboutRoom {
     thread_id: String,
-    section: Option<String>,
+    section: Option<Text>,
     #[serde(default)]
     dm: bool,
     member_ids: Vec<String>,
@@ -119,20 +119,26 @@ struct RoomThread {
 #[derive(Deserialize)]
 struct Departments {
     #[serde(default)]
-    sections: Vec<String>,
+    sections: Vec<Text>,
     #[serde(default)]
-    contexts: serde_json::Map<String, serde_json::Value>,
+    contexts: Named,
     #[serde(default)]
-    members: serde_json::Map<String, serde_json::Value>,
+    members: Named,
     #[serde(default)]
-    defaults: serde_json::Map<String, serde_json::Value>,
-    coordination: Option<serde_json::Value>,
+    defaults: Named,
+    coordination: Option<IgnoredAny>,
 }
 
-fn stored<T: DeserializeOwned>(data: &Path, name: &str) -> Result<T, String> {
-    let file = data.join(name);
-    let text = fs::read(&file).map_err(|error| format!("{}: {error}", file.display()))?;
-    serde_json::from_slice(&text).map_err(|error| format!("{}: {error}", file.display()))
+/// An object's names in their order, whatever they name.
+#[derive(Default)]
+struct Named(Vec<String>);
+
+impl<'de> Deserialize<'de> for Named {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        let object = Box::<RawValue>::deserialize(from)?;
+        let fields: Fields = serde_json::from_str(object.get()).map_err(D::Error::custom)?;
+        Ok(Self(fields.names()))
+    }
 }
 
 impl Roster {
@@ -141,7 +147,7 @@ impl Roster {
         let about = |json: &RawValue| {
             serde_json::from_str(json.get()).map_err(|error| format!("bots.json: {error}"))
         };
-        let bots = stored::<Vec<Box<RawValue>>>(data, "bots.json")?
+        let bots = stored::required::<Vec<Box<RawValue>>>(data, "bots.json")?
             .into_iter()
             .map(|json| {
                 Ok(Bot {
@@ -150,7 +156,7 @@ impl Roster {
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
-        let rooms = stored::<Vec<Box<RawValue>>>(data, "groups.json")?
+        let rooms = stored::required::<Vec<Box<RawValue>>>(data, "groups.json")?
             .into_iter()
             .map(|json| {
                 let about = serde_json::from_str(json.get())
@@ -159,7 +165,7 @@ impl Roster {
             })
             .collect::<Result<Vec<_>, String>>()?;
         if data.join("prepared-threads.json").exists()
-            && !stored::<Vec<serde_json::Value>>(data, "prepared-threads.json")?.is_empty()
+            && !stored::required::<Vec<IgnoredAny>>(data, "prepared-threads.json")?.is_empty()
         {
             return Err(
                 "prepared-threads.json names conversations made ahead, which are not ported".into(),
@@ -199,7 +205,7 @@ impl Roster {
             return None;
         }
         let department =
-            |section: &Option<String>| section.as_deref().unwrap_or_default().trim().to_owned();
+            |section: &Option<Text>| section.as_ref().map_or("", |name| name.0.trim()).to_owned();
         let shown = || {
             self.bots
                 .iter()
@@ -217,7 +223,16 @@ impl Roster {
                         .as_ref()
                         .is_some_and(|own| own.person.is_none()))
         });
-        (!here).then(|| json!({ "botId": chief.id, "name": chief.name }))
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Absent<'a> {
+            bot_id: &'a str,
+            name: &'a RawValue,
+        }
+        (!here).then(|| Absent {
+            bot_id: &chief.id,
+            name: &chief.name,
+        })
     }
 }
 
@@ -226,9 +241,9 @@ fn sections(data: &Path) -> Result<Vec<String>, String> {
     if !data.join(name).exists() {
         return Ok(Vec::new());
     }
-    let departments: Departments = stored(data, name)?;
-    if !departments.members.is_empty()
-        || !departments.defaults.is_empty()
+    let departments: Departments = stored::required(data, name)?;
+    if !departments.members.0.is_empty()
+        || !departments.defaults.0.is_empty()
         || departments.coordination.is_some()
     {
         return Err(format!(
@@ -239,7 +254,8 @@ fn sections(data: &Path) -> Result<Vec<String>, String> {
     for section in departments
         .sections
         .iter()
-        .chain(departments.contexts.keys())
+        .map(|name| &name.0)
+        .chain(&departments.contexts.0)
     {
         let section = section.trim();
         if !section.is_empty() && !names.iter().any(|name| name == section) {
@@ -363,7 +379,7 @@ fn wire_thread(json: &str, model: &str, main: Option<&str>) -> Result<Box<RawVal
     #[serde(rename_all = "camelCase")]
     struct Title {
         thread_id: String,
-        title: String,
+        title: Text,
         title_mode: Option<String>,
         title_from_first_message: Option<bool>,
     }
@@ -395,7 +411,8 @@ fn wire_thread(json: &str, model: &str, main: Option<&str>) -> Result<Box<RawVal
     let automatic = match title.title_mode.as_deref() {
         Some(mode) => mode == "automatic",
         None => {
-            title.title_from_first_message == Some(true) || UNTITLED.contains(&title.title.as_str())
+            title.title_from_first_message == Some(true)
+                || UNTITLED.contains(&title.title.0.as_str())
         }
     };
     if automatic && main == Some(&title.thread_id) {

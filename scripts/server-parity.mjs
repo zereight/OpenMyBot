@@ -53,17 +53,30 @@ const owners = ["bots.json", "groups.json"].flatMap((name) => JSON.parse(readFil
 const threads = [...new Set(owners.flatMap((owner) => [owner.threadId, ...(owner.tasks ?? []).map((task) => task.threadId)]))]
   .filter(Boolean).slice(0, values.threads ? Number(values.threads) : undefined);
 
-// A place in one run's own event stream, which no two servers share: left out of a comparison.
-const LIVE = ["cursor"];
+// Left out of a comparison: a place in one run's own event stream, which no two servers share, and whether that server
+// receives webhooks, which omb-server does not.
+const LIVE = ["cursor", "ingress"];
 const settled = (reply) => {
-  if (!LIVE.some((key) => reply.body.subarray(0, 200).includes(`"${key}":`))) return reply;
+  const ends = [reply.body.subarray(0, 200), reply.body.subarray(-200)];
+  if (!LIVE.some((key) => ends.some((end) => end.includes(`"${key}":`)))) return reply;
   const body = JSON.parse(reply.body);
   for (const key of LIVE) delete body[key];
   return { ...reply, body: Buffer.from(JSON.stringify(body)) };
 };
+const steps = database.prepare("SELECT thread_id, id FROM messages WHERE kind = ? ORDER BY rowid DESC LIMIT ?");
 const bots = owners.filter((owner) => owner.modelSelection).map((bot) => bot.id);
 
 function* requests() {
+  const now = Date.now(), day = 86_400_000;
+  yield { path: "/api/notifications" };
+  yield { path: "/api/webhooks" };
+  const { runs } = JSON.parse(readFileSync(join(values.data, "routines.json"), "utf8"));
+  const [some] = runs.filter((run) => run.threadId);
+  for (const query of ["", `?since=${now - 14 * day}`, `?since=${now + day}`, "?since=0", "?since=", "?since=x", `?from=${now - 30 * day}`, `?from=${now - 30 * day}&to=${now - 10 * day}`, `?to=${now - 10 * day}`, "?from=x&to=1", `?thread=${some?.threadId}`, "?thread=gone&since=1", "?thread=", "?history=gone"]) yield { path: `/api/routines${query}` };
+  for (const { thread_id: thread, id } of [...steps.all("screen", 150), ...steps.all("activity", 300), ...steps.all("text", 20)]) {
+    for (const part of ["image", "tool"]) yield { path: `/api/threads/${thread}/messages/${id}/${part}` };
+  }
+  for (const part of ["image", "tool"]) for (const path of [`${threads[0]}/messages/gone`, "gone/messages/gone"]) yield { path: `/api/threads/${path}/${part}` };
   const open = bots.slice(0, 2).join(",");
   for (const query of ["messages=0", "messages=1", "messages=50", "messages=200", `messages=200&tail=20&open=${open}`, "messages=200&tail=0", "messages=200&tail=5", "messages=7&tail=3", "messages=5&tail=5", "tail=5&messages=x", "messages=5&tail=x", "messages=-1&tail=x"]) yield { path: `/api/bots?${query}` };
   for (const bot of bots) for (const query of ["", "?messages=30"]) yield { path: `/api/bots/${bot}${query}` };
@@ -152,7 +165,7 @@ for (const request of [...pages(), ...signedIn(), ...requests()]) {
   compared++;
   bytes += node.body.length;
   statuses[node.status] = (statuses[node.status] ?? 0) + 1;
-  if (node.status === rust.status && node.type === rust.type && (!request.path.startsWith("/api/") ? node.page === rust.page : true) && sameCookie(node.cookie, rust.cookie) && node.body.equals(rust.body)) continue;
+  if (node.status === rust.status && node.type === rust.type && ((request.path.startsWith("/api/") && node.type === "application/json") || node.page === rust.page) && sameCookie(node.cookie, rust.cookie) && node.body.equals(rust.body)) continue;
   let at = 0;
   while (at < node.body.length && node.body[at] === rust.body[at]) at++;
   const near = (reply) => ({ status: reply.status, cookie: reply.cookie, page: reply.page, type: reply.type, length: reply.body.length, near: reply.body.subarray(Math.max(0, at - 60), at + 60).toString() });

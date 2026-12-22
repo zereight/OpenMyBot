@@ -18,6 +18,10 @@ impl<'a> Fields<'a> {
             .map(|(_, value)| value.get())
     }
 
+    pub fn names(&self) -> Vec<String> {
+        self.0.iter().map(|(name, _)| name.to_string()).collect()
+    }
+
     /// Whether JavaScript would call the member true; an object or an array is.
     pub fn truthy(&self, key: &str) -> bool {
         self.get(key)

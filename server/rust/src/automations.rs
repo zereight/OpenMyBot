@@ -1,0 +1,396 @@
+//! Routines and webhooks as the app lists them, from the folder's own files on every request: nothing here runs, holds or
+//! changes one.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::LazyLock;
+
+use regress::Regex;
+use serde::Deserialize;
+use serde_json::json;
+use serde_json::value::RawValue;
+
+use crate::fields::Fields;
+use crate::messages::Error;
+use crate::sessions::now;
+use crate::stored::{self, Text};
+
+const WEEK_MS: f64 = 7.0 * 24.0 * 3_600_000.0;
+const NEWEST_RUNS: usize = 5;
+const NO_STARTS_BEFORE_SPACING: usize = 3;
+const NO_START: &str = "'s cloud desktop didn't start.";
+
+/// Which runs a request asks for (server/routine-run-window.ts).
+pub enum Runs {
+    In(String),
+    Between(Option<f64>, Option<f64>),
+    Window(f64),
+}
+
+#[derive(Default, Deserialize)]
+struct Routines<'a> {
+    #[serde(borrow)]
+    routines: Vec<&'a RawValue>,
+    #[serde(borrow)]
+    runs: Vec<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Routine {
+    id: String,
+    prompt: Text,
+    run_on: String,
+    updated_at: f64,
+    #[serde(default)]
+    attachments: Vec<Attachment>,
+}
+
+#[derive(Deserialize)]
+struct Attachment {
+    path: Text,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Run {
+    routine_id: String,
+    thread_id: Option<String>,
+    status: String,
+    created_at: f64,
+    scheduled_for: f64,
+    finished_at: Option<f64>,
+    #[serde(default)]
+    seen_at: f64,
+    error: Option<Text>,
+    skipped: Option<Skipped>,
+}
+
+#[derive(Deserialize)]
+struct Skipped {
+    told: Option<bool>,
+}
+
+impl Run {
+    fn is(&self, statuses: &[&str]) -> bool {
+        statuses.contains(&self.status.as_str())
+    }
+
+    fn unfinished(&self) -> bool {
+        self.is(&["queued", "running", "waiting"])
+    }
+
+    fn problem(&self) -> bool {
+        self.is(&["failed", "missed"])
+    }
+
+    fn ended(&self) -> f64 {
+        self.finished_at.unwrap_or(self.created_at)
+    }
+
+    fn never_started(&self) -> bool {
+        let error = self.error.as_ref().map_or("", |error| &error.0);
+        let line = error.split(['\n', '\r', '\u{2028}', '\u{2029}']).next();
+        self.status == "failed"
+            && line
+                .and_then(|line| line.rfind(NO_START))
+                .is_some_and(|bot| bot > 0)
+    }
+}
+
+/// `history` names a routine whose past occurrences are asked for too; they are kept in a ledger that is not ported.
+pub fn routines(
+    data: &Path,
+    asked: &Runs,
+    history: Option<&str>,
+) -> Result<Option<impl serde::Serialize + use<>>, Error> {
+    let text = stored::read(data, "routines.json")?
+        .unwrap_or_else(|| r#"{"routines":[],"runs":[]}"#.into());
+    let file: Routines = serde_json::from_str(&text)?;
+    let runs = file
+        .runs
+        .iter()
+        .map(|json| serde_json::from_str(json.get()))
+        .collect::<Result<Vec<Run>, _>>()?;
+    let mut own: HashMap<&str, Vec<&Run>> = HashMap::new();
+    for run in &runs {
+        own.entry(&run.routine_id).or_default().push(run);
+    }
+    let mut listed = Vec::new();
+    for json in &file.routines {
+        let routine: Routine = serde_json::from_str(json.get())?;
+        if history == Some(routine.id.as_str()) {
+            return Ok(None);
+        }
+        let own = own.get(routine.id.as_str()).map_or(&[][..], Vec::as_slice);
+        listed.push(with_health(json, &routine, own)?);
+    }
+    let mut newest: Vec<usize> = (0..runs.len()).collect();
+    newest.sort_by(|a, b| runs[*b].scheduled_for.total_cmp(&runs[*a].scheduled_for));
+    let kept = match asked {
+        Runs::In(thread) => {
+            newest.retain(|run| runs[*run].thread_id.as_ref() == Some(thread));
+            newest
+        }
+        Runs::Between(from, to) => {
+            newest.retain(|run| {
+                let due = runs[*run].scheduled_for;
+                from.is_none_or(|from| due >= from) && to.is_none_or(|to| due <= to)
+            });
+            newest
+        }
+        Runs::Window(since) => window(&runs, newest, *since),
+    };
+    let shown = kept
+        .into_iter()
+        .map(|run| {
+            let mut run: Fields = serde_json::from_str(file.runs[run].get())?;
+            if run
+                .get("attachments")
+                .is_none_or(|attachments| attachments == "null")
+            {
+                run.put("attachments", &json!([]));
+            }
+            Ok(serde_json::value::to_raw_value(&run)?)
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Listing {
+        routines: Vec<Box<RawValue>>,
+        runs: Vec<Box<RawValue>>,
+        run_limits: serde_json::Value,
+    }
+    Ok(Some(Listing {
+        routines: listed,
+        runs: shown,
+        run_limits: json!({ "runMinutes": 180, "goalMinutes": 720 }),
+    }))
+}
+
+/// The runs the app loads at start: recent ones, and whatever their age each routine's newest back to a settled one that
+/// was no problem, every unfinished one and every problem not yet seen.
+fn window(runs: &[Run], mut newest: Vec<usize>, since: f64) -> Vec<usize> {
+    let mut reached: HashMap<&str, (usize, bool)> = HashMap::new();
+    newest.retain(|run| {
+        let run = &runs[*run];
+        let (count, settled) = reached.entry(&run.routine_id).or_default();
+        let within = *count < NEWEST_RUNS || !*settled;
+        *count += 1;
+        *settled |= !run.is(&["cancelled"]) && !run.unfinished() && !run.problem();
+        within
+            || run.scheduled_for >= since
+            || run.unfinished()
+            || (run.problem() && run.seen_at == 0.0)
+    });
+    newest
+}
+
+/// `routineWithHealth` in server/routine-list.ts; `runs` are the routine's own, in the order they are held.
+fn with_health(json: &RawValue, routine: &Routine, runs: &[&Run]) -> Result<Box<RawValue>, Error> {
+    let mut outcomes: Vec<&Run> = runs
+        .iter()
+        .rev()
+        .copied()
+        .filter(|run| run.is(&["failed", "completed"]))
+        .collect();
+    outcomes.sort_by(|a, b| {
+        b.ended()
+            .total_cmp(&a.ended())
+            .then(b.created_at.total_cmp(&a.created_at))
+    });
+    let failures = outcomes
+        .iter()
+        .take_while(|run| run.status != "completed")
+        .count();
+    let no_starts = outcomes
+        .iter()
+        .take_while(|run| run.never_started() && run.created_at >= routine.updated_at)
+        .count();
+    let week_ago = now() - WEEK_MS;
+    let week: Vec<&&Run> = runs
+        .iter()
+        .filter(|run| run.is(&["completed", "failed", "missed"]) && run.ended() >= week_ago)
+        .filter(|run| {
+            run.skipped
+                .as_ref()
+                .is_none_or(|skipped| skipped.told == Some(true))
+        })
+        .collect();
+    let mut shown: Fields = serde_json::from_str(json.get())?;
+    shown.remove("installedPackage");
+    if shown
+        .get("attachments")
+        .is_none_or(|attachments| attachments == "null")
+    {
+        shown.put("attachments", &json!([]));
+    }
+    if failures > 0 {
+        shown.put("failureStreak", &failures);
+    }
+    if no_starts >= NO_STARTS_BEFORE_SPACING {
+        shown.put("noStartStreak", &no_starts);
+    }
+    if !week.is_empty() {
+        let ok = week.iter().filter(|run| run.status == "completed").count();
+        shown.put("weekRuns", &json!({ "ok": ok, "total": week.len() }));
+    }
+    if let Some(warning) = host_warning(routine) {
+        shown.put("warning", &warning);
+    }
+    Ok(serde_json::value::to_raw_value(&shown)?)
+}
+
+/// Paths written for another operating system, which the computer that runs the routine cannot open
+/// (server/routine-execution.ts). A routine runs on this Mac or on a cloud computer, which is Linux.
+fn host_warning(routine: &Routine) -> Option<String> {
+    static PATHS: LazyLock<[Regex; 3]> = LazyLock::new(|| {
+        [
+            r#"(?<![\w/\\:])(?:[A-Za-z]:[\\/](?![\\/])|\\\\[\w.$-]+\\)[^\s"'`<>|)\]]*"#,
+            r#"(?<![\w.~:/\\-])/home/[^\s"'`<>|)\]]*"#,
+            r#"(?<![\w.~:/\\-])/(?:Users|Volumes)/[^\s"'`<>|)\]]*"#,
+        ]
+        .map(|pattern| Regex::new(pattern).expect("the pattern is fixed"))
+    });
+    let [windows, linux, mac] = &*PATHS;
+    let (host, foreign) = if routine.run_on == "cloud" {
+        ("Linux", [windows, mac])
+    } else {
+        ("macOS", [windows, linux])
+    };
+    let mut found: Vec<&str> = Vec::new();
+    let attached = routine
+        .attachments
+        .iter()
+        .map(|attachment| attachment.path.0.as_str());
+    for text in std::iter::once(routine.prompt.0.as_str()).chain(attached) {
+        for path in foreign.iter().flat_map(|pattern| pattern.find_iter(text)) {
+            let path = text[path.range()].trim_end_matches(['.', ',', ';', ':']);
+            if !found.contains(&path) {
+                found.push(path);
+            }
+        }
+    }
+    found.truncate(3);
+    let them = if found.len() > 1 { "them" } else { "it" };
+    (!found.is_empty()).then(|| {
+        format!(
+            "This routine names {}, which cannot exist on the {host} computer that runs it. Change {them} to a path on that computer, or attach the file to the routine.",
+            found.join(", ")
+        )
+    })
+}
+
+/// Security: a webhook's secret, even hashed or sealed, never leaves this function.
+pub fn webhooks(data: &Path) -> Result<impl serde::Serialize + use<>, Error> {
+    #[derive(Deserialize)]
+    struct Webhooks {
+        webhooks: Vec<Box<RawValue>>,
+        #[serde(default)]
+        attempts: Vec<Box<RawValue>>,
+    }
+    let text = stored::read(data, "webhooks.json")?.unwrap_or_else(|| r#"{"webhooks":[]}"#.into());
+    let file: Webhooks = serde_json::from_str(&text)?;
+    let webhooks = file
+        .webhooks
+        .iter()
+        .map(|json| {
+            let mut webhook: Fields = serde_json::from_str(json.get())?;
+            for key in ["secretHash", "sealedSecret"] {
+                webhook.remove(key);
+            }
+            Ok(serde_json::value::to_raw_value(&webhook)?)
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
+    #[derive(serde::Serialize)]
+    struct Listing {
+        webhooks: Vec<Box<RawValue>>,
+        attempts: Vec<Box<RawValue>>,
+        ingress: serde_json::Value,
+    }
+    Ok(Listing {
+        webhooks,
+        attempts: file.attempts,
+        ingress: json!({ "available": false, "baseUrl": "", "error": "omb-server receives no webhooks yet" }),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn routine(prompt: &str, run_on: &str) -> Routine {
+        Routine {
+            id: "r".into(),
+            prompt: Text(prompt.into()),
+            run_on: run_on.into(),
+            updated_at: 5.0,
+            attachments: vec![],
+        }
+    }
+
+    #[test]
+    fn a_path_from_another_system_is_named() {
+        let named = |prompt, run_on| host_warning(&routine(prompt, run_on));
+        assert_eq!(
+            named("read /Users/me/a.md, C://x and https://x/home/y", "maus"),
+            None
+        );
+        assert!(named(r"open C:\work\a.txt. Then /home/me/b", "maus").unwrap().starts_with(r"This routine names C:\work\a.txt, /home/me/b, which cannot exist on the macOS computer that runs it. Change them "));
+        assert!(named("read /Users/me/a.md.", "cloud").unwrap().contains("names /Users/me/a.md, which cannot exist on the Linux computer that runs it. Change it "));
+    }
+
+    fn run(status: &str, at: f64, more: &str) -> Run {
+        serde_json::from_str(&format!(
+            r#"{{"routineId":"r","status":"{status}","createdAt":{at},"scheduledFor":{at}{more}}}"#
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_cloud_computer_that_never_started_is_counted_since_the_last_change() {
+        let failed = r#","error":"Bot's cloud desktop didn't start. Try again""#;
+        let runs = [
+            run("completed", 1.0, ""),
+            run("failed", 4.0, failed),
+            run("failed", 6.0, failed),
+            run("failed", 7.0, failed),
+            run("failed", 8.0, failed),
+        ];
+        let shown = |runs: &[&Run]| {
+            with_health(
+                RawValue::from_string("{}".into()).unwrap().as_ref(),
+                &routine("", "cloud"),
+                runs,
+            )
+            .unwrap()
+            .get()
+            .to_owned()
+        };
+        assert_eq!(
+            shown(&runs.iter().collect::<Vec<_>>()),
+            r#"{"attachments":[],"failureStreak":4,"noStartStreak":3}"#
+        );
+        assert_eq!(
+            shown(&runs[..4].iter().collect::<Vec<_>>()),
+            r#"{"attachments":[],"failureStreak":3}"#
+        );
+    }
+
+    #[test]
+    fn a_webhooks_secret_stays() {
+        let dir = std::env::temp_dir().join(format!("omb-webhooks-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("webhooks.json"),
+            r#"{"webhooks":[{"id":"w","secretHash":"h","sealedSecret":"s","name":"n"}]}"#,
+        )
+        .unwrap();
+        let told = serde_json::to_string(&webhooks(&dir).unwrap()).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(
+            told.starts_with(r#"{"webhooks":[{"id":"w","name":"n"}],"attempts":[],"#),
+            "{told}"
+        );
+    }
+}

@@ -1,14 +1,17 @@
 mod access;
+mod automations;
 mod events;
 mod fields;
 mod main_thread;
 mod messages;
+mod notifications;
 mod pages;
 mod peer;
 mod reply;
 mod roster;
 mod routes;
 mod sessions;
+mod stored;
 
 use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -84,6 +87,7 @@ async fn serve(arguments: Arguments) -> Result<(), String> {
             cookie_name: cookie_name(arguments.port, environment.trim()),
         },
         events: Events::new(),
+        data: arguments.data.clone(),
         pages: Pages(arguments.pages),
         roster: Roster::read(&arguments.data)?,
         messages: Messages::open(&arguments.data)?,

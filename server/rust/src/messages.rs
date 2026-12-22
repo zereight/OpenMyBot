@@ -14,6 +14,7 @@ use serde_json::value::{RawValue, to_raw_value};
 
 use crate::fields::Fields;
 use crate::peer;
+use crate::stored::Text;
 
 const TOOL_OUTPUT_PREVIEW: usize = 1_000;
 
@@ -42,6 +43,7 @@ struct Stored {
 
 #[derive(Debug)]
 pub enum Error {
+    File(std::io::Error),
     Database(rusqlite::Error),
     Json(serde_json::Error),
 }
@@ -61,6 +63,7 @@ impl From<serde_json::Error> for Error {
 impl fmt::Display for Error {
     fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::File(error) => error.fmt(to),
             Self::Database(error) => error.fmt(to),
             Self::Json(error) => error.fmt(to),
         }
@@ -138,11 +141,24 @@ impl Messages {
         thread: &str,
         reading: impl FnOnce(&Reading<'_>) -> Result<T, Error>,
     ) -> Result<T, Error> {
+        self.snapshot(|database| reading(&Reading { database, thread }))
+    }
+
+    pub fn snapshot<T>(
+        &self,
+        reading: impl FnOnce(&Connection) -> Result<T, Error>,
+    ) -> Result<T, Error> {
         let mut database = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let snapshot = database.transaction()?;
-        reading(&Reading {
-            database: &snapshot,
-            thread,
+        reading(&*database.transaction()?)
+    }
+
+    /// One message as stored.
+    pub fn message(&self, thread: &str, id: &str) -> Result<Option<String>, Error> {
+        self.snapshot(|database| {
+            Ok(database
+                .prepare_cached("SELECT json FROM messages WHERE thread_id = ? AND id = ?")?
+                .query_row([thread, id], |row| row.get(0))
+                .optional()?)
         })
     }
 }
@@ -152,8 +168,7 @@ impl Messages {
 struct Line {
     #[serde(default)]
     role: String,
-    #[serde(default)]
-    text: Option<String>,
+    text: Option<Text>,
     parent_id: Option<String>,
     peer_ask: Option<peer::Ask>,
     tool: Option<IgnoredAny>,
@@ -200,7 +215,7 @@ fn first_read(
         user(row)
             && !peer::wrote(
                 lines[row].peer_ask.as_ref(),
-                lines[row].text.as_deref().unwrap_or_default(),
+                lines[row].text.as_ref().map_or("", |text| &text.0),
             )
     };
     let on_branch =
