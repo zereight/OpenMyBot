@@ -52,7 +52,9 @@ const INSTANCE: [&str; 4] = ["driver", "displayName", "config", "environment"];
 const INSTANCE_CONFIG: [&str; 2] = ["cli", "fullAuto"];
 /// `mcpServers`, `connectorTools`, `browserProfile` and `recordBrowserSteps` say which of the tools a turn may use that this server
 /// mounts none of.
-const BOT: [&str; 52] = [
+const BOT: [&str; 54] = [
+    "installedPackage",
+    "playbooks",
     "mcpServers",
     "connectorTools",
     "browserProfile",
@@ -106,7 +108,8 @@ const BOT: [&str; 52] = [
     "managedSections",
     "rewound",
 ];
-const THREAD: [&str; 37] = [
+const THREAD: [&str; 38] = [
+    "outside",
     "contextFloor",
     "threadId",
     "title",
@@ -235,7 +238,8 @@ fn known(config: &Value) -> Value {
 }
 
 /// Where pi runs, and whether that is a move to the bot's folder (`folderToFollow` in server/bot-cwd.ts and the
-/// pinned folder of server/index.ts). A folder outside the server's own is never made here.
+/// pinned folder of server/index.ts). A folder outside the server's own is never made: a turn
+/// in one that is gone fails in the conversation.
 fn folder_of(bot: &Value, task: &Value, private: &Path) -> Result<(PathBuf, bool), String> {
     let path = |value: &Value| match value.get("cwd") {
         None => Ok(None),
@@ -251,8 +255,8 @@ fn folder_of(bot: &Value, task: &Value, private: &Path) -> Result<(PathBuf, bool
     let moved = followed.is_some();
     let cwd = followed.or(pinned).or(own);
     let cwd = cwd.unwrap_or_else(|| private.to_owned());
-    if cwd != private && !(cwd.is_absolute() && cwd.is_dir()) {
-        return Err("the conversation's working folder is gone".into());
+    if !cwd.is_absolute() {
+        return Err("the conversation's working folder is not a whole path".into());
     }
     Ok((cwd, moved))
 }
@@ -445,6 +449,7 @@ pub fn plan(
             system,
             extension: extension.to_owned(),
             limits,
+            own_folder: cwd == workspace,
             cwd,
         },
     })
@@ -521,7 +526,7 @@ mod tests {
             ("approvalGrant", json!({})),
             ("approvalMode", json!("ask")),
             ("autoApprove", json!(true)),
-            ("cwd", json!("/no/such/folder")),
+            ("cwd", json!("not/whole")),
         ] {
             let mut limited = bot();
             limited[member] = value;
@@ -588,7 +593,7 @@ mod tests {
         let mut elsewhere = bot();
         elsewhere["computer"] = json!("box");
         assert!(refusal(&config(), &elsewhere, false).is_some());
-        for member in ["outside", "somethingNew"] {
+        for member in ["quiet", "somethingNew"] {
             let mut stopped = bot();
             stopped["tasks"][0][member] = json!(true);
             assert!(refusal(&config(), &stopped, false).is_some(), "{member}");
@@ -612,8 +617,8 @@ mod tests {
             (at(&project), at(&gone), Some((&project, true))),
             (at(&project), at(&other), Some((&other, false))),
             (json!({}), at(&other), Some((&other, false))),
-            (json!({}), at(&gone), None),
-            (at(&gone), json!({}), None),
+            (json!({}), at(&gone), Some((&gone, false))),
+            (at(&gone), json!({}), Some((&gone, false))),
             (json!({}), json!({ "cwd": null }), None),
         ] {
             let got = folder_of(&bot, &task, &private).ok();

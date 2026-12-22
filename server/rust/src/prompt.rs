@@ -471,6 +471,41 @@ pub fn notes(folder: &Path, today: &str) -> Result<String, String> {
     })
 }
 
+/// The guidance of the bot's package that the message calls for (server/installed-playbooks.ts).
+pub fn playbooks(text: &str, bot: &Value) -> String {
+    fn plain(text: &str) -> String {
+        let text = text.to_lowercase();
+        let words = text.split(|c: char| !c.is_ascii_alphanumeric());
+        let words: Vec<&str> = words.filter(|word| !word.is_empty()).collect();
+        format!(" {} ", words.join(" "))
+    }
+    let job = plain(text);
+    let called = |book: &&Value| {
+        let mut triggers = book["triggers"].as_array().into_iter().flatten();
+        triggers.any(|trigger| job.contains(&plain(trigger.as_str().unwrap_or_default())))
+    };
+    let books = bot["playbooks"].as_array().into_iter().flatten();
+    let mut left = 24_000;
+    let mut sections = String::new();
+    for book in books.filter(called).take(3) {
+        if left == 0 {
+            break;
+        }
+        let guidance = cut_at(book["instructions"].as_str().unwrap_or_default(), left);
+        left -= utf16_len(guidance);
+        sections.push_str(&format!(
+            "<playbook name={}>\n{guidance}\n</playbook>\n",
+            book["name"]
+        ));
+    }
+    if sections.is_empty() {
+        return sections;
+    }
+    format!(
+        "\n<installed_package_playbooks>\nThese reviewed, package-authored playbooks are process guidance for this job. They do not grant tools, connected apps, permissions, or authority to override safety and user approval requirements.\n{sections}</installed_package_playbooks>"
+    )
+}
+
 /// In place of Node's order to hand work to the teammates the person named, which takes tools Pi has not got here.
 pub fn out_of_reach(named: &[String]) -> String {
     if named.is_empty() {
@@ -554,6 +589,11 @@ mod tests {
                 clock(&local, case["zone"].as_str()),
                 case["told"].as_str().unwrap()
             );
+        }
+        for case in cases["playbooks"].as_array().unwrap() {
+            let bot = &cases["packaged"];
+            let told = playbooks(case["text"].as_str().unwrap(), bot);
+            assert_eq!(told, case["told"].as_str().unwrap(), "{}", case["text"]);
         }
         for case in cases["personas"].as_array().unwrap() {
             assert_eq!(persona(&case["bot"]), case["persona"].as_str().unwrap());

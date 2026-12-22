@@ -34,6 +34,8 @@ pub struct Launch {
     pub thinking: Option<&'static str>,
     pub system: String,
     pub cwd: PathBuf,
+    /// The folder is this server's to make.
+    pub own_folder: bool,
     pub extension: PathBuf,
     pub limits: Limits,
 }
@@ -197,7 +199,14 @@ impl Launch {
     pub fn spawn(&self) -> Result<Pi, String> {
         let failed = |error: std::io::Error| format!("pi could not be started: {error}");
         private_dir(&self.session_dir).map_err(failed)?;
-        private_dir(&self.cwd).map_err(failed)?;
+        if self.own_folder {
+            private_dir(&self.cwd).map_err(failed)?;
+        } else if !self.cwd.is_dir() {
+            return Err(format!(
+                "This chat's working folder no longer exists: {}. Choose another folder in the bot's settings, or create it again.",
+                self.cwd.display()
+            ));
+        }
         let private =
             std::env::temp_dir().join(format!("omb-pi-{}", &digest(unique().to_string())[..16]));
         private_dir(&private).map_err(failed)?;
@@ -514,6 +523,7 @@ mod tests {
             thinking: None,
             system: String::new(),
             cwd: root.join("work"),
+            own_folder: true,
             extension: root.join("extension.ts"),
             limits: crate::limits::of(&root, &serde_json::json!({})).unwrap(),
         };

@@ -5,6 +5,7 @@ import { expect, it } from "vitest";
 
 import { soulSystemPrompt } from "./bot-folder.ts";
 import { PROVENANCE_PROMPT } from "./provenance-label.ts";
+import { installedPlaybookInstructions } from "./installed-playbooks.ts";
 import { replyHabitsPrompt } from "./reply-habits.ts";
 import { botPersona, userProfileSystemPrompt } from "./system-prompt.ts";
 import { turnClockLine } from "./turn-clock.ts";
@@ -15,6 +16,11 @@ const SEEDS = fileURLToPath(new URL("./rust/src/memory_seeds.json", import.meta.
 
 const texts = ["", "  \n ", "Be brief.", "﻿ 한국어로 \"짧게\"\n\t답한다 😀 \u0001 ", "a\\b"];
 
+const playbooks = [
+  { key: "a", name: "Safe \"q\"", summary: "s", triggers: ["draft reply", "Draft a reply"], instructions: "Never send." },
+  { key: "b", name: "Long", summary: "s", triggers: ["long one"], instructions: "가".repeat(23_995) },
+  { key: "c", name: "Brief", summary: "s", triggers: ["decision brief"], instructions: "Separate facts." },
+];
 const entry = (date: string, text: string) => `- ${date} · from chat "x" · ${text}`;
 const topic = (header: string) => `---\n${header}\n---\nbody\n`;
 const folders: Record<string, string>[] = [
@@ -60,6 +66,9 @@ it("writes what a bot is told the way the files server/rust reads say", () => {
     personas: bots.map((bot) => ({ bot, persona: botPersona(bot) })),
     locations,
     speaking: PROVENANCE_PROMPT,
+    packaged: { playbooks },
+    playbooks: ["Please draft a REPLY, now", "decision-brief + draft reply + long one", "nothing", "a draftreply", "보고 draft reply 한글", ""]
+      .map((text) => ({ text, told: installedPlaybookInstructions(text, playbooks) })),
     habits: replyHabitsPrompt(false),
     keeping: memoryRulesPrompt("loc", { fileTools: true }).replaceAll(shared, "/data/workspaces/loc"),
     clocks: [["Asia/Seoul", 1_797_900_000_000], ["America/St_Johns", 1_797_979_140_000], ["Asia/Kathmandu", 1_783_000_000_000], ["UTC", 0]].map(([zone, at]) => ({

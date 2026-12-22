@@ -702,6 +702,9 @@ impl Server {
                 None => read,
             },
         };
+        plan.launch
+            .system
+            .push_str(&prompt::playbooks(line.text, &record));
         let named = roster.named(id, line.text, line.mentions);
         plan.launch.system.push_str(&prompt::out_of_reach(&named));
         let mut message = owners_row(line.text, line.answers, line.send_id);
