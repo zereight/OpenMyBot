@@ -1,5 +1,6 @@
 use std::{
     io,
+    net::TcpListener,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{Arc, Mutex, OnceLock},
@@ -54,6 +55,14 @@ impl Server {
         exited: impl FnOnce(Option<i32>) + Send + 'static,
     ) -> io::Result<Self> {
         let channel = Channel::open()?;
+        let host = if std::env::var("OMB_LAN").is_ok_and(|lan| lan == "1") {
+            "0.0.0.0"
+        } else {
+            "127.0.0.1"
+        };
+        let connections = TcpListener::bind((host, port)).map_err(|error| {
+            io::Error::new(error.kind(), format!("port {port} on {host}: {error}"))
+        })?;
         let mut keys =
             saved_keys::Keys::open(user_data, || keychain::safe_storage_password(user_data));
         keys.ensure_sign_in_key(new_sign_in_key);
@@ -120,6 +129,7 @@ impl Server {
                 .map_err(|refused| refused.message)
             };
             channel.start(
+                connections,
                 boat_store,
                 phone_secret_key.into_iter().collect(),
                 save_phone_secret,

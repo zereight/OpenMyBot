@@ -1,8 +1,9 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     io::{self, BufRead, BufReader, Write},
+    net::{TcpListener, TcpStream},
     os::{
-        fd::{AsRawFd, OwnedFd},
+        fd::{AsRawFd, OwnedFd, RawFd},
         unix::{net::UnixStream, process::CommandExt},
     },
     process::Command,
@@ -56,10 +57,12 @@ impl Channel {
         &self.owner_token
     }
 
-    /// `boat_store` reads or keeps the cloud computer sign-in; `first` is what the server is told right after the owner capability; `save_phone_secret` keeps a secret a paired
+    /// `connections` is the server's own port: once the server says it serves, each connection accepted there is handed
+    /// to it unread. `boat_store` reads or keeps the cloud computer sign-in; `first` is what the server is told right after the owner capability; `save_phone_secret` keeps a secret a paired
     /// phone sealed for this computer, named by its target, and says why when it could not.
     pub fn start(
         self,
+        connections: TcpListener,
         boat_store: impl Fn(BoatAsk) -> Result<Option<String>, ()> + Send + 'static,
         first: Vec<Value>,
         save_phone_secret: impl Fn(&str, &str) -> Result<(), String> + Send + 'static,
@@ -93,9 +96,36 @@ impl Channel {
             }
         });
         let (closed, open) = mpsc::channel::<()>();
+        let handing = server.clone();
+        let handed = Arc::new(Mutex::new(VecDeque::<TcpStream>::new()));
+        let received = handed.clone();
+        let mut connections = Some(connections);
         thread::spawn(move || {
             let _closed = closed;
             for line in BufReader::new(ours).lines().map_while(Result::ok) {
+                match from_node(&line) {
+                    Some(FromNode::Received) => {
+                        received.lock().unwrap().pop_front();
+                        continue;
+                    }
+                    Some(FromNode::Serving) => {
+                        if let Some(connections) = connections.take() {
+                            let (server, handed) = (handing.clone(), handed.clone());
+                            thread::spawn(move || {
+                                for connection in connections.incoming().map_while(Result::ok) {
+                                    let server = server.lock().unwrap();
+                                    let descriptor = connection.as_raw_fd();
+                                    handed.lock().unwrap().push_back(connection);
+                                    if hand_over(&server, descriptor).is_err() {
+                                        return;
+                                    }
+                                }
+                            });
+                        }
+                        continue;
+                    }
+                    None => {}
+                }
                 if let Some(save) = phone_save_request(&line) {
                     let same = (save.target.clone(), save.value.clone());
                     let mut saving = saving.lock().unwrap();
@@ -140,6 +170,54 @@ fn say(server: &Mutex<UnixStream>, lines: &str) -> io::Result<()> {
         .lock()
         .unwrap()
         .write_all(format!("{lines}\n").as_bytes())
+}
+
+enum FromNode {
+    Serving,
+    Received,
+}
+
+fn from_node(line: &str) -> Option<FromNode> {
+    let message = serde_json::from_str::<Value>(line).ok()?;
+    if message["type"] == "openmausbot:serving" {
+        Some(FromNode::Serving)
+    } else if message["cmd"] == "NODE_HANDLE_ACK" {
+        Some(FromNode::Received)
+    } else {
+        None
+    }
+}
+
+/// Node's own way of passing a socket between processes (`subprocess.send(message, socket)`), which is not a documented
+/// format: one line on the channel with the descriptor attached to it. Node answers each with NODE_HANDLE_ACK, and the
+/// sender keeps its copy open until then, since macOS can lose a descriptor closed before the other side took it.
+const HANDED_CONNECTION: &[u8] =
+    b"{\"cmd\":\"NODE_HANDLE\",\"type\":\"net.Socket\",\"msg\":{\"type\":\"openmausbot:connection\"}}\n";
+
+fn hand_over(mut server: &UnixStream, descriptor: RawFd) -> io::Result<()> {
+    let mut line = libc::iovec {
+        iov_base: HANDED_CONNECTION.as_ptr() as *mut libc::c_void,
+        iov_len: HANDED_CONNECTION.len(),
+    };
+    let space = unsafe { libc::CMSG_SPACE(size_of::<libc::c_int>() as u32) } as usize;
+    let mut attached = vec![0u8; space];
+    let mut message: libc::msghdr = unsafe { std::mem::zeroed() };
+    message.msg_iov = &mut line;
+    message.msg_iovlen = 1;
+    message.msg_control = attached.as_mut_ptr().cast();
+    message.msg_controllen = space as _;
+    let sent = unsafe {
+        let header = libc::CMSG_FIRSTHDR(&message);
+        (*header).cmsg_level = libc::SOL_SOCKET;
+        (*header).cmsg_type = libc::SCM_RIGHTS;
+        (*header).cmsg_len = libc::CMSG_LEN(size_of::<libc::c_int>() as u32) as _;
+        std::ptr::write_unaligned(libc::CMSG_DATA(header).cast::<libc::c_int>(), descriptor);
+        libc::sendmsg(server.as_raw_fd(), &message, 0)
+    };
+    if sent < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    server.write_all(&HANDED_CONNECTION[sent as usize..])
 }
 
 const RETRY_DID_NOT_MATCH: &str = "The credential save retry did not match";
@@ -283,8 +361,11 @@ fn asked(line: &str) -> String {
 #[cfg(test)]
 mod tests {
     use std::{
-        io::{BufRead, BufReader},
+        io::{BufRead, BufReader, Read, Write},
+        net::{TcpListener, TcpStream},
         os::unix::net::UnixStream,
+        process::{Command, Stdio},
+        thread,
         time::Duration,
     };
 
@@ -306,6 +387,7 @@ mod tests {
         let last = running.clone();
         let token = channel
             .start(
+                TcpListener::bind("127.0.0.1:0").unwrap(),
                 |_: BoatAsk| Ok(None),
                 vec![json!({ "type": "first" })],
                 |_, _| Ok(()),
@@ -332,6 +414,101 @@ mod tests {
                 running,
             ]
         );
+    }
+
+    const SERVES_WHAT_IT_IS_HANDED: &str = r#"
+        import { createServer } from "node:http";
+        const { handedConnections } = await import(process.env.PARENT_PORT);
+        const server = createServer((request, answer) => {
+          request.resume().on("end", () => answer.end(`${request.url} from ${request.socket.remotePort} listening ${server.listening}`));
+        });
+        handedConnections.serve((connection) => server.emit("connection", connection));
+    "#;
+
+    fn answer(connection: &mut TcpStream) -> String {
+        let mut reader = BufReader::new(connection);
+        let (mut length, mut line) = (0, String::new());
+        while reader.read_line(&mut line).unwrap() > 2 {
+            if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                length = value.trim().parse().unwrap();
+            }
+            line.clear();
+        }
+        let mut body = vec![0u8; length];
+        reader.read_exact(&mut body).unwrap();
+        String::from_utf8(body).unwrap()
+    }
+
+    #[test]
+    fn hands_node_each_connection_unread_so_the_server_sees_the_caller_itself() {
+        let channel = Channel::open().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap();
+        let mut node = Command::new("node");
+        node.args(["--input-type=module", "-e", SERVES_WHAT_IT_IS_HANDED])
+            .env(
+                "PARENT_PORT",
+                concat!(env!("CARGO_MANIFEST_DIR"), "/../../server/parent-port.ts"),
+            )
+            .stdin(Stdio::null());
+        channel.hand_to(&mut node);
+        let mut node = node.spawn().unwrap();
+        channel
+            .start(
+                listener,
+                |_: BoatAsk| Ok(None),
+                vec![],
+                |_, _| Ok(()),
+                Duration::from_secs(60),
+                || json!({}),
+            )
+            .unwrap();
+
+        let mut caller = TcpStream::connect(port).unwrap();
+        caller
+            .set_read_timeout(Some(Duration::from_secs(20)))
+            .unwrap();
+        let from = caller.local_addr().unwrap().port();
+        caller
+            .write_all(b"POST /first HTTP/1.1\r\nhost: h\r\ncontent-length: 5\r\n\r\nhello")
+            .unwrap();
+        assert_eq!(
+            answer(&mut caller),
+            format!("/first from {from} listening false")
+        );
+        caller
+            .write_all(b"GET /second HTTP/1.1\r\nhost: h\r\nconnection: close\r\n\r\n")
+            .unwrap();
+        assert_eq!(
+            answer(&mut caller),
+            format!("/second from {from} listening false")
+        );
+        let mut rest = Vec::new();
+        assert_eq!(caller.read_to_end(&mut rest).unwrap(), 0);
+
+        let together: Vec<_> = (0..64)
+            .map(|_| {
+                thread::spawn(move || {
+                    let mut another = TcpStream::connect(port).unwrap();
+                    another
+                        .set_read_timeout(Some(Duration::from_secs(20)))
+                        .unwrap();
+                    another
+                        .write_all(b"GET /again HTTP/1.1\r\nhost: h\r\nconnection: close\r\n\r\n")
+                        .unwrap();
+                    let from = another.local_addr().unwrap().port();
+                    assert_eq!(
+                        answer(&mut another),
+                        format!("/again from {from} listening false")
+                    );
+                })
+            })
+            .collect();
+        for one in together {
+            one.join().unwrap();
+        }
+        node.kill().unwrap();
+        node.wait().unwrap();
     }
 
     #[test]
@@ -480,6 +657,7 @@ mod tests {
         };
         channel
             .start(
+                TcpListener::bind("127.0.0.1:0").unwrap(),
                 |_: BoatAsk| Ok(None),
                 vec![key.clone()],
                 slow,

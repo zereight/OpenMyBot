@@ -19,6 +19,19 @@ cargo run --release --manifest-path shell/rust/Cargo.toml -- --server dist-serve
 
 The server reads its data folder from `OMB_DATA_DIR` as always, so the shell opens the same data the app does.
 
+## The port is the shell's
+
+The shell listens on the server's port itself (`127.0.0.1`, or every IPv4 address with `OMB_LAN=1`) and the server
+listens on nothing there. Once the server says it serves, the shell accepts each connection and hands it over the
+private channel without reading a byte of it, so the server sees the caller's own address and decides who is local
+exactly as when it accepts connections itself. Connections that arrive while the server starts wait in the listen queue.
+
+- The hand-over is Node's own way of passing a socket to a child process (`subprocess.send(message, socket)`), which
+  is not a documented format. `cargo test` runs it against the `node` on `PATH` and `server/parent-port.ts`.
+- The shell keeps its copy of a connection open until the server says it has it.
+- Addresses the server opens for itself (a tailnet address, a home network address, the tunnel socket) are still its
+  own listeners.
+
 ## Trying it on your own data
 
 ```sh

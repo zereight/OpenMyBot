@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import type { Socket } from "node:net";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
@@ -165,7 +166,7 @@ describe("the desktop app's private port", () => {
 
 describe("a shell's child channel", () => {
   function channel() {
-    const listeners: Array<(data: unknown) => void> = [];
+    const listeners: Array<(data: unknown, handle?: Socket) => void> = [];
     const sent: object[] = [];
     const closed: Array<() => void> = [];
     return {
@@ -174,7 +175,7 @@ describe("a shell's child channel", () => {
       close() { for (const listener of closed.splice(0)) listener(); },
       child: {
         send: (message: object) => { sent.push(message); },
-        on: (_event: "message", listener: (data: unknown) => void) => { listeners.push(listener); },
+        on: (_event: "message", listener: (data: unknown, handle?: Socket) => void) => { listeners.push(listener); },
         once: (_event: "disconnect", listener: () => void) => { closed.push(listener); },
       },
     };
@@ -183,7 +184,7 @@ describe("a shell's child channel", () => {
   it("is the desktop port for the server a shell started with it", () => {
     const { child, listeners, sent } = channel();
     const env: NodeJS.ProcessEnv = { OMB_DESKTOP_CHANNEL: "child" };
-    const port = claimChildChannel(child, env)!;
+    const { port } = claimChildChannel(child, env)!;
     const heard: unknown[] = [];
     port.on("message", (event) => heard.push(event.data));
     listeners[0]({ type: "openmausbot:desktop-mutation-token", token: "t" });
@@ -191,6 +192,27 @@ describe("a shell's child channel", () => {
     expect(heard).toEqual([{ type: "openmausbot:desktop-mutation-token", token: "t" }]);
     expect(sent).toEqual([{ type: "openmausbot:own-listeners" }]);
     expect(env).toEqual({});
+  });
+
+  it("hands the server the connections the shell accepted, once the server says it serves, and never as messages", () => {
+    const { child, listeners, sent } = channel();
+    const { port, connections } = claimChildChannel(child, { OMB_DESKTOP_CHANNEL: "child" })!;
+    const heard: unknown[] = [];
+    port.on("message", (event) => heard.push(event.data));
+    const connection = (destroy = vi.fn()) => ({ destroy }) as unknown as Socket;
+    const early = connection();
+    listeners[0]({ type: "openmausbot:connection" }, early);
+    expect(early.destroy).toHaveBeenCalledTimes(1);
+    expect(sent).toEqual([]);
+
+    const accepted: Socket[] = [];
+    connections.serve((one) => accepted.push(one));
+    expect(sent).toEqual([{ type: "openmausbot:serving" }]);
+    const handed = connection();
+    listeners[0]({ type: "openmausbot:connection" }, handed);
+    expect(accepted).toEqual([handed]);
+    expect(handed.destroy).not.toHaveBeenCalled();
+    expect(heard).toEqual([]);
   });
 
   it("is not one for a child nobody named it to, even one the desktop app's server started", () => {
