@@ -78,8 +78,6 @@ pub fn private_dir(path: &Path) -> std::io::Result<()> {
     DirBuilder::new().recursive(true).mode(0o700).create(path)
 }
 
-/// The agent folder the Node server made for this instance. Without one pi would read the person's own, with its
-/// extensions and tool servers, which the Node server only does where their login cannot be linked.
 pub fn agent_dir(
     data: &Path,
     instance: &str,
@@ -100,7 +98,7 @@ pub fn agent_dir(
     let person = given("PI_CODING_AGENT_DIR").map(PathBuf::from);
     let person = person.or_else(|| Some(PathBuf::from(given("HOME")?).join(".pi/agent")));
     match person {
-        Some(person) if person.join("auth.json").exists() => Err(
+        Some(person) if person.exists() => Err(
             "the Node server has not made this Pi instance's own agent folder yet; send one message there first",
         ),
         _ => Ok(None),
@@ -423,6 +421,19 @@ mod tests {
             );
         }
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_persons_own_pi_folder_is_never_loaded() {
+        let person = std::env::temp_dir().join(format!("omb-person-{}", uuid()));
+        private_dir(&person).unwrap();
+        std::fs::write(person.join("mcp.json"), "{}").unwrap();
+        let set = [(
+            "PI_CODING_AGENT_DIR".to_owned(),
+            person.to_string_lossy().into_owned(),
+        )];
+        assert!(agent_dir(Path::new("/nowhere"), "pi", &set).is_err());
+        std::fs::remove_dir_all(person).unwrap();
     }
 
     #[test]

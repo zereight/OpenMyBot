@@ -146,6 +146,7 @@ pub struct Plan {
     /// What Pi is told before the person's words.
     pub preamble: Option<String>,
     pub held: Held,
+    pub most: Option<u64>,
     pub launch: Launch,
 }
 
@@ -240,6 +241,14 @@ fn folder_of(bot: &Value, task: &Value, private: &Path) -> Result<(PathBuf, bool
     Ok((cwd, moved))
 }
 
+fn sandboxed(env: impl Fn(&str) -> Option<String>) -> bool {
+    let is = |name: &str, values: &[&str]| env(name).is_some_and(|set| values.contains(&&*set));
+    env("OMB_BOT_BOX").is_some()
+        || is("OMB_SERVER_IMAGE", &["1"])
+        || is("OMB_IMAGE", &["server"])
+        || is("OMB_CLOUD_ROLE", &["home", "team"])
+}
+
 /// `bot` as bots.json has it; `spoken` whether someone already wrote in the conversation.
 pub fn plan(
     data: &Path,
@@ -267,7 +276,7 @@ pub fn plan(
         return Err("the bot works on another computer, which is not ported".into());
     }
     let rewound = task["rewound"] == true;
-    if std::env::var_os("OMB_BOT_BOX").is_some() {
+    if sandboxed(|name| std::env::var(name).ok()) {
         return Err("the bots' sandbox is not ported".into());
     }
 
@@ -392,6 +401,7 @@ pub fn plan(
         moved,
         rewound,
         held: Held::read(data)?,
+        most: config["threads"]["maxConcurrentPerBot"].as_u64(),
         launch: Launch {
             cli: entry["config"]["cli"].as_str().unwrap_or("pi").to_owned(),
             agent_dir: engine::agent_dir(data, instance, &environment)?,
@@ -449,6 +459,34 @@ mod tests {
         .err();
         std::fs::remove_dir_all(data).unwrap();
         refused
+    }
+
+    #[test]
+    fn a_server_that_boxes_its_bots_on_the_node_side_stops_the_turn() {
+        for (name, value) in [
+            ("OMB_BOT_BOX", "1"),
+            ("OMB_SERVER_IMAGE", "1"),
+            ("OMB_IMAGE", "server"),
+            ("OMB_CLOUD_ROLE", "home"),
+            ("OMB_CLOUD_ROLE", "team"),
+        ] {
+            assert!(
+                sandboxed(|asked| (asked == name).then(|| value.into())),
+                "{name}"
+            );
+        }
+        assert!(!sandboxed(|_| None));
+    }
+
+    #[test]
+    fn the_persons_limit_on_parallel_conversations_is_read() {
+        let mut limited = config();
+        limited["threads"] = json!({ "maxConcurrentPerBot": 2 });
+        let data = folder(&limited);
+        let extension = Some(Path::new(file!()));
+        let plan = plan(&data, extension, &bot(), "t", &[], None).unwrap();
+        assert_eq!(plan.most, Some(2));
+        std::fs::remove_dir_all(data).unwrap();
     }
 
     #[test]

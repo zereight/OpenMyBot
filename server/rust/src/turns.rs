@@ -37,6 +37,7 @@ struct State {
 
 #[derive(Default)]
 struct Running {
+    bot: String,
     turn: String,
     /// The engine's process, only while it has not been waited for.
     pid: Option<u32>,
@@ -50,6 +51,15 @@ impl Turns {
 
     pub fn is_running(&self, thread: &str) -> bool {
         self.state().running.contains_key(thread)
+    }
+
+    fn answering(&self, bot: &str) -> u64 {
+        let state = self.state();
+        state
+            .running
+            .values()
+            .filter(|turn| turn.bot == bot)
+            .count() as u64
     }
 
     /// Stops every turn, as the server is going.
@@ -193,6 +203,15 @@ impl Server {
         let leaf = page.active_leaf_id.as_deref();
         let plan = admission::plan(&self.data, extension, &record, thread, &earlier, leaf)
             .map_err(|why| refused(StatusCode::NOT_IMPLEMENTED, why))?;
+        if plan
+            .most
+            .is_some_and(|most| self.turns.answering(id) >= most)
+        {
+            return Err(refused(
+                StatusCode::CONFLICT,
+                "this bot has reached its limit of parallel conversations, and omb-server does not queue messages",
+            ));
+        }
 
         let mut message = row("user", "text", page.active_leaf_id.as_deref());
         message.insert("text".into(), text.into());
@@ -217,6 +236,7 @@ impl Server {
             RawValue::from_string(answer.expect("it was just stored")).map_err(Error::Json)?;
 
         let running = Running {
+            bot: turn.bot.clone(),
             turn: turn.id.clone(),
             ..Running::default()
         };
@@ -389,9 +409,9 @@ impl Server {
             }
             Said::ToolStarted { call, name, args } => {
                 self.keep_words(turn, heard)?;
-                let name: String = name.chars().take(80).collect();
+                let name: String = turn.plan.held.redact(name).chars().take(80).collect();
                 let mut tool = Map::new();
-                tool.insert("name".into(), turn.plan.held.redact(&name).into());
+                tool.insert("name".into(), name.as_str().into());
                 if let Some(spoken) = tool_text::spoken(&name) {
                     tool.insert("spoken".into(), spoken.into());
                 }
