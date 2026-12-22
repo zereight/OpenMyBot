@@ -14,11 +14,13 @@ use serde_json::{Map, Value, json};
 
 use crate::admission::{self, Plan};
 use crate::engine::{self, Said, Usage};
+use crate::history;
 use crate::messages::Error;
 use crate::reply::{self, Reply};
 use crate::roster::{Ended, Roster};
 use crate::routes::{Card, Refused, Server};
 use crate::sessions::now;
+use crate::stored;
 use crate::tool_text;
 
 const GRACE: Duration = Duration::from_secs(5);
@@ -158,12 +160,10 @@ impl Server {
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
         struct Said {
-            role: String,
             send_id: Option<String>,
             card: Option<Card>,
         }
         let page = self.messages.whole(thread)?;
-        let mut spoken = false;
         for message in &page.messages {
             let said: Said = serde_json::from_str(message.get()).map_err(Error::Json)?;
             if send_id.is_some() && said.send_id.as_ref() == send_id {
@@ -175,7 +175,6 @@ impl Server {
                     "a card waits for an answer here, and omb-server does not answer cards",
                 ));
             }
-            spoken |= said.role == "user";
         }
         if self.turns.is_running(thread) {
             return Err(refused(
@@ -185,7 +184,14 @@ impl Server {
         }
         let record = roster.bot(id).expect("the caller found the bot").record()?;
         let extension = self.pi_extension.as_deref();
-        let plan = admission::plan(&self.data, extension, &record, thread, spoken)
+        let earlier = page
+            .messages
+            .iter()
+            .map(|message| stored::lossy(message.get()))
+            .collect::<Result<Vec<Value>, _>>()
+            .map_err(Error::Json)?;
+        let leaf = page.active_leaf_id.as_deref();
+        let plan = admission::plan(&self.data, extension, &record, thread, &earlier, leaf)
             .map_err(|why| refused(StatusCode::NOT_IMPLEMENTED, why))?;
 
         let mut message = row("user", "text", page.active_leaf_id.as_deref());
@@ -346,9 +352,13 @@ impl Server {
                 .message(&turn.thread, &turn.asked)
                 .ok()
                 .flatten()
-                .and_then(|stored| serde_json::from_str::<Value>(&stored).ok())
+                .and_then(|row| stored::lossy::<Value>(&row).ok())
                 .and_then(|stored| stored["text"].as_str().map(str::to_owned))
                 .ok_or("the message to answer is gone")?;
+            let text = match &turn.plan.preamble {
+                Some(preamble) => history::after(preamble, &text),
+                None => text,
+            };
             pi.prompt(&text, |said| {
                 self.hear(turn, heard, said)
                     .map_err(|error| format!("the turn could not be stored: {error}"))

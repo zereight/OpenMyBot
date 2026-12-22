@@ -105,14 +105,17 @@ pub struct Text(pub String);
 impl<'de> Deserialize<'de> for Text {
     fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
         let json = Box::<RawValue>::deserialize(from)?;
-        let mut json = json.get().to_owned();
-        for at in lone_surrogates(&json) {
-            json.replace_range(at..at + 6, "\\ufffd");
-        }
-        serde_json::from_str(&json)
-            .map(Self)
-            .map_err(D::Error::custom)
+        lossy(json.get()).map(Self).map_err(D::Error::custom)
     }
+}
+
+/// `JSON.parse`, with each half of an emoji that stands alone read as U+FFFD.
+pub fn lossy<T: serde::de::DeserializeOwned>(json: &str) -> serde_json::Result<T> {
+    let mut json = json.to_owned();
+    for at in lone_surrogates(&json) {
+        json.replace_range(at..at + 6, "\\ufffd");
+    }
+    serde_json::from_str(&json)
 }
 
 /// Where in a JSON string's spelling each escaped surrogate without its other half is.
@@ -198,5 +201,7 @@ mod tests {
         assert_eq!(read(r#""a\ud83d\ude00\ud83d""#), "a😀\u{fffd}");
         assert_eq!(read(r#""\\ud83d\ude00""#), "\\ud83d\u{fffd}");
         assert!(serde_json::from_str::<Text>("1").is_err());
+        let row: serde_json::Value = lossy(r#"{"text":"cut \ud83d"}"#).unwrap();
+        assert_eq!(row["text"], "cut \u{fffd}");
     }
 }

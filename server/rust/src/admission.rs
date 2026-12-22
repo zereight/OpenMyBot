@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use crate::engine::{self, Launch};
 use crate::held::Held;
-use crate::{limits, prompt, sessions, stored};
+use crate::{history, limits, prompt, sessions, stored};
 
 const CONFIG: [&str; 3] = ["instances", "language", "profile"];
 /// Settings of other engines, of tools this server mounts none of, and of the app around a turn. None of them limits
@@ -136,6 +136,8 @@ const THREAD: [&str; 35] = [
 
 pub struct Plan {
     pub instance: String,
+    /// What Pi is told before the person's words.
+    pub preamble: Option<String>,
     pub held: Held,
     pub launch: Launch,
 }
@@ -214,7 +216,8 @@ pub fn plan(
     extension: Option<&Path>,
     bot: &Value,
     thread: &str,
-    spoken: bool,
+    messages: &[Value],
+    leaf: Option<&str>,
 ) -> Result<Plan, String> {
     only(bot, &BOT, "the bot")?;
     let id = bot["id"].as_str().ok_or("the bot has no id")?;
@@ -312,12 +315,20 @@ pub fn plan(
         .flatten()
         .map(PathBuf::from)
         .filter(|session| session.parent() == Some(session_dir.as_path()) && session.is_file());
-    if spoken && resume.is_none() {
-        return Err(
-            "pi has no session to go on from, and rebuilding one from the history is not ported"
-                .into(),
-        );
-    }
+    let preamble = match resume {
+        Some(_) => None,
+        None => {
+            let cursors = task["resumeCursors"].as_object();
+            let had = cursors.is_some_and(|cursors| cursors.contains_key(instance));
+            let same = match task.get("lastInstanceId") {
+                Some(last) => last == instance,
+                None => cursors.is_some_and(|cursors| cursors.len() == 1),
+            };
+            let spoken = messages.iter().any(|message| message["role"] == "user");
+            let name = bot["name"].as_str().unwrap_or_default();
+            history::preamble(messages, leaf, name, had && (same || !spoken))?
+        }
+    };
     let folder = data.join("workspaces").join(id);
     if folder
         .join("memory/threads")
@@ -336,6 +347,7 @@ pub fn plan(
     system.push_str(&prompt::notes(&folder, &sessions::today())?);
     Ok(Plan {
         instance: instance.to_owned(),
+        preamble,
         held: Held::read(data)?,
         launch: Launch {
             cli: entry["config"]["cli"].as_str().unwrap_or("pi").to_owned(),
@@ -375,9 +387,23 @@ mod tests {
         json!({ "id": "b", "name": "B", "modelSelection": { "instanceId": "pi", "model": "a/m" }, "tasks": [{ "threadId": "t" }] })
     }
 
+    fn said(spoken: bool) -> Vec<Value> {
+        let line =
+            json!({ "id": "a", "role": "user", "kind": "text", "text": "hi", "peerAsk": {} });
+        spoken.then_some(line).into_iter().collect()
+    }
+
     fn refusal(config: &Value, bot: &Value, spoken: bool) -> Option<String> {
         let data = folder(config);
-        let refused = plan(&data, Some(Path::new(file!())), bot, "t", spoken).err();
+        let refused = plan(
+            &data,
+            Some(Path::new(file!())),
+            bot,
+            "t",
+            &said(spoken),
+            Some("a"),
+        )
+        .err();
         std::fs::remove_dir_all(data).unwrap();
         refused
     }
@@ -477,7 +503,7 @@ mod tests {
             std::fs::write(data.join(name), "x").unwrap();
             let extension = Some(Path::new(file!()));
             assert!(
-                plan(&data, extension, &bot(), "t", false).is_err(),
+                plan(&data, extension, &bot(), "t", &[], None).is_err(),
                 "{name}"
             );
             std::fs::remove_dir_all(data).unwrap();
