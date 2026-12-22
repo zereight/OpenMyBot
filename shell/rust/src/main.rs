@@ -220,7 +220,7 @@ fn main() {
     let arrivals = Arrivals::bind(args.port, made_by_window)
         .unwrap_or_else(|error| {
             fail(if error.kind() == std::io::ErrorKind::AddrInUse {
-                format!("Another OpenMyBot is open, or another program uses its port ({error}). Quit OpenMausBot (Cmd+Q), then open this app again.")
+                format!("Another OpenMyBot is open, or another program uses its port ({error}). Quit OpenMausBot.app (Cmd+Q), then open this app again.")
             } else {
                 format!("could not listen: {error}")
             })

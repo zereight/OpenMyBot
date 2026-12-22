@@ -78,7 +78,7 @@ describe.skipIf(process.platform !== "darwin")("local-release install", () => {
     cleanups.push(() => child.kill("SIGKILL"));
     await new Promise((resolve, reject) => child.once("spawn", resolve).once("error", reject));
 
-    expect(() => installApp({ staged, target })).toThrow(/Quit OpenMausBot/);
+    expect(() => installApp({ staged, target })).toThrow(/Quit .+ \(Cmd\+Q\)/);
 
     expect(marker(target)).toBe("old");
     expect(marker(staged)).toBe("new");
