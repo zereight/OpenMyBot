@@ -17,6 +17,10 @@ cargo run --release --manifest-path shell/rust/Cargo.toml -- --server dist-serve
 | `--node <path>` | The Node to run the server with. Default `node` from `PATH`. |
 | `--user-data <dir>` | The desktop app's own folder, where its saved keys are. Default `~/Library/Application Support/openmausbot`. |
 
+`--rust-server <omb-server> --pi-extension <file>` runs the Rust server (`server/rust`) in the Node server's place, for
+an app that runs Pi alone. It is a trial: most writes answer 501, approvals, phones and saved keys are not handed to it,
+and every program on this computer is let in, where the Node server under this shell lets in only its window.
+
 The server reads its data folder from `OMB_DATA_DIR` as always, so the shell opens the same data the app does.
 
 ## As an app

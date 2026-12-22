@@ -166,6 +166,10 @@ impl Server {
             Route::PublishedApps => Ok(pi_app::published_apps()),
             Route::ConnectedApps => Ok(pi_app::connected_apps()),
             Route::Announcements => Ok(pi_app::announcements()),
+            Route::Health => Ok(reply::json(
+                StatusCode::OK,
+                &serde_json::json!({ "app": "openmausbot", "static": true }),
+            )),
             Route::Webhooks => automations::webhooks(&self.data)
                 .map(|listing| reply::json(StatusCode::OK, &listing))
                 .map_err(Refused::Failed),
@@ -828,6 +832,7 @@ enum Route {
     PublishedApps,
     ConnectedApps,
     Announcements,
+    Health,
     ReadAll,
     ReadOne(String),
     Clear,
@@ -865,6 +870,7 @@ impl Route {
             "/api/published-apps" => return Some(Self::PublishedApps),
             "/api/connectors/connected" => return Some(Self::ConnectedApps),
             "/api/announcements" => return Some(Self::Announcements),
+            "/api/health" => return Some(Self::Health),
             _ => {}
         }
         if let Some(id) = path.strip_prefix("/api/bots/") {

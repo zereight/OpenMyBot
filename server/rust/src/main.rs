@@ -50,7 +50,7 @@ use crate::routes::Server;
 use crate::sessions::{Sessions, cookie_name};
 use crate::turns::Turns;
 
-const HELP: &str = "Usage: omb-server --data <folder> --port <number> --pages <folder> [--own] [--pi-extension <file>]
+const HELP: &str = "Usage: omb-server --data <folder> --port <number> --pages <folder> [--own] [--pi-extension <file>] [--window-token-stdin]
 
 Answers the routes ported so far on 127.0.0.1 from an OpenMyBot data folder that the Node server has opened.
 Any other route answers 501.
@@ -63,6 +63,9 @@ Any other route answers 501.
   --pi-extension <file>
                     The extension every Pi turn loads (server/drivers/pi-mcp-extension.ts in a checkout). Without
                     it no turn runs.
+  --window-token-stdin
+                    Read a secret from the first line of standard input; the page that sends it back as the
+                    omb_window cookie is the owner's. For the desktop shell's window.
   --help            Show this help.";
 
 struct Arguments {
@@ -71,17 +74,22 @@ struct Arguments {
     pages: PathBuf,
     own: bool,
     pi_extension: Option<PathBuf>,
+    window_token: bool,
 }
 
 fn arguments(mut words: impl Iterator<Item = String>) -> Result<Option<Arguments>, String> {
     let (mut data, mut port, mut pages, mut pi_extension) = (None, None, None, None);
-    let mut own = false;
+    let (mut own, mut window_token) = (false, false);
     while let Some(word) = words.next() {
         if word == "--help" {
             return Ok(None);
         }
         if word == "--own" {
             own = true;
+            continue;
+        }
+        if word == "--window-token-stdin" {
+            window_token = true;
             continue;
         }
         let value = words
@@ -107,7 +115,20 @@ fn arguments(mut words: impl Iterator<Item = String>) -> Result<Option<Arguments
         pages: pages.ok_or("--pages is required; see --help")?,
         own,
         pi_extension,
+        window_token,
     }))
+}
+
+fn window_token() -> Result<String, String> {
+    let mut line = String::new();
+    std::io::stdin()
+        .read_line(&mut line)
+        .map_err(|error| format!("--window-token-stdin: {error}"))?;
+    let token = line.trim();
+    if token.len() < 32 {
+        return Err("--window-token-stdin needs a secret of 32 characters or more".into());
+    }
+    Ok(token.to_owned())
 }
 
 async fn serve(arguments: &Arguments) -> Result<(), String> {
@@ -115,10 +136,12 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
     let environment = arguments.data.join("environment-id");
     let environment = std::fs::read_to_string(&environment)
         .map_err(|error| format!("{}: {error}", environment.display()))?;
+    let window = arguments.window_token.then(window_token).transpose()?;
     let server = Arc::new(Server {
         gate: Gate {
             sessions: Sessions::read(&arguments.data)?,
             cookie_name: cookie_name(arguments.port, environment.trim()),
+            window,
         },
         events: Events::new(),
         environment: environment.trim().to_owned(),

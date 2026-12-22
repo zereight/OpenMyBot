@@ -1,8 +1,8 @@
 use std::{
-    io,
+    io::{self, Write},
     net::TcpStream,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     sync::{Arc, Mutex, OnceLock, mpsc},
     thread,
     time::{Duration, Instant},
@@ -30,6 +30,8 @@ pub struct Server {
     port: u16,
     owner_token: String,
     exit: Arc<OnceLock<Option<i32>>>,
+    /// What the window shows `omb-server` to be let in; the Node server tells its window by the connection.
+    pub window_token: Option<String>,
     user_data: PathBuf,
     keys: Arc<Mutex<saved_keys::Keys>>,
     phone_link: Arc<Mutex<Option<PhoneLinkEnd>>>,
@@ -106,7 +108,7 @@ impl Server {
             .envs(saved.server_env(keys.sign_ins_locked))
             .envs(managed_apps);
         channel.hand_to(&mut command);
-        let mut child = command.spawn()?;
+        let child = command.spawn()?;
         let first: Vec<Value> = saved
             .phone_secret_key()
             .into_iter()
@@ -158,22 +160,66 @@ impl Server {
                 move || computer::grant(&home),
             )?
         };
-        let pid = child.id() as i32;
-        let exit = Arc::new(OnceLock::new());
-        let seen = exit.clone();
-        thread::spawn(move || {
-            let code = child.wait().ok().and_then(|status| status.code());
-            let _ = seen.set(code);
-            exited(code);
-        });
+        let (pid, exit) = watch(child, exited);
         Ok(Self {
             pid,
             port,
             owner_token,
             exit,
+            window_token: None,
             user_data: user_data.to_owned(),
             keys,
             phone_link: Arc::new(Mutex::new(Some(phone_link))),
+            opened_link: Arc::default(),
+            speaker,
+            approvals,
+            bots_browser,
+        })
+    }
+
+    /// `omb-server` in the Node server's place. It takes the port itself and has no private channel, so it treats every
+    /// program on this computer alike and nothing is asked of the shell.
+    pub fn start_ported(
+        program: &Path,
+        extension: &Path,
+        data: &Path,
+        ui: &Path,
+        user_data: &Path,
+        port: u16,
+        exited: impl FnOnce(Option<i32>) + Send + 'static,
+    ) -> io::Result<Self> {
+        let mut channel = Channel::open()?;
+        let speaker = channel.speaker();
+        let approvals = Arc::new(Approvals::new(channel.speaker(), channel.approvals()));
+        let bots_browser = Arc::new(BotsBrowser::new(channel.speaker(), channel.bots_browser()));
+        let keys = saved_keys::Keys::open(user_data, || keychain::safe_storage_password(user_data));
+        let mut child = Command::new(program)
+            .arg("--data")
+            .arg(data)
+            .arg("--port")
+            .arg(port.to_string())
+            .arg("--pages")
+            .arg(ui)
+            .arg("--own")
+            .arg("--pi-extension")
+            .arg(extension)
+            .arg("--window-token-stdin")
+            .stdin(Stdio::piped())
+            .spawn()?;
+        let token = new_hex_token();
+        let stdin = child.stdin.take().expect("stdin was piped");
+        writeln!(&stdin, "{token}")?;
+        drop(stdin);
+        let (pid, exit) = watch(child, exited);
+        Ok(Self {
+            pid,
+            port,
+            owner_token: channel.owner_token().to_owned(),
+            exit,
+            window_token: Some(token),
+            user_data: user_data.to_owned(),
+            keys: Arc::new(Mutex::new(keys)),
+            phone_link: Arc::default(),
             opened_link: Arc::default(),
             speaker,
             approvals,
@@ -300,6 +346,27 @@ impl Server {
             thread::sleep(POLL);
         }
     }
+}
+
+fn watch(
+    mut child: Child,
+    exited: impl FnOnce(Option<i32>) + Send + 'static,
+) -> (i32, Arc<OnceLock<Option<i32>>>) {
+    let pid = child.id() as i32;
+    let exit = Arc::new(OnceLock::new());
+    let seen = exit.clone();
+    thread::spawn(move || {
+        let code = child.wait().ok().and_then(|status| status.code());
+        let _ = seen.set(code);
+        exited(code);
+    });
+    (pid, exit)
+}
+
+fn new_hex_token() -> String {
+    let mut bytes = [0u8; 32];
+    unsafe { libc::arc4random_buf(bytes.as_mut_ptr().cast(), bytes.len()) };
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// 32 random bytes in base64, the form the server takes its MCP sign-in key in.

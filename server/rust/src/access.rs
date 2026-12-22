@@ -131,12 +131,23 @@ pub struct Allowed {
 pub struct Gate {
     pub sessions: Sessions,
     pub cookie_name: String,
+    /// What the desktop shell gave this run's own window, which is the owner as no other browser page is.
+    pub window: Option<String>,
 }
 
 impl Gate {
     pub fn judge(&self, method: &Method, headers: &HeaderMap) -> Result<Allowed, Refusal> {
         if headers.contains_key("x-openmausbot-companion-auth") {
             return Err(Refusal::NotPorted);
+        }
+        let shown = cookie(headers, WINDOW_COOKIE);
+        if let (Some(own), Some(shown)) = (&self.window, shown)
+            && matches(own, &shown)
+        {
+            return own_page(method, headers).map(|()| Allowed {
+                cookie: None,
+                until: None,
+            });
         }
         if let Some(token) = bearer(headers).filter(|token| token.starts_with("omb_sess_")) {
             let session = self.sessions.authenticate(token).map_err(Refusal::Ended)?;
@@ -186,6 +197,35 @@ impl Gate {
         }
         Ok(())
     }
+}
+
+pub const WINDOW_COOKIE: &str = "omb_window";
+
+/// Compares in the same time whatever the first difference is.
+fn matches(own: &str, shown: &str) -> bool {
+    own.len() == shown.len()
+        && own
+            .bytes()
+            .zip(shown.bytes())
+            .fold(0, |differs, (a, b)| differs | (a ^ b))
+            == 0
+}
+
+fn own_page(method: &Method, headers: &HeaderMap) -> Result<(), Refusal> {
+    if PROXY_HEADERS.iter().any(|name| headers.contains_key(*name)) {
+        return Err(Refusal::Proxied);
+    }
+    if !text(headers, HOST).is_some_and(loopback_host) {
+        return Err(Refusal::HostNotLoopback);
+    }
+    if !same_origin(headers) {
+        return Err(Refusal::CrossOrigin);
+    }
+    let changes = !matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS);
+    if changes && !proves_same_origin(headers) {
+        return Err(Refusal::NotOwnPage);
+    }
+    Ok(())
 }
 
 fn text(headers: &HeaderMap, name: impl Into<HeaderName>) -> Option<&str> {
@@ -312,6 +352,7 @@ mod tests {
         let gate = Gate {
             sessions: Sessions::default(),
             cookie_name: "omb_session_1_x".into(),
+            window: Some("the-window".into()),
         };
         let headers = headers
             .iter()
@@ -321,6 +362,31 @@ mod tests {
             })
             .collect();
         gate.judge(&Method::GET, &headers).map(|_| ())
+    }
+
+    #[test]
+    fn only_the_shells_own_window_is_let_in_from_a_browser() {
+        let page = |cookie: &'static str| {
+            [
+                ("host", "127.0.0.1:8799"),
+                ("sec-fetch-site", "same-origin"),
+                ("cookie", cookie),
+            ]
+        };
+        assert!(judged(&page("omb_window=the-window")).is_ok());
+        for cookie in ["omb_window=the-windoW", "omb_window=", "other=the-window"] {
+            assert!(judged(&page(cookie)).is_err(), "{cookie}");
+        }
+        for extra in [
+            ("host", "evil.example"),
+            ("origin", "http://evil.example"),
+            ("x-forwarded-for", "1.2.3.4"),
+        ] {
+            let mut headers = page("omb_window=the-window").to_vec();
+            headers.retain(|(name, _)| *name != extra.0);
+            headers.push(extra);
+            assert!(judged(&headers).is_err(), "{extra:?}");
+        }
     }
 
     #[test]
