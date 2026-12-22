@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
 
 use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use http_body_util::{BodyExt, LengthLimitError, Limited};
 use hyper::body::Incoming;
 use hyper::header::{SET_COOKIE, UPGRADE};
@@ -13,6 +13,7 @@ use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use url::Url;
 
 use crate::access::Gate;
@@ -281,6 +282,11 @@ impl Server {
                 }
                 self.go_to_branch(&mut roster, bot, &thread, body)
             }
+            Change::NewThread(_) if pinned => Err(Refused::Asked(
+                StatusCode::NOT_IMPLEMENTED,
+                "a signed-in device's new conversation is not ported to omb-server".into(),
+            )),
+            Change::NewThread(bot) => self.new_thread(&mut roster, bot, body),
             Change::React(thread, message) => self.react(&roster, thread, message, body),
             Change::Send(bot) => {
                 let thread = asked_thread(&roster, bot, body, pinned)?;
@@ -313,6 +319,76 @@ impl Server {
             })
         };
         self.events.tell_thread(&part, whole)
+    }
+
+    /// The owner starts a conversation (server/routes/tasks.ts). None is made ahead of the first message, which the Node
+    /// server also answers where it starts no engine early.
+    fn new_thread(&self, roster: &mut Roster, id: &str, body: &Value) -> Result<Reply, Refused> {
+        let refused = |status, why: &str| Err(Refused::Asked(status, why.to_owned()));
+        let Some(asked) = body.as_object() else {
+            return refused(StatusCode::BAD_REQUEST, "body must be a JSON object");
+        };
+        let known = ["prepare", "select", "sendId"];
+        if let Some(other) = asked.keys().find(|name| !known.contains(&name.as_str())) {
+            let why = format!("a new conversation's {other} is not ported to omb-server");
+            return refused(StatusCode::NOT_IMPLEMENTED, &why);
+        }
+        if let Some(prepare) = asked.get("prepare") {
+            if *prepare != true || body["select"] != false {
+                let why = "prepare takes select false and no cwd or approvalMode";
+                return refused(StatusCode::BAD_REQUEST, why);
+            }
+            return Ok(reply::json(StatusCode::OK, &json!({ "prepared": null })));
+        }
+        let open = match asked.get("select") {
+            None => true,
+            Some(Value::Bool(open)) => *open,
+            Some(_) => return refused(StatusCode::BAD_REQUEST, "select must be a boolean"),
+        };
+        let bot = roster.bot(id).ok_or(missing("no such bot"))?;
+        let record = bot.record().map_err(Refused::Failed)?;
+        for held in ["approvalGrant", "newThreadModel"] {
+            if record.get(held).is_some() {
+                let why = format!("a bot with {held} starts no conversation on omb-server");
+                return refused(StatusCode::NOT_IMPLEMENTED, &why);
+            }
+        }
+        let key = match asked.get("sendId") {
+            None => None,
+            Some(Value::String(send)) if client_made(send) => Some(creation_key(id, send)),
+            Some(_) => {
+                let why = "sendId must be a client-generated id";
+                return refused(StatusCode::BAD_REQUEST, why);
+            }
+        };
+        let made = key.as_deref().map(|key| bot.made_by(key)).transpose();
+        let made = made.map_err(Refused::Failed)?.flatten();
+        let (status, thread) = match made {
+            Some(thread) => (StatusCode::OK, thread),
+            None => {
+                let thread = roster
+                    .add_thread(&self.data, id, key.as_deref(), open)
+                    .map_err(Refused::Failed)?;
+                (StatusCode::CREATED, thread)
+            }
+        };
+        let bot = roster.bot(id).expect("a change keeps the bot");
+        let answer = || {
+            if status == StatusCode::CREATED {
+                self.events.tell(&Whole {
+                    kind: "bot",
+                    bot: bot.wire(None)?,
+                });
+            }
+            let page = self.newest(bot.thread(), Some(DEFAULT_PAGE))?;
+            let task = bot.wire(Some(&thread))?;
+            let task: Vec<&RawValue> = serde_json::from_str(task.get("tasks").unwrap_or("[]"))?;
+            Ok(reply::json(
+                status,
+                &json!({ "bot": bot.with_page(&page)?, "task": task[0] }),
+            ))
+        };
+        answer().map_err(Refused::Failed)
     }
 
     /// The owner chose another version of the conversation (server/routes/bot-messages.ts).
@@ -664,6 +740,7 @@ enum Change {
     React(String, String),
     Send(String),
     Interrupt(String),
+    NewThread(String),
 }
 
 impl Change {
@@ -677,6 +754,7 @@ impl Change {
             ["bots", bot, "active-branch"] => word(bot).map(Self::Branch),
             ["bots", bot, "messages"] => word(bot).map(Self::Send),
             ["bots", bot, "interrupt"] => word(bot).map(Self::Interrupt),
+            ["bots", bot, "tasks"] => word(bot).map(Self::NewThread),
             ["threads", thread, "messages", id, "reactions"] => {
                 Some(Self::React(word(thread)?, word(id)?))
             }
@@ -778,6 +856,17 @@ impl From<Error> for Refused {
     fn from(error: Error) -> Self {
         Self::Failed(error)
     }
+}
+
+fn client_made(send: &str) -> bool {
+    let plain = |byte: u8| byte.is_ascii_alphanumeric() || b"_-".contains(&byte);
+    (16..=80).contains(&send.len()) && send.bytes().all(plain)
+}
+
+/// `taskCreationKey` in server/send-idempotency.ts for a program on this computer.
+fn creation_key(bot: &str, send: &str) -> String {
+    let named = json!([bot, ["loopback", null, null], send]).to_string();
+    URL_SAFE_NO_PAD.encode(Sha256::digest(named))
 }
 
 fn missing(why: &str) -> Refused {
@@ -920,6 +1009,19 @@ pub fn number(raw: &str) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_retried_request_names_the_conversation_the_node_server_would() {
+        let send = "11111111-2222-4333-8444-555555555555";
+        assert!(client_made(send));
+        assert_eq!(
+            creation_key("bot", send),
+            "SPVLLpkbiByX6sWMj9lgeY_95UpGYTzhEge2tegHgT8"
+        );
+        for send in ["short", "has a space in it", "", &"a".repeat(81)] {
+            assert!(!client_made(send), "{send}");
+        }
+    }
 
     #[test]
     fn what_the_app_asks_of_a_dropped_feature_is_answered() {

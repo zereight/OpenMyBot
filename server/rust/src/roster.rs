@@ -9,6 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::value::{RawValue, to_raw_value};
 use serde_json::{Map, Value, json};
 
+use crate::engine::uuid;
 use crate::fields::Fields;
 use crate::main_thread::{Candidate, main_thread};
 use crate::messages::{Error, Page};
@@ -218,6 +219,23 @@ impl Roster {
         self.bots.iter().find(|bot| bot.about.id == id)
     }
 
+    /// A conversation nobody has written in, at its bot's own level (`buildTask` in server/task-record.ts); `open` makes
+    /// it the one the bot shows.
+    pub fn add_thread(
+        &mut self,
+        data: &Path,
+        bot: &str,
+        key: Option<&str>,
+        open: bool,
+    ) -> Result<String, Error> {
+        let thread = uuid();
+        let at = self.at(bot);
+        let added = self.bots[at].with_thread(&thread, key, open)?;
+        self.save(data, at, added)?;
+        self.threads.insert(thread.clone());
+        Ok(thread)
+    }
+
     /// The owner read a conversation up to `cursor`.
     pub fn mark_read(
         &mut self,
@@ -347,9 +365,17 @@ impl Roster {
         thread: &str,
         edit: impl FnOnce(&mut Fields, &mut Fields),
     ) -> Result<(), Error> {
+        let at = self.at(bot);
+        let changed = self.bots[at].changed(thread, edit)?;
+        self.save(data, at, changed)
+    }
+
+    fn at(&self, bot: &str) -> usize {
         let at = self.bots.iter().position(|one| one.about.id == bot);
-        let at = at.expect("the caller found the bot");
-        let mut changed = self.bots[at].changed(thread, edit)?;
+        at.expect("the caller found the bot")
+    }
+
+    fn save(&mut self, data: &Path, at: usize, mut changed: Bot) -> Result<(), Error> {
         std::mem::swap(&mut self.bots[at], &mut changed);
         let saved: Vec<&RawValue> = self.bots.iter().map(|bot| &*bot.json).collect();
         let saved = serde_json::to_string(&saved)?;
@@ -491,6 +517,85 @@ impl Bot {
             json,
             working: self.working.clone(),
         })
+    }
+
+    fn with_thread(&self, thread: &str, key: Option<&str>, open: bool) -> Result<Self, Error> {
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct New<'a> {
+            thread_id: &'a str,
+            title: &'a str,
+            created_at: u64,
+            updated_at: u64,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            creation_key: Option<&'a str>,
+            resume_cursors: Map<String, Value>,
+            approval_mode: &'a str,
+            auto_approve: bool,
+            always_allow: &'a RawValue,
+            unread: bool,
+        }
+        #[derive(Serialize)]
+        struct Keeps<'a> {
+            id: &'a str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            under: Option<&'a str>,
+        }
+        let mut bot: Fields = serde_json::from_str(self.json.get())?;
+        let at = now() as u64;
+        let new = to_raw_value(&New {
+            thread_id: thread,
+            title: UNTITLED[0],
+            created_at: at,
+            updated_at: at,
+            creation_key: key,
+            resume_cursors: Map::new(),
+            approval_mode: approval_mode(&bot),
+            auto_approve: bot.truthy("autoApprove"),
+            always_allow: serde_json::from_str(bot.get("alwaysAllow").unwrap_or("[]"))?,
+            unread: false,
+        })?;
+        let tasks = bot.get("tasks").unwrap_or("[]").to_owned();
+        let mut tasks: Vec<&RawValue> = serde_json::from_str(&tasks)?;
+        tasks.insert(0, &new);
+        bot.put("tasks", &tasks);
+        // Its main conversation stays the one it was, whatever the new one would change in the choice.
+        let choice = self.about.main_thread_choice.as_deref();
+        let kept = self.about.main_thread_kept.as_ref();
+        if let Some(main) = self.main_thread()
+            && kept.is_none_or(|kept| kept.under.as_deref() != choice)
+        {
+            bot.put(
+                "mainThreadKept",
+                &Keeps {
+                    id: main,
+                    under: choice,
+                },
+            );
+        }
+        if open {
+            bot.put("threadId", &thread);
+            bot.put("resumeCursors", &Map::new());
+            bot.remove("rewound");
+            bot.remove("pinnedMessageId");
+        }
+        let json = to_raw_value(&bot)?;
+        Ok(Self {
+            about: serde_json::from_str(json.get())?,
+            json,
+            working: self.working.clone(),
+        })
+    }
+
+    /// The conversation a request with this key made before.
+    pub fn made_by(&self, key: &str) -> Result<Option<String>, Error> {
+        let bot: Fields = serde_json::from_str(self.json.get())?;
+        let tasks: Vec<Fields> = serde_json::from_str(bot.get("tasks").unwrap_or("[]"))?;
+        let key = to_raw_value(key)?;
+        let at = tasks
+            .iter()
+            .position(|task| task.get("creationKey") == Some(key.get()));
+        Ok(at.map(|at| self.about.tasks[at].thread_id.clone()))
     }
 
     /// The bot as bots.json has it.
@@ -726,5 +831,35 @@ impl Room {
         room.put("queue", &json!([]));
         room.put("chiefAbsent", chief_absent);
         Ok(with_page(room, page))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_conversation_opens_clean_and_leaves_the_main_one_in_place() {
+        let json = r#"{"id":"b","threadId":"old","name":"B","autoApprove":false,"approvalMode":"ask","resumeCursors":{"pi":"s"},"rewound":true,"pinnedMessageId":"m","tasks":[{"threadId":"old","title":"x","createdAt":1}]}"#;
+        let bot = Bot {
+            about: serde_json::from_str(json).unwrap(),
+            json: RawValue::from_string(json.into()).unwrap(),
+            working: Vec::new(),
+        };
+        let opened = bot.with_thread("new", Some("key"), true).unwrap();
+        let record = opened.record().unwrap();
+        assert_eq!(record["threadId"], "new");
+        assert_eq!(record["resumeCursors"], json!({}));
+        assert!(record.get("rewound").is_none() && record.get("pinnedMessageId").is_none());
+        assert_eq!(record["mainThreadKept"], json!({ "id": "old" }));
+        assert_eq!(record["tasks"][0]["approvalMode"], "ask");
+        assert_eq!(record["tasks"][1]["threadId"], "old");
+        assert_eq!(opened.made_by("key").unwrap().as_deref(), Some("new"));
+        assert_eq!(opened.made_by("other").unwrap(), None);
+
+        let aside = bot.with_thread("new", None, false).unwrap();
+        let record = aside.record().unwrap();
+        assert_eq!(record["threadId"], "old");
+        assert_eq!(record["rewound"], true);
     }
 }

@@ -23,6 +23,7 @@ server/rust/target/release/omb-server --data <copy of a data folder> --port 3882
 | `POST /api/threads/:id/messages/:id/reactions` | ported where the reaction is only noted; answered only with `--own`. A thumbs up on a bot's message, or a thumbs down on an open card, is an answer a bot must act on: 501, with nothing stored |
 | `POST /api/bots/:id/messages` (`text`, `threadId`, `sendId`) | one Pi turn for a bot with no limits set (below); answered only with `--own`. A second message while it answers is 409 |
 | `POST /api/bots/:id/interrupt` | ported: stops the turn; answered only with `--own` |
+| `POST /api/bots/:id/tasks` (`select`, `sendId`, `prepare`) | ported: starts a conversation, once per `sendId`; answered only with `--own`. None is made ahead (`prepare` answers null). A title, folder, project or approval level of its own, a signed-in device, and a bot with `newThreadModel` answer 501 |
 | `GET /api/auth/session`, `/api/brand`, `/api/live/call`, `/api/themes/active` | ported for a local program; a signed-in device's session, a brand file and a worn theme answer 501 |
 | `GET /api/config` and `GET /api/instances` | ported for an app that runs Pi alone (`src/pi_app.rs`): only Pi engines are listed, and every feature this server does not have is told as off, whatever `config.json` holds. No AI check (`aiTest`). A cloud server or a managed policy answers 501 |
 | `GET /api/published-apps`, `/api/connectors/connected`, `/api/announcements` | answered as empty: an app that runs Pi alone has none of them |
