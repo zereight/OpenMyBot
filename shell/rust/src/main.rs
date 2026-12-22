@@ -1,3 +1,4 @@
+mod account;
 mod app_links;
 mod approvals;
 mod awake;
@@ -23,6 +24,7 @@ mod prefs;
 mod relay_token;
 mod safe_storage;
 mod saved_keys;
+mod serve;
 mod server;
 mod speech;
 mod tailnet;
@@ -272,6 +274,19 @@ fn main() {
             &args.home,
         )
     });
+    let phone_link = resources
+        .as_deref()
+        .zip(phone_link)
+        .map(|(resources, link)| {
+            let version = bundle::version().unwrap_or_default();
+            let account = server.account(
+                &args.node,
+                &resources.join("shell-tools"),
+                version,
+                link.clone(),
+            );
+            (link, account)
+        });
     let speech = resources.as_deref().and_then(Speech::of_app);
     let updating = std::sync::Mutex::new(event_loop.create_proxy());
     let updater = resources.as_deref().and_then(|resources| {
@@ -485,9 +500,9 @@ fn main() {
                     })
                 }) => {}
             Event::UserEvent(Wake::Asked(call))
-                if phone_link.as_ref().is_some_and(|phone_link| {
+                if phone_link.as_ref().is_some_and(|(link, account)| {
                     let answers = answers.clone();
-                    call.asks_phone_link(phone_link, move |script| {
+                    call.asks_phone_link((link, account), move |script| {
                         let _ = answers.send_event(Wake::Answered(script));
                     })
                 }) => {}

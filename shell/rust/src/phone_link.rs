@@ -17,6 +17,7 @@ use crate::{
     phone_settings::{ROUTES, Settings, paired, paired_file, unpair_at_rest},
     relay_token::{self, Grant, Refused, Relay},
     saved_keys,
+    serve::{self, Serve},
     server::NotSaved,
     tailnet,
 };
@@ -47,6 +48,7 @@ enum Ask {
     Page(Value, Answer),
     Granted(Result<Grant, Refused>),
     TokenRefused,
+    Close(Sender<()>),
 }
 
 pub type SaveKey = Arc<dyn Fn(&str, &str, &Value) -> Result<Value, NotSaved> + Send + Sync>;
@@ -85,6 +87,19 @@ impl PhoneLink {
     pub fn ask(&self, call: Value, answer: Answer) {
         let _ = self.0.send(Ask::Page(call, answer));
     }
+
+    /// The sign-in changed: the relay's token is asked for with what is saved now.
+    pub fn signed_in_or_out(&self) {
+        let _ = self.0.send(Ask::TokenRefused);
+    }
+
+    /// Ends what would outlive this app.
+    pub fn close(&self) {
+        let (closed, waited) = mpsc::channel();
+        if self.0.send(Ask::Close(closed)).is_ok() {
+            let _ = waited.recv_timeout(STOP_WAIT);
+        }
+    }
 }
 
 struct Sidecar {
@@ -106,6 +121,7 @@ struct Link {
     clocks: (Instant, SystemTime),
     relay: Relay,
     share: Value,
+    serve: Option<Serve>,
     awake: Option<Child>,
 }
 
@@ -139,6 +155,7 @@ impl Link {
             clocks: (now, SystemTime::now()),
             relay: Relay::default(),
             share: no_share(),
+            serve: None,
             awake: None,
         }
     }
@@ -147,6 +164,7 @@ impl Link {
         if self.wanted_at_launch() {
             self.start_at = Some((Instant::now(), 0));
         }
+        serve::end_leftover(&self.serve_marker());
         self.share_over_tailscale();
         loop {
             match asked.recv_timeout(TICK) {
@@ -159,6 +177,11 @@ impl Link {
                     }
                 }
                 Ok(Ask::TokenRefused) => self.relay.ask_again_now(),
+                Ok(Ask::Close(closed)) => {
+                    self.serve = None;
+                    let _ = closed.send(());
+                    return;
+                }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -172,6 +195,11 @@ impl Link {
         {
             eprintln!("omb-shell: the phone link ended by itself ({status})");
             self.sidecar = None;
+        }
+        if self.serve.as_mut().is_some_and(Serve::has_ended) {
+            eprintln!("omb-shell: tailscale serve ended; listening on the tailnet instead");
+            self.serve = None;
+            self.share_as(None);
         }
         if let Some((_, tries)) = self.start_at.take_if(|(at, _)| *at <= Instant::now()) {
             self.start();
@@ -285,7 +313,9 @@ impl Link {
             }
             "probeTailscale" => {
                 return Ok(match tailnet::check() {
-                    Ok((name, https)) => json!({ "state": "ready", "name": name, "https": https }),
+                    Ok(tailnet) => {
+                        json!({ "state": "ready", "name": tailnet.name, "https": tailnet.https })
+                    }
                     Err(state) => json!({ "state": state }),
                 });
             }
@@ -675,10 +705,10 @@ impl Link {
         change: impl FnOnce(&mut crate::phone_settings::Tailscale, String),
     ) -> Result<Value, String> {
         match tailnet::check() {
-            Ok((name, _)) => {
+            Ok(tailnet) => {
                 let settings = self.change(|settings| {
                     settings.turn("tailscale", true, now_ms());
-                    change(&mut settings.routes.tailscale, name);
+                    change(&mut settings.routes.tailscale, tailnet.name);
                 })?;
                 self.listen_as(&settings);
                 self.share_over_tailscale();
@@ -737,38 +767,72 @@ impl Link {
         Ok(self.told(&self.running_state()))
     }
 
-    /// Has the server listen on this computer's tailnet addresses, or stop.
+    fn serve_marker(&self) -> PathBuf {
+        self.host.user_data.join("tailnet-serve.marker")
+    }
+
+    /// Opens this computer's server to the person's other computers over Tailscale, or closes it: behind
+    /// `tailscale serve` where the tailnet hands out certificates, else on the tailnet addresses themselves.
     fn share_over_tailscale(&mut self) {
         let route = self.settings().routes.tailscale;
-        let wanted = route.on && route.computers;
-        if !wanted && self.share["on"] == false {
+        if !(route.on && route.computers) {
+            self.serve = None;
+            if self.share["on"] == true {
+                self.tell_share(None);
+                self.share = no_share();
+            }
             return;
         }
-        let ready = wanted.then(tailnet::check);
-        let name = match &ready {
-            Some(Ok((name, _))) => Some(name.clone()),
-            _ => route.name.filter(|name| tailnet::is_tailnet_name(name)),
+        let ready = tailnet::check();
+        self.serve.take_if(|serve| {
+            ready
+                .as_ref()
+                .is_ok_and(|tailnet| tailnet.name != serve.name)
+        });
+        if self.serve.is_none()
+            && let Ok(tailnet) = ready.as_ref()
+            && tailnet.https
+        {
+            self.serve = Serve::start(tailnet, self.host.server_port, &self.serve_marker())
+                .inspect_err(|why| {
+                    eprintln!(
+                        "omb-shell: no tailscale serve ({why}); listening on the tailnet instead"
+                    );
+                })
+                .ok();
+        }
+        self.share_as(ready.as_ref().err().copied());
+    }
+
+    fn share_as(&mut self, problem: Option<&'static str>) {
+        let share = self.serve.as_ref().map(Serve::share).or_else(|| {
+            let name = match tailnet::check() {
+                Ok(tailnet) => Some(tailnet.name),
+                Err(_) => self.settings().routes.tailscale.name,
+            };
+            name.filter(|name| tailnet::is_tailnet_name(name))
+                .map(|name| json!({ "name": name }))
+        });
+        let origin = self.tell_share(share);
+        let problem = match problem {
+            _ if origin.is_string() => Value::Null,
+            Some(state) => json!(state),
+            None => json!("not-listening"),
         };
+        self.share = json!({
+            "on": true, "origin": origin, "https": self.serve.is_some(), "problem": problem,
+        });
+    }
+
+    /// The address the server says it answers at.
+    fn tell_share(&self, share: Option<Value>) -> Value {
         while self.host.shares.try_recv().is_ok() {}
-        let share = name.filter(|_| wanted).map(|name| json!({ "name": name }));
-        let asked = self
-            .host
+        self.host
             .server
-            .say(&json!({ "type": "openmausbot:tailnet-share", "share": share }));
-        let origin = asked
+            .say(&json!({ "type": "openmausbot:tailnet-share", "share": share }))
             .ok()
             .and_then(|()| self.host.shares.recv_timeout(SHARE_WAIT).ok())
-            .map_or(Value::Null, |answer| answer["origin"].clone());
-        self.share = if wanted {
-            let problem = match ready {
-                _ if origin.is_string() => Value::Null,
-                Some(Err(state)) => json!(state),
-                _ => json!("not-listening"),
-            };
-            json!({ "on": true, "origin": origin, "https": false, "problem": problem })
-        } else {
-            no_share()
-        };
+            .map_or(Value::Null, |answer| answer["origin"].clone())
     }
 
     /// Holds the computer awake while something can reach it and the person asked for that.

@@ -11,6 +11,7 @@ use std::{
 use serde_json::Value;
 
 use crate::{
+    account::Account,
     approvals::Approvals,
     bots_browser::BotsBrowser,
     channel::{Arrivals, BoatAsk, Channel, OWNER_HEADER, Speaker},
@@ -32,6 +33,7 @@ pub struct Server {
     user_data: PathBuf,
     keys: Arc<Mutex<saved_keys::Keys>>,
     phone_link: Arc<Mutex<Option<PhoneLinkEnd>>>,
+    opened_link: Arc<OnceLock<PhoneLink>>,
     pub approvals: Arc<Approvals>,
     pub bots_browser: Arc<BotsBrowser>,
 }
@@ -166,6 +168,7 @@ impl Server {
             user_data: user_data.to_owned(),
             keys,
             phone_link: Arc::new(Mutex::new(Some(phone_link))),
+            opened_link: Arc::default(),
             approvals,
             bots_browser,
         })
@@ -179,7 +182,7 @@ impl Server {
             shares,
         } = self.phone_link.lock().ok()?.take()?;
         let this = self.clone();
-        Some(PhoneLink::open(phone_link::Host {
+        let link = PhoneLink::open(phone_link::Host {
             node: node.to_owned(),
             sidecar: sidecar.to_owned(),
             user_data: self.user_data.clone(),
@@ -190,7 +193,28 @@ impl Server {
             shares,
             keys: self.keys.clone(),
             save_key: Arc::new(move |name, value, options| this.save_key(name, value, options)),
-        }))
+        });
+        let _ = self.opened_link.set(link.clone());
+        Some(link)
+    }
+
+    /// The MausBot sign-in the phone link uses, whose scripts are in `tools`.
+    pub fn account(
+        &self,
+        node: &Path,
+        tools: &Path,
+        version: String,
+        phone_link: PhoneLink,
+    ) -> Account {
+        let user_data = self.user_data.clone();
+        Account::new(
+            node.to_owned(),
+            tools.to_owned(),
+            version,
+            self.keys.clone(),
+            Arc::new(move || keychain::safe_storage_password(&user_data)),
+            move || phone_link.signed_in_or_out(),
+        )
     }
 
     /// Saves a key as the desktop app does: into the encrypted store first, then live in the server, which is told the
@@ -245,6 +269,9 @@ impl Server {
     }
 
     pub fn stop(&self) {
+        if let Some(phone_link) = self.opened_link.get() {
+            phone_link.close();
+        }
         if self.exit.get().is_some() {
             return;
         }

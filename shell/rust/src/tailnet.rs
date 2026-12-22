@@ -1,15 +1,25 @@
-use std::process::Command;
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 use serde_json::Value;
 
 const CLI: [&str; 2] = ["/opt/homebrew/bin/tailscale", "/usr/local/bin/tailscale"];
 const APP: &str = "/Applications/Tailscale.app";
 
-/// What Tailscale's command-line tool says of this computer: `Ok` its MagicDNS name and whether the tailnet hands out
-/// certificates, or the state in the words the page shows, as electron/tailscale-check.mjs reads it.
-pub fn check() -> Result<(String, bool), &'static str> {
-    let Some(cli) = CLI.iter().find(|cli| std::path::Path::new(cli).exists()) else {
-        return Err(if std::path::Path::new(APP).exists() {
+/// This computer on the person's tailnet: its MagicDNS name, whether the tailnet hands out certificates, and the
+/// command-line tool that said so.
+pub struct Tailnet {
+    pub name: String,
+    pub https: bool,
+    pub cli: PathBuf,
+}
+
+/// Err is the state in the words the page shows, as electron/tailscale-check.mjs reads it.
+pub fn check() -> Result<Tailnet, &'static str> {
+    let Some(cli) = CLI.iter().map(Path::new).find(|cli| cli.exists()) else {
+        return Err(if Path::new(APP).exists() {
             "no-cli"
         } else {
             "not-installed"
@@ -21,7 +31,12 @@ pub fn check() -> Result<(String, bool), &'static str> {
         .env("TAILSCALE_BE_CLI", "1")
         .output()
         .map_err(|_| "not-running")?;
-    read(&asked.stdout, &String::from_utf8_lossy(&asked.stderr))
+    let (name, https) = read(&asked.stdout, &String::from_utf8_lossy(&asked.stderr))?;
+    Ok(Tailnet {
+        name,
+        https,
+        cli: cli.to_owned(),
+    })
 }
 
 fn read(stdout: &[u8], stderr: &str) -> Result<(String, bool), &'static str> {

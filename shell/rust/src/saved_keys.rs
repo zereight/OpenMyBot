@@ -300,12 +300,25 @@ impl Keys {
             .map(drop)
     }
 
-    /// Saves `secret` as `name`, or removes `name` for an empty one. A store that could not be read is never written:
-    /// that would replace every key in it with this one.
+    /// Saves `secret` as `name`, or removes `name` for an empty one.
     pub fn change(
         &mut self,
         name: &str,
         secret: &str,
+        password: impl FnOnce() -> Result<Vec<u8>, String>,
+    ) -> Result<Before, String> {
+        let secret = Some(secret).filter(|secret| !secret.is_empty());
+        self.change_all(
+            &Map::from_iter([(name.to_owned(), json!(secret))]),
+            password,
+        )
+    }
+
+    /// Saves each of `changed`, or removes it for a null. A store that could not be read is never written: that would
+    /// replace every key in it with these.
+    pub fn change_all(
+        &mut self,
+        changed: &Map<String, Value>,
         password: impl FnOnce() -> Result<Vec<u8>, String>,
     ) -> Result<Before, String> {
         let mut saved = match &self.store {
@@ -318,10 +331,12 @@ impl Keys {
         if self.password.is_none() {
             self.password = Some(password()?);
         }
-        if secret.is_empty() {
-            saved.remove(name);
-        } else {
-            saved.insert(name.to_owned(), json!(secret));
+        for (name, value) in changed {
+            if value.is_null() {
+                saved.remove(name);
+            } else {
+                saved.insert(name.clone(), value.clone());
+            }
         }
         let before = Before {
             file: fs::read(&self.file).ok(),
@@ -381,6 +396,15 @@ impl Store {
     #[cfg(test)]
     pub fn open(user_data: &Path, password: impl FnOnce() -> Result<Vec<u8>, String>) -> Self {
         Keys::open(user_data, password).store
+    }
+
+    pub fn part(&self, wanted: impl Fn(&str) -> bool) -> Map<String, Value> {
+        let Self::Read(saved) = self else {
+            return Map::new();
+        };
+        let part = saved.iter().filter(|(name, _)| wanted(name));
+        part.map(|(name, value)| (name.clone(), value.clone()))
+            .collect()
     }
 
     pub fn saved(&self, name: &str) -> Option<&str> {

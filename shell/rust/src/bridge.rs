@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tao::{platform::macos::WindowExtMacOS, window::Window};
 
 use crate::{
-    bundle, computer, desktop::Desktop, links, microphone, notifications,
+    account::Account, bundle, computer, desktop::Desktop, links, microphone, notifications,
     notifications::Notifications, phone_link::PhoneLink, point, speech::Speech, talk,
 };
 
@@ -97,26 +97,27 @@ impl Call {
         format!("__ombShellAnswer({}, true, {value})", self.id)
     }
 
-    /// Has the phone link answer this call; false when the call is not about phones.
+    /// Has the phone link, or the sign-in it uses, answer this call; false when the call is not about phones.
     pub fn asks_phone_link(
         &self,
-        phone_link: &PhoneLink,
+        (phone_link, account): (&PhoneLink, &Account),
         tell: impl Fn(String) + Send + 'static,
     ) -> bool {
-        if self.name != "companion" {
-            return false;
-        }
         let id = self.id;
-        phone_link.ask(
-            Value::Array(self.args.clone()),
-            Box::new(move |answer| {
-                let (ok, value) = match answer {
-                    Ok(state) => (true, state),
-                    Err(why) => (false, json!(why)),
-                };
-                tell(format!("__ombShellAnswer({id}, {ok}, {value})"));
-            }),
-        );
+        let answer = Box::new(move |answer: Result<Value, String>| {
+            let (ok, value) = match answer {
+                Ok(state) => (true, state),
+                Err(why) => (false, json!(why)),
+            };
+            tell(format!("__ombShellAnswer({id}, {ok}, {value})"));
+        });
+        match (self.name.as_str(), self.args.split_first()) {
+            ("companion", _) => phone_link.ask(Value::Array(self.args.clone()), answer),
+            ("companionAccount", Some((name, args))) => {
+                account.ask(name.as_str().unwrap_or_default(), args, answer);
+            }
+            _ => return false,
+        }
         true
     }
 

@@ -187,7 +187,8 @@
     ...(__PHONES__ && { companion: Object.fromEntries([
       "state", "start", "stop", "keepAwake", "refreshTailscale", "probeTailscale", "setTailscale", "setTailscaleComputers",
       "setRoute", "dismissNotice", "pairing", "renewPairing", "cloudDesktop", "browserControl", "revoke", "routes",
-    ].map((name) => [name, (...args) => ask("companion", name, ...args)])) }),
+    ].map((name) => [name, (...args) => ask("companion", name, ...args)])),
+    companionAccount: Object.fromEntries(["state", "requestCode", "verifyCode", "retry", "prepare", "signOut"].map((name) => [name, (...args) => ask("companionAccount", name, ...args)])) }),
     pickFolder: (current) => ask("pickFolder", current),
     setCredential: (name, value, options) => ask("setCredential", name, value, options),
   };

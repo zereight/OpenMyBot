@@ -40,6 +40,12 @@ it says why in a dialog. The app is not notarized, so it is for the Mac that bui
   use the page's microphone, which macOS asks about for this app. Hiding the window stops dictation.
 - Phones connect as they do to the desktop app: the shell runs the same sidecar (`companion/index.js`) with the same
   settings and paired phones, and starts it at launch when a way in is on and something is paired.
+- The person's other computers open this one over Tailscale: behind `tailscale serve` at an https address where the
+  tailnet hands out certificates and one of ports 443, 8443 and 10000 is free, else at `http://<name>:<port>`. The serve
+  ends with the app, and one a crash left is ended at the next start.
+- The MausBot sign-in for reaching this computer from anywhere works in Settings. It is the desktop app's own code
+  (`electron/companion-account-service.mjs`) in a Node that leaves after ten minutes without a question; the sign-in is
+  kept in the store of saved keys, and the page hears its state only.
 - A bot's approval level changes over the server's private channel, in the desktop app's steps; a raise that was not
   answered to the end is put back to Ask.
 - What you chose for the desktop app itself is read and kept in its files: sharing usage data, the language, notices
@@ -219,8 +225,8 @@ computer hears.
 
 - The rest of the desktop bridge (`window.ogb`): nothing of a MausBot account, a
   Cloud, an organization or another server. A notification has no picture of its bot.
-- Allowing the browser extension to sign in, which the server takes only from the desktop app's main process. The window
-  sees the requests and can deny them.
+- Allowing the browser extension to sign in. The desktop app as packaged lets no extension in either: the store has not
+  given it an ID yet (`MAUSBOT_PRODUCTION_ID` in `electron/extension-grants.mjs`).
 - What the server asks its desktop parent for is named on standard error and left unanswered, apart from the cloud
   computer sign-in store and a phone's secret: the browser pane, the sign-in import from your own browsers.
 - No keychain item, and so no store, is made where the desktop app left none.
@@ -229,10 +235,8 @@ computer hears.
   told: the shell has none of those, and the server's answer without them is the same as theirs with nothing to offer.
 - No registration with the managed connected-apps service, and no phone secret key, is made here: each comes from
   the desktop app's store.
-- Phones: no HTTPS address, and no sign-in to a MausBot account. Anywhere, through MausBot works with the key and the
-  sign-in the desktop app saved, and is not turned on for the first time here. The person's other computers open this one
-  over Tailscale at `http://<name>:<port>`; `tailscale serve` is not put in front of it. Settings from before the desktop
-  app had a switch for each way in read as all off.
+- Phones: no web address of this computer's own for older phone apps (the desktop app's Cloudflare tunnel), which the
+  account service has stopped giving out. Settings from before the desktop app had a switch for each way in read as all off.
 - A keychain that is busy at launch is not retried, as the desktop app does.
 - `mailto:` and `obsidian:` links are refused.
 - Its login item is its own: with the desktop app also set to open at login, whichever starts second says the first is open.
