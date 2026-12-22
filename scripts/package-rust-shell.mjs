@@ -14,7 +14,8 @@ electron-builder.yml ships and the Node that runs this script, which the app run
 what is built and builds nothing. Apple silicon Macs only.
 
   --identity <name>  Code-signing identity, as 'security find-identity -v -p codesigning' names it. With the same
-                     one every time macOS keeps what you allowed the app. Default: ad-hoc signing.
+                     one every time macOS keeps what you allowed the app. Default: ad-hoc signing, as "OpenMyBot
+                     Rust Test" with an identifier of its own, so it cannot undo what you allowed the signed app.
   --out <folder>     Where to put the app instead, within the checkout: an app that is there is replaced.
   --dry-run          Print what would be copied and change nothing.
   --help, -h         Show this help.
@@ -72,10 +73,13 @@ const plistValue = (value) => {
   if (typeof value === "boolean") return `<${value}/>`;
   return typeof value === "object" ? plistDict(value) : `<string>${text(value)}</string>`;
 };
+const identified = values.identity === "-"
+  ? { name: "OpenMyBot Rust Test", id: "com.openmausbot.rust-shell.test" }
+  : { name: "OpenMyBot Rust", id: "com.openmausbot.rust-shell" };
 const info = {
-  CFBundleName: "OpenMyBot Rust",
-  CFBundleDisplayName: "OpenMyBot Rust",
-  CFBundleIdentifier: "com.openmausbot.rust-shell",
+  CFBundleName: identified.name,
+  CFBundleDisplayName: identified.name,
+  CFBundleIdentifier: identified.id,
   CFBundleExecutable: "omb-shell",
   CFBundleIconFile: "icon.icns",
   CFBundlePackageType: "APPL",
