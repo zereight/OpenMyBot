@@ -77,6 +77,19 @@ process.stdout.write(buildDiagnosticsReport({
 "#;
 
 impl Desktop {
+    /// What the page needs to talk to MausBot from anywhere: the box's words in the person's language, and the
+    /// conversation asks go to. None where the app was packaged without them.
+    pub fn talk(&self, data_dir: &Path, key: &Value) -> Option<Value> {
+        let texts: Value =
+            serde_json::from_slice(&std::fs::read(self.tools.join("texts.json")).ok()?).ok()?;
+        let language = self.prefs.language().unwrap_or_else(bundle::locale);
+        let data_dir = data_dir.to_string_lossy();
+        Some(json!({
+            "texts": in_language(&texts, &language), "labels": { "reply": "MausBot", "error": "" },
+            "quickAsks": self.prefs.quick_asks(&data_dir), "dataDir": data_dir, "release": key["release"],
+        }))
+    }
+
     /// None when the call is not one of these.
     pub fn answer(&self, name: &str, args: &[Value]) -> Option<Result<Value, String>> {
         let arg = |at: usize| args.get(at).unwrap_or(&Value::Null);
@@ -128,6 +141,10 @@ impl Desktop {
                 }
                 Ok(Value::Null)
             }
+            "keepQuickAsks" => done(
+                self.prefs
+                    .keep_quick_asks(arg(0).as_str().unwrap_or_default(), arg(1)),
+            ),
             "chooseUsageData" => done(self.prefs.choose_usage_data(arg(0) == true)),
             "chooseLanguage" => self
                 .prefs
@@ -234,6 +251,20 @@ impl Desktop {
     }
 }
 
+/// The pack for a language, or for what it is a kind of ("pt-BR", then "pt"), else English.
+fn in_language<'a>(texts: &'a Value, language: &str) -> &'a Value {
+    let mut named = language.to_ascii_lowercase();
+    loop {
+        if let Some(pack) = texts.get(&named) {
+            return pack;
+        }
+        match named.rfind('-') {
+            Some(cut) => named.truncate(cut),
+            None => return &texts["en"],
+        }
+    }
+}
+
 /// Opens this app again once this process is gone.
 pub fn open_again(app: &Path) -> std::io::Result<()> {
     Command::new("/bin/sh")
@@ -253,7 +284,17 @@ pub fn open_again(app: &Path) -> std::io::Result<()> {
 mod tests {
     use std::process::Command;
 
-    use super::{READ_SKILL_FOLDER, REPORT};
+    use serde_json::json;
+
+    use super::{READ_SKILL_FOLDER, REPORT, in_language};
+
+    #[test]
+    fn finds_the_nearest_language() {
+        let texts = json!({ "en": 1, "ko": 2, "pt-br": 3 });
+        for (asked, pack) in [("ko-KR", 2), ("pt-BR", 3), ("pt", 1), ("xx", 1), ("", 1)] {
+            assert_eq!(in_language(&texts, asked), &json!(pack), "{asked}");
+        }
+    }
 
     const TOOLS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../electron");
 

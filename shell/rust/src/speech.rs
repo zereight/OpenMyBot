@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 
 const HELPER: &str = "OpenMausBot Speech.app";
 const LOOK_EVERY: Duration = Duration::from_millis(50);
+const RELEASES: [&str; 4] = ["control", "option", "shift", "command"];
 const ENDPOINT_MS: std::ops::RangeInclusive<f64> = 250.0..=5_000.0;
 
 #[derive(Debug, PartialEq)]
@@ -57,7 +58,12 @@ impl Speech {
         let id = self.sessions.fetch_add(1, Ordering::Relaxed) + 1;
         let folder =
             std::env::temp_dir().join(format!("openmausbot-speech-{}-{id}", std::process::id()));
-        match open_helper(&self.helper, &folder, endpoint_ms(options)) {
+        match open_helper(
+            &self.helper,
+            &folder,
+            endpoint_ms(options),
+            &finish_on_release(options),
+        ) {
             Ok((helper, lifeline)) => {
                 *self.held() = Some(Session {
                     id,
@@ -147,8 +153,23 @@ fn endpoint_ms(options: &Value) -> Option<u64> {
         })
 }
 
+/// The held keys whose letting go ends the recording.
+fn finish_on_release(options: &Value) -> String {
+    let asked = options["finishOnRelease"].as_array();
+    let named: Vec<&str> = RELEASES
+        .into_iter()
+        .filter(|name| asked.is_some_and(|asked| asked.iter().any(|asked| asked == name)))
+        .collect();
+    named.join(",")
+}
+
 /// The helper and the pipe it lives by: it ends itself when the last writer, this process, is gone.
-fn open_helper(helper: &Path, folder: &Path, endpoint: Option<u64>) -> io::Result<(Child, File)> {
+fn open_helper(
+    helper: &Path,
+    folder: &Path,
+    endpoint: Option<u64>,
+    release: &str,
+) -> io::Result<(Child, File)> {
     fs::DirBuilder::new().mode(0o700).create(folder)?;
     for name in ["stdout", "stderr"] {
         File::create(folder.join(name))?;
@@ -173,6 +194,9 @@ fn open_helper(helper: &Path, folder: &Path, endpoint: Option<u64>) -> io::Resul
         .arg("--args");
     if let Some(endpoint) = endpoint {
         command.args(["--endpoint-ms", &endpoint.to_string()]);
+    }
+    if !release.is_empty() {
+        command.args(["--finish-on-release", release]);
     }
     for (flag, name) in [
         ("--stop-file", "stop"),
@@ -242,7 +266,14 @@ impl Heard {
 mod tests {
     use serde_json::json;
 
-    use super::{Heard, Said, end, endpoint_ms};
+    use super::{Heard, Said, end, endpoint_ms, finish_on_release};
+
+    #[test]
+    fn letting_go_of_known_keys_only_ends_a_recording() {
+        assert_eq!(finish_on_release(&json!(null)), "");
+        let asked = json!({ "finishOnRelease": ["option", "control", "control", "x,--stop-file"] });
+        assert_eq!(finish_on_release(&asked), "control,option");
+    }
 
     #[test]
     fn reads_whole_lines_as_they_arrive_and_says_why_it_ended() {

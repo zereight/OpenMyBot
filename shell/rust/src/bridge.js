@@ -24,13 +24,12 @@
   const never = () => () => {};
   const events = new Map();
   const event = (name) => events.get(name) ?? events.set(name, { listeners: new Set(), unheard: [] }).get(name);
-  Object.defineProperty(window, "__ombShellTell", {
-    value(name, told) {
-      const { listeners, unheard } = event(name);
-      if (!listeners.size) unheard.splice(0, 1, told);
-      for (const listener of listeners) listener(told);
-    },
-  });
+  const tell = (name, told) => {
+    const { listeners, unheard } = event(name);
+    if (!listeners.size) unheard.splice(0, 1, told);
+    for (const listener of listeners) listener(told);
+  };
+  Object.defineProperty(window, "__ombShellTell", { value: tell });
   const on = (name) => (listener) => {
     const { listeners, unheard } = event(name);
     listeners.add(listener);
@@ -55,9 +54,11 @@
   Object.defineProperty(window, "__ombShellSpeech", {
     value(kind, body) {
       const told = kind === "line" ? transcript(body) : body;
+      if (talk?.hears(kind, told)) return;
       for (const listener of heard[kind]) listener(told);
     },
   });
+  const listen = (options) => { transcript = createSpeechTranscript(); return ask("speechStart", options ?? null); };
   const hear = (kind) => (listener) => {
     heard[kind].add(listener);
     return () => heard[kind].delete(listener);
@@ -108,6 +109,7 @@
     // A page never learns where a file is. The shell hears it as the drag comes in, before the page is given the files.
     getPathForFile: (file) => dropping.find((path) => path.split("/").pop() === file.name.normalize("NFC") || path.endsWith(`/${file.name}`)) ?? "",
   };
+  const talk = dictates && app?.talk ? (__TALK__)({ ask, on, tell, listen }, app.talk) : null;
   const previews = () => typeof navigator.mediaDevices?.getDisplayMedia === "function";
   const capabilities = async () => {
     const told = await ask("capabilities");
@@ -148,6 +150,7 @@
   window.ogb = {
     ...desktop,
     ...beside,
+    ...talk?.bridge,
     beginScreenPreviewIntent: previews,
     platform: "darwin",
     confirm: (message) => ask("confirm", message),
@@ -167,9 +170,9 @@
     localControl: { status: absent("Local control"), enable: absent("Local control"), disable: absent("Local control"), retry: absent("Local control") },
     screenFrame: () => Promise.resolve(null),
     speechStart: dictates
-      ? (options) => { transcript = createSpeechTranscript(); return ask("speechStart", options ?? null); }
+      ? (options) => { talk?.pageListens(true); return listen(options); }
       : absent("Dictation"),
-    speechStop: () => (dictates ? ask("speechStop") : Promise.resolve()),
+    speechStop: () => { talk?.pageListens(false); return dictates ? ask("speechStop") : Promise.resolve(); },
     speechFinish: () => (dictates ? ask("speechFinish") : Promise.resolve()),
     onSpeechTranscript: hear("line"),
     onSpeechEnd: hear("end"),

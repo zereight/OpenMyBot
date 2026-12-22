@@ -25,6 +25,7 @@ mod saved_keys;
 mod server;
 mod speech;
 mod tailnet;
+mod talk;
 mod updater;
 mod views;
 mod window_place;
@@ -64,6 +65,10 @@ enum Wake {
     NotificationClicked(Option<(String, String)>),
     MenuChosen(menu::Chosen),
     View(ViewEvent),
+    TalkPressed,
+    TalkLoaded(u64),
+    TalkDrawn(u64, f64),
+    TalkFaded,
     AppTitled(String, String),
     LeftApp,
     Loaded,
@@ -321,6 +326,17 @@ fn main() {
         }
         NewWindowResponse::Deny
     });
+    let mut talk_box = resources
+        .as_deref()
+        .filter(|_| speech.is_some())
+        .and_then(|resources| talk::TalkBox::from(&resources.join("shell-tools")));
+    let mut talk_key = talk_box.as_ref().and_then(|_| {
+        talk::TalkKey::install(Prefs::of(&args.user_data), event_loop.create_proxy())
+            .inspect_err(|error| eprintln!("omb-shell: no talk shortcut: {error}"))
+            .ok()
+    });
+    let data_dir = std::env::var_os("OMB_DATA_DIR")
+        .map_or_else(|| args.home.join(".openmausbot"), PathBuf::from);
     let page_settings = resources
         .as_deref()
         .and_then(|_| page_settings::to_bring(&args.user_data));
@@ -328,6 +344,10 @@ fn main() {
         let mut told = desktop.prefs.for_the_page();
         told["version"] = serde_json::json!(bundle::version());
         told["updates"] = updater.is_some().into();
+        told["talk"] = talk_key
+            .as_ref()
+            .and_then(|key| desktop.talk(&data_dir, &key.state()))
+            .into();
         told
     });
     let wake = event_loop.create_proxy();
@@ -384,6 +404,7 @@ fn main() {
     let mut exit_code = 0;
     let (mut opens_again, mut loaded, mut zoom) = (false, false, 1.0);
     let mut links: Vec<String> = Vec::new();
+    let own_wake = event_loop.create_proxy();
     let mut views = Views::new(
         origin.clone(),
         args.user_data.clone(),
@@ -474,6 +495,36 @@ fn main() {
                     let _ = answers.send_event(Wake::Answered(script));
                 };
                 match (call.name(), &desktop) {
+                    ("talkPanel", _) => {
+                        if let Some(talk_box) = &mut talk_box {
+                            talk_box.render(call.argument(0).clone(), target, &own_wake);
+                        }
+                        run(&call.answered(&serde_json::Value::Null));
+                    }
+                    ("closeTalkPanel", _) => {
+                        if let Some(talk_box) = &mut talk_box {
+                            talk_box.close(&own_wake);
+                        }
+                        run(&call.answered(&serde_json::Value::Null));
+                    }
+                    ("showWindow", _) => {
+                        reveal(&window);
+                        run(&call.answered(&serde_json::Value::Null));
+                    }
+                    ("talkShortcut" | "setTalkShortcut", _) if talk_key.is_some() => {
+                        let changes = call.name() == "setTalkShortcut";
+                        let told = talk_key.as_mut().map(|key| {
+                            if changes {
+                                key.set(call.argument(0))
+                            } else {
+                                Ok(key.state())
+                            }
+                        });
+                        match told {
+                            Some(Err(why)) => run(&call.failed(&why)),
+                            told => run(&call.answered(&told.and_then(Result::ok).into())),
+                        }
+                    }
                     ("installUpdate", Some(_)) => {
                         let app = resources.as_deref().and_then(bundle::app);
                         let handed = updater
@@ -513,6 +564,9 @@ fn main() {
             Event::UserEvent(Wake::Answered(script)) => run(&script),
             Event::UserEvent(Wake::Loaded) => {
                 views.page_left();
+                if let Some(talk_box) = &mut talk_box {
+                    talk_box.close(&own_wake);
+                }
                 loaded = true;
                 for script in links.drain(..) {
                     run(&script);
@@ -531,6 +585,20 @@ fn main() {
                     zoom_to(&webview, &mut zoom, back);
                 }
             },
+            Event::UserEvent(Wake::TalkPressed) => {
+                run(&bridge::tell("talkPress", &serde_json::Value::Null));
+            }
+            Event::UserEvent(Wake::TalkLoaded(turn)) => {
+                if let Some(talk_box) = &mut talk_box {
+                    talk_box.loaded(turn, &own_wake);
+                }
+            }
+            Event::UserEvent(Wake::TalkDrawn(turn, height)) => {
+                if let Some(talk_box) = &talk_box {
+                    talk_box.drawn(turn, height);
+                }
+            }
+            Event::UserEvent(Wake::TalkFaded) => talk::faded(),
             Event::UserEvent(Wake::AppTitled(id, title)) => views.titled(&id, &title),
             Event::UserEvent(Wake::View(event)) => {
                 let (told, chat) = views.heard(event, &window);

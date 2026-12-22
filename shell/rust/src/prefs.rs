@@ -46,6 +46,52 @@ impl Prefs {
         })
     }
 
+    pub fn talks(&self) -> bool {
+        self.read().get("talkShortcut") != Some(&json!(false))
+    }
+
+    pub fn talk_key(&self) -> Option<String> {
+        self.read().get("talkKey")?.as_str().map(str::to_owned)
+    }
+
+    pub fn choose_talk(&self, on: Option<bool>, key: Option<&str>) -> io::Result<()> {
+        let mut saved = self.read();
+        if let Some(on) = on {
+            saved.insert("talkShortcut".to_owned(), json!(on));
+        }
+        if let Some(key) = key.filter(|key| crate::talk::is_key(key)) {
+            saved.insert("talkKey".to_owned(), json!(key));
+        }
+        self.write(saved)
+    }
+
+    /// The conversation asks from the talk box go to, for the server on this data folder.
+    pub fn quick_asks(&self, server: &str) -> Value {
+        let saved = self.read();
+        let chat = saved.get("quickAsks").map(|chats| &chats[server]);
+        chat.filter(|chat| is_chat(chat))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    pub fn keep_quick_asks(&self, server: &str, chat: &Value) -> io::Result<()> {
+        if !is_chat(chat) {
+            return Ok(());
+        }
+        let mut saved = self.read();
+        let chats = saved.entry("quickAsks").or_insert_with(|| json!({}));
+        if !chats.is_object() {
+            *chats = json!({});
+        }
+        chats[server] = json!({ "botId": chat["botId"], "threadId": chat["threadId"] });
+        self.write(saved)
+    }
+
+    pub fn language(&self) -> Option<String> {
+        let language = self.read().get("language")?.as_str()?.to_owned();
+        (!language.is_empty() && is_language(&language)).then_some(language)
+    }
+
     pub fn usage_data_refused(&self) -> bool {
         self.read().get("analytics") == Some(&json!(false))
     }
@@ -90,6 +136,17 @@ impl Prefs {
         seen.push(json!(id));
         self.write(saved)
     }
+}
+
+fn is_chat(chat: &Value) -> bool {
+    ["botId", "threadId"].iter().all(|part| {
+        chat[part].as_str().is_some_and(|id| {
+            (1..=128).contains(&id.len())
+                && id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+        })
+    })
 }
 
 /// "" is a choice too: follow the system.
@@ -143,6 +200,34 @@ mod tests {
             saved,
             json!({ "analytics": false, "quickAsks": { "a": 1 }, "seen": ["x", "whats-new-2026-12"], "language": "pt-br" })
         );
+    }
+
+    #[test]
+    fn keeps_the_talk_boxs_choices_beside_the_others() {
+        let folder = std::env::temp_dir().join(format!("omb-shell-talk-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(
+            folder.join("desktop-prefs.json"),
+            r#"{"quickAsks":{"/a":{"botId":"b","threadId":"t"},"/odd":{"botId":"../b"}}}"#,
+        )
+        .unwrap();
+        let prefs = Prefs::of(&folder);
+        assert!(prefs.talks() && prefs.talk_key().is_none());
+        assert_eq!(
+            prefs.quick_asks("/a"),
+            json!({ "botId": "b", "threadId": "t" })
+        );
+        assert_eq!(prefs.quick_asks("/odd"), Value::Null);
+        assert_eq!(prefs.quick_asks("/c"), Value::Null);
+        prefs.choose_talk(Some(false), Some("space")).unwrap();
+        assert!(!prefs.talks() && prefs.talk_key().is_none());
+        prefs.choose_talk(None, Some("opt-shift-space")).unwrap();
+        assert_eq!(prefs.talk_key().as_deref(), Some("opt-shift-space"));
+        prefs
+            .keep_quick_asks("/c", &json!({ "botId": "x", "threadId": "y" }))
+            .unwrap();
+        assert_eq!(prefs.quick_asks("/a")["botId"], "b");
+        assert_eq!(prefs.quick_asks("/c")["threadId"], "y");
     }
 
     #[test]

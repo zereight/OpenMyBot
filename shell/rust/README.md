@@ -56,6 +56,8 @@ it says why in a dialog. The app is not notarized, so it is for the Mac that bui
   browser is streamed or run by the server; asked for a pane of its own, the shell says it has none.
 - The USB phone panel runs the desktop app's own script once per question.
 - `openmausbot:` links to chats, bots, apps and GitHub packages open here when macOS picks this app for them.
+- The talk shortcut (⌃⌥Space unless chosen otherwise) works from any app: hold it, speak, let go. The box and the asking
+  are the desktop app's own code (`electron/talk-*.mjs`), run by the main window's page, which goes on while hidden.
 - With "Use this computer as an always-on home" turned on in the desktop app, the computer stays awake on power.
 
 ## The port is the shell's
@@ -211,7 +213,7 @@ computer hears.
 
 ## What it does not do yet
 
-- The rest of the desktop bridge (`window.ogb`): no talk shortcut, Point and ask; nothing of a MausBot account, a
+- The rest of the desktop bridge (`window.ogb`): no Point and ask; nothing of a MausBot account, a
   Cloud, an organization or another server. A notification has no picture of its bot.
 - Allowing the browser extension to sign in, which the server takes only from the desktop app's main process. The window
   sees the requests and can deny them.

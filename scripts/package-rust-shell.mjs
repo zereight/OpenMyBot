@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { parse } from "yaml";
+import { talkPanelHtml } from "../electron/talk-panel.mjs";
 
 const HELP = `Usage: node scripts/package-rust-shell.mjs [--identity <name>] [--out <folder>] [--dry-run]
 
@@ -93,6 +94,16 @@ for (const { from, to } of copies) {
   cpSync(from, to, { recursive: true, verbatimSymlinks: true });
 }
 chmodSync(join(contents, "MacOS", "omb-shell"), 0o755);
+const icon = join(resources, "shell-tools", "talk-icon.png");
+execFileSync("sips", ["-Z", "56", join(repo, "electron", "resources", "app-icon.png"), "--out", icon], { stdio: "ignore" });
+writeFileSync(join(resources, "shell-tools", "talk-panel.html"), talkPanelHtml(readFileSync(icon, "base64")));
+rmSync(icon);
+const locales = join(repo, "src", "locales");
+const nativeWords = (name) => Object.fromEntries(Object.entries(JSON.parse(readFileSync(join(locales, name), "utf8"))).filter(([key]) => /^native\.(talk|point)\./.test(key)));
+const english = nativeWords("en.json");
+writeFileSync(join(resources, "shell-tools", "texts.json"), JSON.stringify(Object.fromEntries(readdirSync(locales)
+  .filter((name) => name.endsWith(".json") && name !== "source-hashes.json")
+  .map((name) => [name.slice(0, -5), { ...english, ...nativeWords(name) }]))));
 const commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
 writeFileSync(join(resources, "build.json"), JSON.stringify({ checkout: repo, commit }));
 writeFileSync(join(contents, "Info.plist"), `<?xml version="1.0" encoding="UTF-8"?>

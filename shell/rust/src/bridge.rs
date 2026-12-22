@@ -10,7 +10,7 @@ use tao::{platform::macos::WindowExtMacOS, window::Window};
 
 use crate::{
     bundle, computer, desktop::Desktop, links, microphone, notifications,
-    notifications::Notifications, phone_link::PhoneLink, speech::Speech,
+    notifications::Notifications, phone_link::PhoneLink, speech::Speech, talk,
 };
 
 const CONFIRM_LIMIT: usize = 4096;
@@ -241,6 +241,7 @@ pub fn script(
             "__PAGE_SETTINGS__",
             &page_settings.unwrap_or(&Value::Null).to_string(),
         )
+        .replace("__TALK__", &talk::script())
         .replace("__DICTATES__", &dictates.to_string())
         .replace("__PHONES__", &phones.to_string())
         .replace(
