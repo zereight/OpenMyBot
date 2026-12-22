@@ -379,16 +379,19 @@ impl Server {
                 self.keep_words(turn, heard)?;
                 let name: String = name.chars().take(80).collect();
                 let mut tool = Map::new();
-                tool.insert("name".into(), tool_text::redact(&name).into());
+                tool.insert("name".into(), turn.plan.held.redact(&name).into());
                 if let Some(spoken) = tool_text::spoken(&name) {
                     tool.insert("spoken".into(), spoken.into());
                 }
                 let mut event = json!({ "itemType": "tool", "itemId": call, "title": name });
-                if let Some(summary) = args.and_then(tool_text::command_summary) {
-                    tool.insert("summary".into(), tool_text::redact(&summary).into());
+                if let Some(summary) =
+                    args.and_then(|args| tool_text::command_summary(&turn.plan.held, args))
+                {
+                    tool.insert("summary".into(), turn.plan.held.redact(&summary).into());
                     event["summary"] = summary.into();
                 }
-                if let Some(input) = args.and_then(tool_text::preview) {
+                if let Some(input) = args.and_then(|args| tool_text::preview(&turn.plan.held, args))
+                {
                     tool.insert("input".into(), input.as_str().into());
                     event["input"] = input.into();
                 }
@@ -405,7 +408,7 @@ impl Server {
                 heard.calls.insert(call.to_owned(), (id, tool));
             }
             Said::ToolEnded { call, ok, result } => {
-                let output = result.and_then(tool_text::preview);
+                let output = result.and_then(|result| tool_text::preview(&turn.plan.held, result));
                 let mut event = json!({ "itemType": "tool", "itemId": call, "ok": ok });
                 if let Some(output) = &output {
                     event["output"] = output.as_str().into();
@@ -431,7 +434,7 @@ impl Server {
             return Ok(());
         }
         let item = item.unwrap_or_else(|| format!("text-{}", engine::uuid()));
-        let words = tool_text::redact(&words);
+        let words = turn.plan.held.redact(&words);
         self.runtime(
             turn,
             "item.completed",
@@ -476,7 +479,7 @@ impl Server {
             let mut message = row("bot", "activity", parent.as_deref());
             message.insert(
                 "tool".into(),
-                json!({ "name": tool_text::redact(&format!("error: {why}")), "ok": false }),
+                json!({ "name": turn.plan.held.redact(&format!("error: {why}")), "ok": false }),
             );
             message.insert("turnId".into(), turn.id.as_str().into());
             message.insert("requestMessageId".into(), turn.asked.as_str().into());

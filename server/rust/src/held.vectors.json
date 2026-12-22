@@ -1,0 +1,94 @@
+{
+ "key": "1111111111111111111111111111111111111111111111111111111111111111",
+ "sealed": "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",
+ "texts": [
+  {
+   "input": "<p@ss word!'()~*<&>\"\\>",
+   "redacted": "<••••••>"
+  },
+  {
+   "input": "<p@ss word!'()~*<&>\\\"\\\\>",
+   "redacted": "<••••••>"
+  },
+  {
+   "input": "<p@ss word!&#39;()~*&lt;&amp;&gt;&quot;\\>",
+   "redacted": "<••••••>"
+  },
+  {
+   "input": "<p%40ss%20word!'()~*%3C%26%3E%22%5C>",
+   "redacted": "<••••••>"
+  },
+  {
+   "input": "<p%40ss+word!'()~*%3C%26%3E%22%5C>",
+   "redacted": "<••••••>"
+  },
+  {
+   "input": "<p%40ss+word%21%27%28%29%7E*%3C%26%3E%22%5C>",
+   "redacted": "<••••••>"
+  },
+  {
+   "input": "<한글 비밀번호 😀>",
+   "redacted": "<••••••>"
+  },
+  {
+   "input": "<%ED%95%9C%EA%B8%80%20%EB%B9%84%EB%B0%80%EB%B2%88%ED%98%B8%20%F0%9F%98%80>",
+   "redacted": "<••••••>"
+  },
+  {
+   "input": "<%ED%95%9C%EA%B8%80+%EB%B9%84%EB%B0%80%EB%B2%88%ED%98%B8+%F0%9F%98%80>",
+   "redacted": "<••••••>"
+  },
+  {
+   "input": "<abcd>",
+   "redacted": "<••••••>"
+  },
+  {
+   "input": "<abcdefgh>",
+   "redacted": "<••••••>"
+  },
+  {
+   "input": "<abcdefgh-longer>",
+   "redacted": "<••••••>"
+  },
+  {
+   "input": "<JBSWY3DPEHPK3PXP>",
+   "redacted": "<••••••>"
+  },
+  {
+   "input": "<secret-value-one>",
+   "redacted": "<••••••>"
+  },
+  {
+   "input": "<github-token-value>",
+   "redacted": "<••••••>"
+  },
+  {
+   "input": "<onepassword-token>",
+   "redacted": "<••••••>"
+  },
+  {
+   "input": "<bitwarden-client>",
+   "redacted": "<••••••>"
+  },
+  {
+   "input": "<bitwarden-password>",
+   "redacted": "<••••••>"
+  },
+  {
+   "input": "<bws-access-token>",
+   "redacted": "<••••••>"
+  },
+  {
+   "input": "nothing here",
+   "redacted": "nothing here"
+  },
+  {
+   "input": "ab abc cd",
+   "redacted": "ab abc cd"
+  },
+  {
+   "input": "both abcdefgh-longer and abcdefgh",
+   "redacted": "both •••••• and ••••••"
+  }
+ ]
+}

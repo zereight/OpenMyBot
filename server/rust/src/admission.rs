@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 use crate::engine::{self, Launch};
+use crate::held::Held;
 use crate::{prompt, sessions, stored};
 
 const CONFIG: [&str; 3] = ["instances", "language", "profile"];
@@ -59,6 +60,7 @@ const THREAD: [&str; 18] = [
 
 pub struct Plan {
     pub instance: String,
+    pub held: Held,
     pub launch: Launch,
 }
 
@@ -94,8 +96,7 @@ fn full(value: &Value, what: &str) -> Result<(), String> {
 }
 
 /// What the Node server masks by value, which this server cannot open.
-const HELD: [&str; 4] = [
-    "logins.json.enc",
+const HELD: [&str; 3] = [
     "member-secrets.json.enc",
     "email.json.enc",
     "boat-sign-in.json",
@@ -196,6 +197,7 @@ pub fn plan(data: &Path, bot: &Value, thread: &str, spoken: bool) -> Result<Plan
     system.push_str(&prompt::notes(&folder, &sessions::today())?);
     Ok(Plan {
         instance: instance.to_owned(),
+        held: Held::read(data)?,
         launch: Launch {
             cli: entry["config"]["cli"].as_str().unwrap_or("pi").to_owned(),
             agent_dir: engine::agent_dir(data, instance, &environment)?,

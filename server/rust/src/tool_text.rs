@@ -1,13 +1,14 @@
 //! What a tool call leaves in the conversation (server/tool-summary.ts, redactSecrets in server/redact.ts and
 //! narrateTool in server/tts/speech-text.ts). Security: everything is masked before it is cut, so half a key never
-//! slips past the shapes redaction knows. Held secrets are not known here; `admission` refuses a folder that has any.
+//! slips past the shapes redaction knows.
 
 use std::sync::LazyLock;
 
 use omb_gate::json::{cut_at, is_js_space, utf16_len};
-pub use omb_gate::redact::redact_secrets_in_text as redact;
 use regress::Regex;
 use serde_json::{Map, Value};
+
+use crate::held::Held;
 
 const SUMMARY_MAX: usize = 200;
 const ERROR_MAX: usize = 500;
@@ -47,14 +48,18 @@ fn replace(text: &str, pattern: &Regex, with: impl Fn(&regress::Match) -> String
     out
 }
 
-fn cut(text: &str, limit: usize) -> String {
-    cut_at(trimmed(&redact(text)), limit).to_owned()
+fn cut(held: &Held, text: &str, limit: usize) -> String {
+    cut_at(trimmed(&held.redact(text)), limit).to_owned()
 }
 
 /// The one line a shell command is shown as.
-pub fn command_summary(args: &Value) -> Option<String> {
+pub fn command_summary(held: &Held, args: &Value) -> Option<String> {
     let command = args.get("command")?.as_str()?;
-    Some(cut(&replace(command, &BREAKS, |_| " ".into()), SUMMARY_MAX))
+    Some(cut(
+        held,
+        &replace(command, &BREAKS, |_| " ".into()),
+        SUMMARY_MAX,
+    ))
 }
 
 fn structured(text: &str) -> Option<Value> {
@@ -93,13 +98,13 @@ fn secret_keys_out(item: &Value, depth: usize) -> Value {
 }
 
 /// A failed call's error is the cause the model must read, so it is kept where the rest is left out.
-fn error_text(value: &Value) -> String {
+fn error_text(held: &Held, value: &Value) -> String {
     let parsed = value.as_str().and_then(structured);
     let text = match parsed.as_ref().unwrap_or(value) {
         Value::String(text) => text.clone(),
-        other => pretty(&redact_values(&secret_keys_out(other, 0), 0), None),
+        other => pretty(&redact_values(held, &secret_keys_out(other, 0), 0), None),
     };
-    cut(&text, ERROR_MAX)
+    cut(held, &text, ERROR_MAX)
 }
 
 fn find_error(members: &Map<String, Value>, depth: usize) -> Option<&Value> {
@@ -118,19 +123,20 @@ fn find_error(members: &Map<String, Value>, depth: usize) -> Option<&Value> {
     shown().find_map(|(_, child)| find_error(child.as_object()?, depth + 1))
 }
 
-struct Budget {
+struct Budget<'a> {
+    held: &'a Held,
     items: i32,
     text: usize,
 }
 
-impl Budget {
+impl Budget<'_> {
     fn bounded(&mut self, item: &Value, depth: usize) -> Value {
         self.items -= 1;
         if self.items < 0 || depth > 6 {
             return match item.as_object().and_then(|members| find_error(members, 0)) {
                 Some(error) => {
                     let mut left = Map::new();
-                    left.insert("error".into(), error_text(error).into());
+                    left.insert("error".into(), error_text(self.held, error).into());
                     left.insert("…".into(), OMITTED.into());
                     left.into()
                 }
@@ -172,7 +178,7 @@ impl Budget {
                     let child = if SECRET_KEY.find(key).is_some() {
                         "[redacted]".into()
                     } else if is_error(key, child) {
-                        error_text(child).into()
+                        error_text(self.held, child).into()
                     } else if binary && child.is_string() {
                         "[binary content omitted]".into()
                     } else {
@@ -190,17 +196,17 @@ impl Budget {
     }
 }
 
-fn masked_if_secret(name: &str, value: &str) -> String {
+fn masked_if_secret(held: &Held, name: &str, value: &str) -> String {
     if SECRET_NAME.find(name).is_some() {
         omb_gate::redact::mask(value)
     } else {
-        redact(value)
+        held.redact(value)
     }
 }
 
-fn redact_values(input: &Value, depth: usize) -> Value {
+fn redact_values(held: &Held, input: &Value, depth: usize) -> Value {
     match input {
-        Value::String(text) => redact(text).into(),
+        Value::String(text) => held.redact(text).into(),
         Value::Array(items) if depth <= 12 => items
             .iter()
             .map(|item| {
@@ -208,10 +214,10 @@ fn redact_values(input: &Value, depth: usize) -> Value {
                 match (named, item.get("value").and_then(Value::as_str)) {
                     (Some(name), Some(value)) => {
                         let mut entry = item.clone();
-                        entry["value"] = masked_if_secret(name, value).into();
+                        entry["value"] = masked_if_secret(held, name, value).into();
                         entry
                     }
-                    _ => redact_values(item, depth + 1),
+                    _ => redact_values(held, item, depth + 1),
                 }
             })
             .collect(),
@@ -222,7 +228,7 @@ fn redact_values(input: &Value, depth: usize) -> Value {
                     Some(text) if SECRET_NAME.find(key).is_some() => {
                         omb_gate::redact::mask(text).into()
                     }
-                    _ => redact_values(value, depth + 1),
+                    _ => redact_values(held, value, depth + 1),
                 };
                 (key.clone(), value)
             })
@@ -271,12 +277,13 @@ fn pretty(value: &Value, indent: Option<&str>) -> String {
 }
 
 /// The arguments or the result of a call, as the conversation keeps them.
-pub fn preview(value: &Value) -> Option<String> {
+pub fn preview(held: &Held, value: &Value) -> Option<String> {
     let mut budget = Budget {
+        held,
         items: 200,
         text: 256_000,
     };
-    let safe = redact_values(&budget.bounded(value, 0), 0);
+    let safe = redact_values(held, &budget.bounded(value, 0), 0);
     let text = match safe {
         Value::String(text) => text,
         other => pretty(&other, Some("")),
@@ -346,7 +353,7 @@ mod tests {
     #[test]
     fn a_text_past_the_budget_is_left_out() {
         let input = serde_json::json!({ "big": "z".repeat(256_001), "next": "kept" });
-        let kept = preview(&input).unwrap();
+        let kept = preview(&Held::default(), &input).unwrap();
         assert!(kept.contains("[large content omitted]") && kept.contains("kept"));
     }
 
@@ -357,12 +364,12 @@ mod tests {
         for case in cases {
             let input = &case["input"];
             assert_eq!(
-                preview(input).as_deref(),
+                preview(&Held::default(), input).as_deref(),
                 case["preview"].as_str(),
                 "{input}"
             );
             assert_eq!(
-                command_summary(input).as_deref(),
+                command_summary(&Held::default(), input).as_deref(),
                 case["summary"].as_str(),
                 "{input}"
             );
