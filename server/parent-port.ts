@@ -83,8 +83,9 @@ type ChildChannel = {
 };
 
 export interface HandedConnections {
-  /** From here on the shell accepts connections and each one is handed to `accept`. */
-  serve(accept: (connection: Socket) => void): void;
+  /** From here on the shell accepts connections and each one is handed to `accept`; `fromWindow` is one the shell's own
+   * window made, which the shell knows from the kernel and no caller can claim. */
+  serve(accept: (connection: Socket, fromWindow: boolean) => void): void;
 }
 
 /** Node's child channel as the desktop port and the source of the server's connections, claimed once by the server a
@@ -99,12 +100,12 @@ export function claimChildChannel(
   const send = child.send?.bind(child);
   if (!named || !send) return undefined;
   child.once("disconnect", shellGone);
-  let accept = (connection: Socket) => { connection.destroy(); };
+  let accept: Parameters<HandedConnections["serve"]>[0] = (connection) => { connection.destroy(); };
   return {
     port: {
       on(_event, listener) {
         child.on("message", (data, handle) => {
-          if (handle) accept(handle);
+          if (handle) accept(handle, (data as { window?: unknown }).window === true);
           else listener({ data });
         });
       },

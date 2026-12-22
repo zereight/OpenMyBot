@@ -1374,6 +1374,7 @@ dependencies = [
  "base64",
  "cbc",
  "libc",
+ "objc2",
  "pbkdf2",
  "rfd",
  "security-framework",

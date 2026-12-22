@@ -2,9 +2,11 @@ import type { IncomingMessage } from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Socket } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
+  acceptWindowConnection,
   mausbotMayReach,
   acceptLegacyOrigins,
   BROWSER_SIGN_IN,
@@ -351,6 +353,30 @@ describe("resolveRequestAuth", () => {
     expect(resolve({ host: "bots.example.com", authorization: `Bearer ${client.token}` }, path)).toMatchObject({ auth: null, status: 403 });
     const owner = sessions.issue({ label: "owner", scopes: ["admin", "client"] });
     expect(resolve({ host: "bots.example.com", authorization: `Bearer ${owner.token}` }, path).auth).toMatchObject({ kind: "session", scopes: ["admin", "client"] });
+  });
+
+  it("takes the app's own pages on the Rust shell's window for the desktop owner, and no other page or caller", () => {
+    const page = { host: "127.0.0.1:8799", "sec-fetch-site": "same-origin", "sec-fetch-dest": "empty" };
+    const ask = (headers: Record<string, string>, windows: boolean, remoteAddress = "127.0.0.1") => {
+      const asked = request(headers, "POST");
+      const socket = { remoteAddress, remoteFamily: "IPv4" } as unknown as Socket;
+      if (windows) acceptWindowConnection(socket);
+      return resolveRequestAuth(Object.assign(asked, { socket }), {
+        sessions, cookieName, streamPath: "/api/events", url: new URL("/api/bots", "http://x"), loopbackMutationToken: "desktop-secret",
+      }).auth;
+    };
+    expect(ask(page, true)).toEqual({ kind: "loopback", scopes: ["admin", "client"], desktopViewer: true });
+    expect(ask({ ...page, "sec-fetch-site": "none" }, true)).toMatchObject({ desktopViewer: true });
+    expect(ask(page, false)).toBeNull();
+    for (const other of [
+      { ...page, "sec-fetch-site": "same-site" },
+      { ...page, "sec-fetch-site": "cross-site" },
+      { ...page, origin: "http://127.0.0.1:3000" },
+      { ...page, host: "evil.example" },
+      { ...page, "x-forwarded-for": "127.0.0.1" },
+      { host: "127.0.0.1:8799" },
+    ]) expect(ask(other, true), JSON.stringify(other)).toBeNull();
+    expect(ask(page, true, "192.168.0.9")).toBeNull();
   });
 
   it("treats a request the companion carries for a web session as remote: only its own session counts", () => {

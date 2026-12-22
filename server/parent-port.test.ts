@@ -205,12 +205,14 @@ describe("a shell's child channel", () => {
     expect(early.destroy).toHaveBeenCalledTimes(1);
     expect(sent).toEqual([]);
 
-    const accepted: Socket[] = [];
-    connections.serve((one) => accepted.push(one));
+    const accepted: Array<[Socket, boolean]> = [];
+    connections.serve((one, fromWindow) => accepted.push([one, fromWindow]));
     expect(sent).toEqual([{ type: "openmausbot:serving" }]);
     const handed = connection();
     listeners[0]({ type: "openmausbot:connection" }, handed);
-    expect(accepted).toEqual([handed]);
+    const windows = connection();
+    listeners[0]({ type: "openmausbot:connection", window: true }, windows);
+    expect(accepted).toEqual([[handed, false], [windows, true]]);
     expect(handed.destroy).not.toHaveBeenCalled();
     expect(heard).toEqual([]);
   });

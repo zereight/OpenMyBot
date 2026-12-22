@@ -32,6 +32,19 @@ exactly as when it accepts connections itself. Connections that arrive while the
 - Addresses the server opens for itself (a tailnet address, a home network address, the tunnel socket) are still its
   own listeners.
 
+## The window is the owner
+
+The shell marks each connection its own window made as it hands it over, and the server takes a request on such a
+connection for the desktop owner's when the browser says it came from the server's own page. There is no cookie, header
+or token for it: every request of a web view leaves from one WebKit process, the web view says which
+(`_networkProcessIdentifier`), and the kernel says whether that process, run from the system's own copy, holds the other
+end of the connection.
+
+- Another site's page in a frame shares the connections but is not the server's own page, so it is refused.
+- A program on this computer that sends the same headers is refused: the connection is its own.
+- When WebKit replaces the process, the shell asks for the new one at the next connection.
+- `_networkProcessIdentifier` is not a public API. On a macOS without it the shell says so and does not start.
+
 ## Trying it on your own data
 
 ```sh
@@ -133,9 +146,8 @@ computer hears.
    to it is the owner capability, 32 random bytes made for this run. From then on the server lets a local program
    change something only when it presents that capability, so a `curl` from a bot's shell is refused where it was
    let through. Then it waits for `/api/health` to answer as OpenMyBot.
-2. Signs the window in: asks the server for a pairing code with the capability, redeems it for a session cookie, and
-   puts that cookie in the web view before the first page loads. The page never holds the capability. A cookie left by an earlier run is sent along, so the server replaces
-   that session instead of keeping both.
+2. Makes the window the desktop owner, as the desktop app's window is; see The window is the owner. A session cookie an
+   earlier version of the shell left in the web view is removed first, since a session would count before the owner.
 3. Loads the UI with a small `window.ogb`, put only in the window's own frame on the server's own pages. A call is
    answered only when the frame that sent it is one of the server's pages.
 
@@ -161,11 +173,8 @@ computer hears.
 ## What it does not do yet
 
 - The rest of the desktop bridge (`window.ogb`): no updater, tray, companion, dictation, screen preview.
-- The window is a session, not the desktop owner, so what the server grants only to the app's own window is off:
-  the terminal sign-in for Claude, the browser extension's sign-in list.
-  The desktop app is the owner by a header its browser adds to every request to the server, below the page's own
-  scripts (`electron/server-session.mjs`). WKWebView gives no place to add one to the page's requests, and a script
-  that added it would hand the capability to the page, so this needs another proof from the server's side.
+- Allowing the browser extension to sign in, which the server takes only from the desktop app's main process. The window
+  sees the requests and can deny them.
 - What the server asks its desktop parent for is named on standard error and left unanswered, apart from the cloud
   computer sign-in store and a phone's secret: the browser pane, the sign-in import from your own browsers.
 - No keychain item, and so no store, is made where the desktop app left none.

@@ -538,6 +538,7 @@ import {
   parseCookies,
   serializeSessionCookie,
   sessionCookieName, ownerOrAdmin, acceptLegacyOrigins,
+  acceptWindowConnection,
 } from "./request-auth.ts";
 import { cookieMaxAgeSeconds, SessionRegistry, type SessionRecord } from "./sessions.ts"; import { createPairingCode } from "./routes/pairing-code.ts"; import type { PairingErrorCode } from "../shared/pairing-code.ts";
 import { ThreadStarters } from "./thread-starters.ts"; import { createConversationShares } from "./host/conversation-shares.ts"; import { createTeamMemorySaves } from "./host/team-memory-saves.ts"; import { createConversationSharing } from "./routes/conversation-share.ts";
@@ -14588,7 +14589,10 @@ const serving = async () => {
   moveFreeze.hold(() => memoryUpkeep.start(), () => memoryUpkeep.stop());
 };
 if (handedConnections) {
-  handedConnections.serve((connection) => server.emit("connection", connection));
+  handedConnections.serve((connection, fromWindow) => {
+    if (fromWindow) acceptWindowConnection(connection);
+    server.emit("connection", connection);
+  });
   void serving();
 } else server.listen(PORT, LISTEN_HOST, serving);
 

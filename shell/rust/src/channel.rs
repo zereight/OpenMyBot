@@ -20,6 +20,33 @@ use serde_json::{Value, json};
 
 pub const OWNER_HEADER: &str = "X-OpenMausBot-Desktop-Owner";
 
+/// The server's port, held by the shell, and which connections to it the shell's own window made.
+pub struct Arrivals<F> {
+    connections: TcpListener,
+    made_by_window: F,
+}
+
+impl<F: Fn(&TcpStream) -> bool> Arrivals<F> {
+    pub fn bind(port: u16, made_by_window: F) -> io::Result<Self> {
+        let host = if std::env::var("OMB_LAN").is_ok_and(|lan| lan == "1") {
+            "0.0.0.0"
+        } else {
+            "127.0.0.1"
+        };
+        let connections = TcpListener::bind((host, port)).map_err(|error| {
+            io::Error::new(error.kind(), format!("port {port} on {host}: {error}"))
+        })?;
+        Ok(Self {
+            connections,
+            made_by_window,
+        })
+    }
+
+    pub fn port(&self) -> io::Result<u16> {
+        self.connections.local_addr().map(|bound| bound.port())
+    }
+}
+
 pub struct Channel {
     ours: UnixStream,
     theirs: OwnedFd,
@@ -57,12 +84,12 @@ impl Channel {
         &self.owner_token
     }
 
-    /// `connections` is the server's own port: once the server says it serves, each connection accepted there is handed
-    /// to it unread. `boat_store` reads or keeps the cloud computer sign-in; `first` is what the server is told right after the owner capability; `save_phone_secret` keeps a secret a paired
+    /// `arrivals` is the server's own port: once the server says it serves, each connection accepted there is handed
+    /// to it unread, marked when the shell's window made it. `boat_store` reads or keeps the cloud computer sign-in; `first` is what the server is told right after the owner capability; `save_phone_secret` keeps a secret a paired
     /// phone sealed for this computer, named by its target, and says why when it could not.
     pub fn start(
         self,
-        connections: TcpListener,
+        arrivals: Arrivals<impl Fn(&TcpStream) -> bool + Send + 'static>,
         boat_store: impl Fn(BoatAsk) -> Result<Option<String>, ()> + Send + 'static,
         first: Vec<Value>,
         save_phone_secret: impl Fn(&str, &str) -> Result<(), String> + Send + 'static,
@@ -99,7 +126,7 @@ impl Channel {
         let handing = server.clone();
         let handed = Arc::new(Mutex::new(VecDeque::<TcpStream>::new()));
         let received = handed.clone();
-        let mut connections = Some(connections);
+        let mut arrivals = Some(arrivals);
         thread::spawn(move || {
             let _closed = closed;
             for line in BufReader::new(ours).lines().map_while(Result::ok) {
@@ -109,14 +136,23 @@ impl Channel {
                         continue;
                     }
                     Some(FromNode::Serving) => {
-                        if let Some(connections) = connections.take() {
+                        if let Some(Arrivals {
+                            connections,
+                            made_by_window,
+                        }) = arrivals.take()
+                        {
                             let (server, handed) = (handing.clone(), handed.clone());
                             thread::spawn(move || {
                                 for connection in connections.incoming().map_while(Result::ok) {
+                                    let line = if made_by_window(&connection) {
+                                        WINDOWS_CONNECTION
+                                    } else {
+                                        HANDED_CONNECTION
+                                    };
                                     let server = server.lock().unwrap();
                                     let descriptor = connection.as_raw_fd();
                                     handed.lock().unwrap().push_back(connection);
-                                    if hand_over(&server, descriptor).is_err() {
+                                    if hand_over(&server, descriptor, line).is_err() {
                                         return;
                                     }
                                 }
@@ -194,10 +230,13 @@ fn from_node(line: &str) -> Option<FromNode> {
 const HANDED_CONNECTION: &[u8] =
     b"{\"cmd\":\"NODE_HANDLE\",\"type\":\"net.Socket\",\"msg\":{\"type\":\"openmausbot:connection\"}}\n";
 
-fn hand_over(mut server: &UnixStream, descriptor: RawFd) -> io::Result<()> {
+const WINDOWS_CONNECTION: &[u8] =
+    b"{\"cmd\":\"NODE_HANDLE\",\"type\":\"net.Socket\",\"msg\":{\"type\":\"openmausbot:connection\",\"window\":true}}\n";
+
+fn hand_over(mut server: &UnixStream, descriptor: RawFd, text: &[u8]) -> io::Result<()> {
     let mut line = libc::iovec {
-        iov_base: HANDED_CONNECTION.as_ptr() as *mut libc::c_void,
-        iov_len: HANDED_CONNECTION.len(),
+        iov_base: text.as_ptr() as *mut libc::c_void,
+        iov_len: text.len(),
     };
     let space = unsafe { libc::CMSG_SPACE(size_of::<libc::c_int>() as u32) } as usize;
     let mut attached = vec![0u8; space];
@@ -217,7 +256,7 @@ fn hand_over(mut server: &UnixStream, descriptor: RawFd) -> io::Result<()> {
     if sent < 0 {
         return Err(io::Error::last_os_error());
     }
-    server.write_all(&HANDED_CONNECTION[sent as usize..])
+    server.write_all(&text[sent as usize..])
 }
 
 const RETRY_DID_NOT_MATCH: &str = "The credential save retry did not match";
@@ -362,16 +401,17 @@ fn asked(line: &str) -> String {
 mod tests {
     use std::{
         io::{BufRead, BufReader, Read, Write},
-        net::{TcpListener, TcpStream},
+        net::TcpStream,
         os::unix::net::UnixStream,
         process::{Command, Stdio},
+        sync::atomic::{AtomicBool, Ordering},
         thread,
         time::Duration,
     };
 
     use serde_json::{Value, json};
 
-    use super::{BoatAsk, Channel, Kept, asked, boat_store_answer, phone_save_request};
+    use super::{Arrivals, BoatAsk, Channel, Kept, asked, boat_store_answer, phone_save_request};
 
     #[test]
     fn tells_the_server_about_this_computer_at_start_and_again_only_when_it_changes() {
@@ -387,7 +427,7 @@ mod tests {
         let last = running.clone();
         let token = channel
             .start(
-                TcpListener::bind("127.0.0.1:0").unwrap(),
+                Arrivals::bind(0, |_: &_| false).unwrap(),
                 |_: BoatAsk| Ok(None),
                 vec![json!({ "type": "first" })],
                 |_, _| Ok(()),
@@ -420,9 +460,13 @@ mod tests {
         import { createServer } from "node:http";
         const { handedConnections } = await import(process.env.PARENT_PORT);
         const server = createServer((request, answer) => {
-          request.resume().on("end", () => answer.end(`${request.url} from ${request.socket.remotePort} listening ${server.listening}`));
+          request.resume().on("end", () => answer.end(`${request.url} from ${request.socket.remotePort} window ${windows.has(request.socket)} listening ${server.listening}`));
         });
-        handedConnections.serve((connection) => server.emit("connection", connection));
+        const windows = new WeakSet();
+        handedConnections.serve((connection, fromWindow) => {
+          if (fromWindow) windows.add(connection);
+          server.emit("connection", connection);
+        });
     "#;
 
     fn answer(connection: &mut TcpStream) -> String {
@@ -442,8 +486,10 @@ mod tests {
     #[test]
     fn hands_node_each_connection_unread_so_the_server_sees_the_caller_itself() {
         let channel = Channel::open().unwrap();
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap();
+        let first = AtomicBool::new(true);
+        let arrivals =
+            Arrivals::bind(0, move |_: &_| first.swap(false, Ordering::Relaxed)).unwrap();
+        let port = ("127.0.0.1", arrivals.port().unwrap());
         let mut node = Command::new("node");
         node.args(["--input-type=module", "-e", SERVES_WHAT_IT_IS_HANDED])
             .env(
@@ -455,7 +501,7 @@ mod tests {
         let mut node = node.spawn().unwrap();
         channel
             .start(
-                listener,
+                arrivals,
                 |_: BoatAsk| Ok(None),
                 vec![],
                 |_, _| Ok(()),
@@ -474,14 +520,14 @@ mod tests {
             .unwrap();
         assert_eq!(
             answer(&mut caller),
-            format!("/first from {from} listening false")
+            format!("/first from {from} window true listening false")
         );
         caller
             .write_all(b"GET /second HTTP/1.1\r\nhost: h\r\nconnection: close\r\n\r\n")
             .unwrap();
         assert_eq!(
             answer(&mut caller),
-            format!("/second from {from} listening false")
+            format!("/second from {from} window true listening false")
         );
         let mut rest = Vec::new();
         assert_eq!(caller.read_to_end(&mut rest).unwrap(), 0);
@@ -499,7 +545,7 @@ mod tests {
                     let from = another.local_addr().unwrap().port();
                     assert_eq!(
                         answer(&mut another),
-                        format!("/again from {from} listening false")
+                        format!("/again from {from} window false listening false")
                     );
                 })
             })
@@ -657,7 +703,7 @@ mod tests {
         };
         channel
             .start(
-                TcpListener::bind("127.0.0.1:0").unwrap(),
+                Arrivals::bind(0, |_: &_| false).unwrap(),
                 |_: BoatAsk| Ok(None),
                 vec![key.clone()],
                 slow,

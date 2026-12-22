@@ -1,6 +1,6 @@
 use std::{
     io,
-    net::TcpListener,
+    net::TcpStream,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{Arc, Mutex, OnceLock},
@@ -11,7 +11,7 @@ use std::{
 use serde_json::Value;
 
 use crate::{
-    channel::{BoatAsk, Channel, OWNER_HEADER},
+    channel::{Arrivals, BoatAsk, Channel, OWNER_HEADER},
     computer, keychain, saved_keys,
 };
 
@@ -51,18 +51,11 @@ impl Server {
         ui: &Path,
         user_data: &Path,
         home: &Path,
-        port: u16,
+        arrivals: Arrivals<impl Fn(&TcpStream) -> bool + Send + 'static>,
         exited: impl FnOnce(Option<i32>) + Send + 'static,
     ) -> io::Result<Self> {
         let channel = Channel::open()?;
-        let host = if std::env::var("OMB_LAN").is_ok_and(|lan| lan == "1") {
-            "0.0.0.0"
-        } else {
-            "127.0.0.1"
-        };
-        let connections = TcpListener::bind((host, port)).map_err(|error| {
-            io::Error::new(error.kind(), format!("port {port} on {host}: {error}"))
-        })?;
+        let port = arrivals.port()?;
         let mut keys =
             saved_keys::Keys::open(user_data, || keychain::safe_storage_password(user_data));
         keys.ensure_sign_in_key(new_sign_in_key);
@@ -129,7 +122,7 @@ impl Server {
                 .map_err(|refused| refused.message)
             };
             channel.start(
-                connections,
+                arrivals,
                 boat_store,
                 phone_secret_key.into_iter().collect(),
                 save_phone_secret,
@@ -165,10 +158,6 @@ impl Server {
             (name, value, options),
             || keychain::safe_storage_password(&self.user_data),
         )
-    }
-
-    pub fn owner_token(&self) -> &str {
-        &self.owner_token
     }
 
     pub fn origin(&self) -> String {

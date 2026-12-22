@@ -3,10 +3,10 @@ mod channel;
 mod computer;
 mod keychain;
 mod links;
+mod own_window;
 mod safe_storage;
 mod saved_keys;
 mod server;
-mod sign_in;
 
 use std::path::PathBuf;
 
@@ -22,6 +22,8 @@ use tao::{
 };
 use wry::{NewWindowResponse, PageLoadEvent, WebViewBuilder};
 
+use channel::Arrivals;
+use own_window::OwnWindow;
 use server::Server;
 
 const USAGE: &str = "usage: omb-shell --server <dist-server/index.js> --ui <dist> [--port 8799] [--node node] [--user-data <dir>]";
@@ -31,6 +33,7 @@ enum Wake {
     Asked(bridge::Call),
     Answered(String),
     LeftApp,
+    LookForWindow,
 }
 
 struct Args {
@@ -88,6 +91,18 @@ fn main() {
     let args = args().unwrap_or_else(|message| fail(message));
     let event_loop = EventLoopBuilder::<Wake>::with_user_event().build();
 
+    let own_window = OwnWindow::default();
+    let look_again = event_loop.create_proxy();
+    let made_by_window = {
+        let own_window = own_window.clone();
+        move |connection: &_| {
+            own_window.made(connection, || {
+                let _ = look_again.send_event(Wake::LookForWindow);
+            })
+        }
+    };
+    let arrivals = Arrivals::bind(args.port, made_by_window)
+        .unwrap_or_else(|error| fail(format!("could not listen: {error}")));
     let wake = event_loop.create_proxy();
     let server = Server::start(
         &args.node,
@@ -95,7 +110,7 @@ fn main() {
         &args.ui,
         &args.user_data,
         &args.home,
-        args.port,
+        arrivals,
         move |code| {
             let _ = wake.send_event(Wake::ServerExited(code));
         },
@@ -163,17 +178,20 @@ fn main() {
         .build(&window)
         .unwrap_or_else(|error| stop_and_fail(error.to_string()));
 
-    let held = sign_in::held_for_server(
-        webview
-            .cookies()
-            .unwrap_or_else(|error| stop_and_fail(error.to_string())),
-    );
-    let cookie = sign_in::session_cookie(&origin, server.owner_token(), &held)
-        .unwrap_or_else(|message| stop_and_fail(message));
-    webview
-        .set_cookie(&cookie)
-        .and_then(|()| webview.load_url(&origin))
+    let earlier_sessions = webview
+        .cookies()
         .unwrap_or_else(|error| stop_and_fail(error.to_string()));
+    for session in earlier_sessions {
+        if session.domain() == Some("127.0.0.1") {
+            webview
+                .delete_cookie(&session)
+                .unwrap_or_else(|error| stop_and_fail(error.to_string()));
+        }
+    }
+    own_window
+        .look(&webview)
+        .and_then(|()| webview.load_url(&origin).map_err(|error| error.to_string()))
+        .unwrap_or_else(|message| stop_and_fail(message));
 
     let mut exit_code = 0;
     let answers = event_loop.create_proxy();
@@ -216,6 +234,11 @@ fn main() {
                     eprintln!("omb-shell: could not return to the app: {error}");
                     exit_code = 1;
                     *control_flow = ControlFlow::Exit;
+                }
+            }
+            Event::UserEvent(Wake::LookForWindow) => {
+                if let Err(why) = own_window.look(&webview) {
+                    eprintln!("omb-shell: {why}");
                 }
             }
             Event::UserEvent(Wake::ServerExited(code)) => {
