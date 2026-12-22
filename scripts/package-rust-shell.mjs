@@ -45,6 +45,10 @@ const copies = [
   { from: process.execPath, to: join(resources, "node") },
   { from: join(dirname(process.execPath), "..", "LICENSE"), to: join(resources, "licenses", "node-LICENSE.txt") },
   { from: join(repo, "build", "icon.icns"), to: join(resources, "icon.icns") },
+  ...["diagnostics.mjs", "skill-folder-import.mjs", "skill-folder-plan.mjs"].map((tool) => ({
+    from: join(repo, "electron", tool),
+    to: join(resources, "shell-tools", tool),
+  })),
   ...[...builder.extraResources, ...builder.mac.extraResources].map(({ from, to }) => ({
     from: join(repo, from.replaceAll("${arch}", process.arch)),
     to: join(resources, to),
@@ -60,9 +64,12 @@ if (values["dry-run"]) {
 }
 
 const text = (value) => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;");
-const plistValue = (value) => Array.isArray(value)
-  ? `<array>${value.map(plistValue).join("")}</array>`
-  : typeof value === "boolean" ? `<${value}/>` : `<string>${text(value)}</string>`;
+const plistDict = (entries) => `<dict>${Object.entries(entries).map(([key, value]) => `<key>${key}</key>${plistValue(value)}`).join("")}</dict>`;
+const plistValue = (value) => {
+  if (Array.isArray(value)) return `<array>${value.map(plistValue).join("")}</array>`;
+  if (typeof value === "boolean") return `<${value}/>`;
+  return typeof value === "object" ? plistDict(value) : `<string>${text(value)}</string>`;
+};
 const info = {
   CFBundleName: "OpenMyBot Rust",
   CFBundleDisplayName: "OpenMyBot Rust",
@@ -75,6 +82,7 @@ const info = {
   LSMinimumSystemVersion: "14.0",
   NSHighResolutionCapable: true,
   NSAppSleepDisabled: true,
+  CFBundleURLTypes: builder.protocols.map(({ name, schemes }) => ({ CFBundleURLName: name, CFBundleURLSchemes: schemes })),
   ...builder.mac.extendInfo,
 };
 
@@ -86,7 +94,7 @@ for (const { from, to } of copies) {
 chmodSync(join(contents, "MacOS", "omb-shell"), 0o755);
 writeFileSync(join(contents, "Info.plist"), `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>${Object.entries(info).map(([key, value]) => `<key>${key}</key>${plistValue(value)}`).join("")}</dict></plist>
+<plist version="1.0">${plistDict(info)}</plist>
 `);
 const helpers = ["OpenMausBot Speech.app", "OpenMausBot Pointer.app"].map((name) => join(resources, name));
 for (const signed of [...helpers, app]) execFileSync("codesign", ["--force", "--sign", values.identity, signed], { stdio: ["ignore", 2, 2] });

@@ -11,6 +11,7 @@ use std::{
 use serde_json::Value;
 
 use crate::{
+    approvals::Approvals,
     channel::{Arrivals, BoatAsk, Channel, OWNER_HEADER, Speaker},
     computer, keychain, phone_link,
     phone_link::PhoneLink,
@@ -30,6 +31,7 @@ pub struct Server {
     user_data: PathBuf,
     keys: Arc<Mutex<saved_keys::Keys>>,
     phone_link: Arc<Mutex<Option<PhoneLinkEnd>>>,
+    pub approvals: Arc<Approvals>,
 }
 
 struct PhoneLinkEnd {
@@ -69,6 +71,7 @@ impl Server {
             server: channel.speaker(),
             shares: channel.shares(),
         };
+        let approvals = Arc::new(Approvals::new(channel.speaker(), channel.approvals()));
         let port = arrivals.port()?;
         let mut keys =
             saved_keys::Keys::open(user_data, || keychain::safe_storage_password(user_data));
@@ -160,6 +163,7 @@ impl Server {
             user_data: user_data.to_owned(),
             keys,
             phone_link: Arc::new(Mutex::new(Some(phone_link))),
+            approvals,
         })
     }
 
@@ -195,6 +199,16 @@ impl Server {
             (name, value, options),
             || keychain::safe_storage_password(&self.user_data),
         )
+    }
+
+    pub fn saved_keys_unreadable(&self) -> bool {
+        let keys = self.keys.lock().unwrap_or_else(|held| held.into_inner());
+        matches!(keys.store, saved_keys::Store::Unreadable(_))
+    }
+
+    /// Moves a store that could not be read aside, so the next start makes a new one.
+    pub fn set_saved_keys_aside(&self) -> io::Result<()> {
+        saved_keys::set_aside(&self.user_data)
     }
 
     pub fn origin(&self) -> String {

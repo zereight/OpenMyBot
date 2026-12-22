@@ -18,6 +18,8 @@ use std::{
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 
+use crate::approvals;
+
 pub const OWNER_HEADER: &str = "X-OpenMausBot-Desktop-Owner";
 
 /// The server's port, held by the shell, and which connections to it the shell's own window made.
@@ -54,6 +56,7 @@ pub struct Channel {
     owner_token: String,
     phone_link_token: String,
     shares: Option<mpsc::Sender<Value>>,
+    approvals: Option<mpsc::Sender<Value>>,
 }
 
 /// Writes to the other end, one whole message at a time.
@@ -83,6 +86,7 @@ impl Channel {
             owner_token: new_token(),
             phone_link_token: new_token(),
             shares: None,
+            approvals: None,
         })
     }
 
@@ -100,6 +104,18 @@ impl Channel {
         let (sender, receiver) = mpsc::channel();
         self.shares = Some(sender);
         receiver
+    }
+
+    /// The server's answers about approval levels, from `start` on.
+    pub fn approvals(&mut self) -> mpsc::Receiver<Value> {
+        let (sender, receiver) = mpsc::channel();
+        self.approvals = Some(sender);
+        receiver
+    }
+
+    #[cfg(test)]
+    pub fn other_end(&self) -> UnixStream {
+        self.theirs.try_clone().unwrap().into()
     }
 
     /// The other end's messages, once the child that has it was started.
@@ -145,6 +161,7 @@ impl Channel {
             owner_token,
             phone_link_token,
             shares,
+            approvals: levels,
         } = self;
         drop(theirs);
         let grant = json!({ "type": "openmausbot:desktop-mutation-token", "token": owner_token, "companionToken": phone_link_token });
@@ -225,10 +242,16 @@ impl Channel {
                     }
                     continue;
                 }
-                if asked(&line) == "openmausbot:tailnet-share-state" {
-                    if let (Some(shares), Ok(share)) = (&shares, serde_json::from_str(&line)) {
-                        let _ = shares.send(share);
-                    }
+                let kind = asked(&line);
+                let waiting = if kind == "openmausbot:tailnet-share-state" {
+                    &shares
+                } else if kind.starts_with(approvals::REPLIES) {
+                    &levels
+                } else {
+                    &None
+                };
+                if let (Some(waiting), Ok(answer)) = (waiting, serde_json::from_str(&line)) {
+                    let _ = waiting.send(answer);
                     continue;
                 }
                 match boat_store_answer(&line, &boat_store) {

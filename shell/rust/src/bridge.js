@@ -16,26 +16,28 @@
   });
   const absent = (what) => () => Promise.reject(new Error(`${what} is not available in this shell`));
   const never = () => () => {};
-  const opened = new Set();
-  let unheard = null;
-  Object.defineProperty(window, "__ombShellNotificationOpened", {
-    value(target) {
-      if (!opened.size) unheard = target;
-      for (const listener of opened) listener(target);
+  const events = new Map();
+  const event = (name) => events.get(name) ?? events.set(name, { listeners: new Set(), unheard: [] }).get(name);
+  Object.defineProperty(window, "__ombShellTell", {
+    value(name, told) {
+      const { listeners, unheard } = event(name);
+      if (!listeners.size) unheard.splice(0, 1, told);
+      for (const listener of listeners) listener(told);
     },
   });
+  const on = (name) => (listener) => {
+    const { listeners, unheard } = event(name);
+    listeners.add(listener);
+    for (const told of unheard.splice(0)) listener(told);
+    return () => listeners.delete(listener);
+  };
   // WKWebView has no Notification, and the page shows nothing without one that says it may.
   const notifications = __NOTIFICATIONS__ && {
     show: (note) => ask("notify", note),
     status: () => ask("notificationStatus"),
     test: (note) => ask("notificationTest", note),
     openSettings: () => ask("notificationSettings"),
-    onOpen: (listener) => {
-      opened.add(listener);
-      if (unheard) listener(unheard);
-      unheard = null;
-      return () => opened.delete(listener);
-    },
+    onOpen: on("notification"),
   };
   if (notifications && typeof window.Notification === "undefined") {
     window.Notification = class { static permission = "granted"; static requestPermission = () => Promise.resolve("granted"); };
@@ -54,11 +56,61 @@
     heard[kind].add(listener);
     return () => heard[kind].delete(listener);
   };
+  const app = __DESKTOP__;
+  let { analytics, language } = app ?? {};
+  let dropping = [];
+  on("dropping")((paths) => { dropping = paths; });
+  const desktop = app && {
+    app: { version: app.version, ownPage: true },
+    approvals: { setMode: (botId, mode, options) => ask("setApprovalMode", botId, mode, options ?? null) },
+    revealInFolder: (path) => ask("revealInFolder", path),
+    openFolder: (path) => ask("openFolder", path),
+    openLogsFolder: () => ask("openLogsFolder"),
+    openHtmlInBrowser: (source, name) => ask("openHtmlInBrowser", source, name),
+    copyText: (text) => ask("copyText", text),
+    openInstallTerminal: (command) => ask("openInstallTerminal", command),
+    openAtLogin: { state: () => ask("openAtLogin"), set: (on) => ask("setOpenAtLogin", on === true) },
+    alwaysOnHome: { state: () => ask("alwaysOnHome"), set: (on) => ask("setAlwaysOnHome", on === true) },
+    routines: { wakeState: () => ask("routineWake"), keepAwake: (on) => ask("setRoutineWake", on === true) },
+    credentialStore: { unreadable: () => ask("savedKeysUnreadable"), reset: () => ask("resetSavedKeys") },
+    pickSkillFolder: () => ask("pickSkillFolder"),
+    exportDiagnostics: () => ask("exportDiagnostics"),
+    relaunch: () => ask("relaunch"),
+    desktopNotices: { state: () => ask("notices"), seen: (id) => ask("noticeSeen", String(id)), shown: () => Promise.resolve(false) },
+    desktopAnalytics: {
+      enabled: () => analytics,
+      set: (on) => { analytics = on === true; return ask("chooseUsageData", analytics); },
+      id: () => (analytics === false ? null : app.analyticsId),
+    },
+    desktopLanguage: {
+      choice: () => language,
+      set: (chosen) => { language = chosen; return ask("chooseLanguage", chosen); },
+      onChange: never,
+      shown: () => {},
+    },
+    onChatLink: on("chatLink"),
+    onPackageInstall: on("package"),
+    onOpenAppSettings: on("settings"),
+    // A page never learns where a file is. The shell hears it as the drag comes in, before the page is given the files.
+    getPathForFile: (file) => dropping.find((path) => path.split("/").pop() === file.name.normalize("NFC") || path.endsWith(`/${file.name}`)) ?? "",
+  };
   window.ogb = {
+    ...desktop,
     platform: "darwin",
     confirm: (message) => ask("confirm", message),
     getCapabilities: () => ask("capabilities"),
-    onCapabilitiesChanged: never,
+    onCapabilitiesChanged: (listener) => {
+      let known = null;
+      const look = async () => {
+        const now = await ask("capabilities");
+        const text = JSON.stringify(now);
+        if (known !== null && known !== text) listener(now);
+        known = text;
+      };
+      void look();
+      const timer = setInterval(look, 15_000);
+      return () => clearInterval(timer);
+    },
     localControl: { status: absent("Local control"), enable: absent("Local control"), disable: absent("Local control"), retry: absent("Local control") },
     beginScreenPreviewIntent: () => false,
     screenFrame: () => Promise.resolve(null),

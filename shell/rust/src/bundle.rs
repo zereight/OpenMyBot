@@ -23,6 +23,11 @@ fn resources_of(executable: &Path) -> Option<PathBuf> {
     .then(|| contents.join("Resources"))
 }
 
+/// The app these resources are in.
+pub fn app(resources: &Path) -> Option<&Path> {
+    resources.parent()?.parent()
+}
+
 /// The version in the app's Info.plist.
 pub fn version() -> Option<String> {
     NSBundle::mainBundle()
@@ -44,8 +49,8 @@ fn language_tag(identifier: &str) -> String {
         .replace('_', "-")
 }
 
-pub fn log_file(home: &Path) -> PathBuf {
-    home.join("Library/Logs/OpenMyBot Rust/server.log")
+pub fn logs(home: &Path) -> PathBuf {
+    home.join("Library/Logs/OpenMyBot Rust")
 }
 
 /// An app opened from Finder has nowhere to print, so this process and the server it starts write to `log`.

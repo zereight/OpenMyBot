@@ -41,6 +41,12 @@ it says why in a dialog. The app is not notarized, so it is for the Mac that bui
   use the page's microphone, which macOS asks about for this app. Hiding the window stops dictation.
 - Phones connect as they do to the desktop app: the shell runs the same sidecar (`companion/index.js`) with the same
   settings and paired phones, and starts it at launch when a way in is on and something is paired.
+- A bot's approval level changes over the server's private channel, in the desktop app's steps; a raise that was not
+  answered to the end is put back to Ask.
+- What you chose for the desktop app itself is read and kept in its files: sharing usage data, the language, notices
+  seen, the window's place, waking for routines. A bug report and a skill folder are read by the desktop app's own
+  scripts (`Resources/shell-tools`), run with the app's Node.
+- `openmausbot:` links to chats, bots, apps and GitHub packages open here when macOS picks this app for them.
 - With "Use this computer as an always-on home" turned on in the desktop app, the computer stays awake on power.
 
 ## The port is the shell's
@@ -196,8 +202,9 @@ computer hears.
 
 ## What it does not do yet
 
-- The rest of the desktop bridge (`window.ogb`): no updater, screen preview. A
-  notification has no picture of its bot.
+- The rest of the desktop bridge (`window.ogb`): no updater, screen preview, talk shortcut, Point and ask, USB phone
+  panel, live desktop windows, saved apps in windows of their own or as launchers, sign-in import from your own browsers;
+  nothing of a MausBot account, a Cloud, an organization or another server. A notification has no picture of its bot.
 - Allowing the browser extension to sign in, which the server takes only from the desktop app's main process. The window
   sees the requests and can deny them.
 - What the server asks its desktop parent for is named on standard error and left unanswered, apart from the cloud
@@ -214,6 +221,7 @@ computer hears.
   app had a switch for each way in read as all off.
 - A keychain that is busy at launch is not retried, as the desktop app does.
 - `mailto:` and `obsidian:` links are refused.
+- Its login item is its own: with the desktop app also set to open at login, whichever starts second says the first is open.
 
 ## Probing a run
 

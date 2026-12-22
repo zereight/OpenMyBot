@@ -1,22 +1,29 @@
+mod app_links;
+mod approvals;
 mod awake;
 mod bridge;
 mod bundle;
 mod channel;
 mod computer;
+mod desktop;
+mod folders;
 mod keychain;
 mod links;
+mod login_item;
 mod menu;
 mod microphone;
 mod notifications;
 mod own_window;
 mod phone_link;
 mod phone_settings;
+mod prefs;
 mod relay_token;
 mod safe_storage;
 mod saved_keys;
 mod server;
 mod speech;
 mod tailnet;
+mod window_place;
 
 use std::path::{Path, PathBuf};
 
@@ -26,16 +33,20 @@ use signal_hook::{
     iterator::Signals,
 };
 use tao::{
-    dpi::LogicalSize,
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder},
     window::{Window, WindowBuilder},
 };
-use wry::{BackgroundThrottlingPolicy, NewWindowResponse, PageLoadEvent, WebViewBuilder};
+use wry::{
+    BackgroundThrottlingPolicy, DragDropEvent, NewWindowResponse, PageLoadEvent, WebViewBuilder,
+};
 
+use awake::Awake;
 use channel::Arrivals;
+use desktop::Desktop;
 use notifications::Notifications;
 use own_window::OwnWindow;
+use prefs::Prefs;
 use server::Server;
 use speech::Speech;
 
@@ -46,7 +57,9 @@ enum Wake {
     Asked(bridge::Call),
     Answered(String),
     NotificationClicked(Option<(String, String)>),
+    MenuChosen(menu::Chosen),
     LeftApp,
+    Loaded,
     LookForWindow,
 }
 
@@ -130,6 +143,35 @@ fn name_resources(resources: &Path, args: &Args) {
     for (name, value) in set {
         unsafe { std::env::set_var(name, value) };
     }
+    if Prefs::of(&args.user_data).usage_data_refused() {
+        unsafe { std::env::set_var("OMB_USAGE_DATA_OPTED_OUT", "1") };
+    }
+}
+
+const ZOOM: std::ops::RangeInclusive<f64> = 0.5..=3.0;
+
+fn zoom_to(webview: &wry::WebView, zoom: &mut f64, by: f64) {
+    *zoom = (*zoom + by).clamp(*ZOOM.start(), *ZOOM.end());
+    if let Err(error) = webview.zoom(*zoom) {
+        eprintln!("omb-shell: could not zoom: {error}");
+    }
+}
+
+fn reset_saved_keys(server: &Server, window: &Window) -> &'static str {
+    if !server.saved_keys_unreadable() {
+        return "readable";
+    }
+    let question = "Reset the saved keys? The keys that cannot be read are set aside, and the app opens again without them.";
+    if !bridge::confirm(window, question) {
+        return "cancelled";
+    }
+    match server.set_saved_keys_aside() {
+        Ok(()) => "reset",
+        Err(error) => {
+            eprintln!("omb-shell: the saved keys were not set aside: {error}");
+            "failed"
+        }
+    }
 }
 
 fn reveal(window: &Window) {
@@ -142,7 +184,7 @@ fn main() {
     let resources = bundle::resources();
     let args = args(resources.as_deref()).unwrap_or_else(|message| fail(message));
     if let Some(resources) = &resources {
-        let log = bundle::log_file(&args.home);
+        let log = bundle::logs(&args.home).join("server.log");
         if let Err(error) = bundle::print_into(&log) {
             fail(format!("could not write {}: {error}", log.display()));
         }
@@ -168,9 +210,6 @@ fn main() {
                 format!("could not listen: {error}")
             })
         });
-    if let Err(error) = awake::hold(&args.user_data) {
-        eprintln!("omb-shell: could not keep this computer awake: {error}");
-    }
     let wake = event_loop.create_proxy();
     let server = Server::start(
         &args.node,
@@ -219,12 +258,30 @@ fn main() {
         )
     });
     let speech = resources.as_deref().and_then(Speech::of_app);
-    let menu = menu::install().unwrap_or_else(|error| stop_and_fail(error.to_string()));
+    let desktop = resources.as_deref().map(|resources| Desktop {
+        approvals: server.approvals.clone(),
+        awake: Awake::start(&args.user_data, server.origin()),
+        prefs: Prefs::of(&args.user_data),
+        server: server.clone(),
+        node: args.node.clone(),
+        tools: resources.join("shell-tools"),
+        user_data: args.user_data.clone(),
+        logs: bundle::logs(&args.home),
+    });
+    let chosen = event_loop.create_proxy();
+    let chosen = std::sync::Mutex::new(chosen);
+    let menu = menu::install(move |item| {
+        let chosen = chosen.lock().unwrap_or_else(|held| held.into_inner());
+        let _ = chosen.send_event(Wake::MenuChosen(item));
+    })
+    .unwrap_or_else(|error| stop_and_fail(error.to_string()));
     let window = WindowBuilder::new()
         .with_title("OpenMyBot")
-        .with_inner_size(LogicalSize::new(1440.0, 900.0))
+        .with_visible(false)
         .build(&event_loop)
         .unwrap_or_else(|error| stop_and_fail(error.to_string()));
+    window_place::restore(&window, &args.user_data);
+    window.set_visible(true);
     let origin = server.origin();
     let wake = event_loop.create_proxy();
     let app = origin.clone();
@@ -236,6 +293,9 @@ fn main() {
         if matches!(event, PageLoadEvent::Started) && !links::within(&app, &url) {
             let _ = wake.send_event(Wake::LeftApp);
         }
+        if matches!(event, PageLoadEvent::Finished) && links::within(&app, &url) {
+            let _ = wake.send_event(Wake::Loaded);
+        }
     });
     let builder = builder.with_new_window_req_handler(|url, _| {
         let opened = links::external_web_url(&url)
@@ -246,13 +306,18 @@ fn main() {
         }
         NewWindowResponse::Deny
     });
+    let told_of_app = desktop.as_ref().map(|desktop| {
+        let mut told = desktop.prefs.for_the_page();
+        told["version"] = serde_json::json!(bundle::version());
+        told
+    });
     let wake = event_loop.create_proxy();
     let app = origin.clone();
     let builder = builder
         .with_background_throttling(BackgroundThrottlingPolicy::Disabled)
         .with_initialization_script(bridge::script(
             &origin,
-            notifications.is_some(),
+            told_of_app.as_ref(),
             speech.is_some(),
             phone_link.is_some(),
         ))
@@ -267,6 +332,14 @@ fn main() {
                 None => heard(request.body()),
             }
         });
+    let dragged = event_loop.create_proxy();
+    let builder = builder.with_drag_drop_handler(move |event| {
+        if let DragDropEvent::Enter { paths, .. } = event {
+            let told = bridge::tell("dropping", &serde_json::json!(paths));
+            let _ = dragged.send_event(Wake::Answered(told));
+        }
+        false
+    });
     #[cfg(feature = "probe")]
     let builder = probe(builder);
     let webview = builder
@@ -289,9 +362,16 @@ fn main() {
         .unwrap_or_else(|message| stop_and_fail(message));
 
     let mut exit_code = 0;
+    let (mut opens_again, mut loaded, mut zoom) = (false, false, 1.0);
+    let mut links: Vec<String> = Vec::new();
     let answers = event_loop.create_proxy();
     event_loop.run(move |event, _, control_flow| {
-        let _ = (&window, &webview, &menu);
+        let _ = &menu;
+        let run = |script: &str| {
+            if let Err(error) = webview.evaluate_script(script) {
+                eprintln!("omb-shell: could not reach the page: {error}");
+            }
+        };
         *control_flow = ControlFlow::Wait;
         match event {
             Event::WindowEvent {
@@ -301,6 +381,7 @@ fn main() {
                 if window.fullscreen().is_some() {
                     window.set_fullscreen(None);
                 } else {
+                    window_place::keep(&window, &args.user_data);
                     window.set_visible(false);
                     if let Some(speech) = &speech {
                         speech.stop();
@@ -310,11 +391,8 @@ fn main() {
             Event::Reopen { .. } => reveal(&window),
             Event::UserEvent(Wake::NotificationClicked(about)) => {
                 reveal(&window);
-                if let Some(about) = about
-                    && let Err(error) =
-                        webview.evaluate_script(&bridge::notification_opened(&about))
-                {
-                    eprintln!("omb-shell: could not open the notification's thread: {error}");
+                if let Some(about) = about {
+                    run(&bridge::notification_opened(&about));
                 }
             }
             Event::UserEvent(Wake::Asked(call)) if call.saves_key().is_some() => {
@@ -352,16 +430,69 @@ fn main() {
                     }
                 }) => {}
             Event::UserEvent(Wake::Asked(call)) => {
-                if let Err(error) = webview.evaluate_script(&call.answer(&window, speech.as_ref()))
-                {
-                    eprintln!("omb-shell: could not answer the page: {error}");
+                let answers = answers.clone();
+                let answered = move |script| {
+                    let _ = answers.send_event(Wake::Answered(script));
+                };
+                match (call.name(), &desktop) {
+                    ("relaunch", Some(_)) => {
+                        answered(call.answered(&true.into()));
+                        opens_again = true;
+                        *control_flow = ControlFlow::Exit;
+                    }
+                    ("resetSavedKeys", Some(_)) => {
+                        let outcome = reset_saved_keys(&server, &window);
+                        answered(call.answered(&outcome.into()));
+                        if outcome == "reset" {
+                            opens_again = true;
+                            *control_flow = ControlFlow::Exit;
+                        }
+                    }
+                    (_, desktop) => match (call.answer(&window, speech.as_ref()), desktop) {
+                        (Some(script), _) => run(&script),
+                        (None, Some(desktop)) => call.asks_desktop(desktop, &window, answered),
+                        (None, None) => run(&call.refused()),
+                    },
                 }
             }
-            Event::UserEvent(Wake::Answered(script)) => {
-                if let Err(error) = webview.evaluate_script(&script) {
-                    eprintln!("omb-shell: could not answer the page: {error}");
+            Event::UserEvent(Wake::Answered(script)) => run(&script),
+            Event::UserEvent(Wake::Loaded) => {
+                loaded = true;
+                for script in links.drain(..) {
+                    run(&script);
                 }
             }
+            Event::UserEvent(Wake::MenuChosen(item)) => match item {
+                menu::Chosen::Settings => {
+                    reveal(&window);
+                    run(&bridge::tell("settings", &"general".into()));
+                }
+                menu::Chosen::Reload => run("location.reload()"),
+                menu::Chosen::ZoomIn => zoom_to(&webview, &mut zoom, 0.1),
+                menu::Chosen::ZoomOut => zoom_to(&webview, &mut zoom, -0.1),
+                menu::Chosen::ActualSize => {
+                    let back = 1.0 - zoom;
+                    zoom_to(&webview, &mut zoom, back);
+                }
+            },
+            Event::Opened { urls } => {
+                reveal(&window);
+                for link in urls.iter().filter_map(|url| app_links::read(url.as_str())) {
+                    let script = match link {
+                        app_links::Link::Chat(link) => bridge::tell("chatLink", &link.into()),
+                        app_links::Link::Package(url) => bridge::tell("package", &url.into()),
+                    };
+                    if loaded {
+                        run(&script);
+                    } else {
+                        links.push(script);
+                    }
+                }
+            }
+            Event::WindowEvent {
+                event: WindowEvent::Focused(false),
+                ..
+            } => window_place::keep(&window, &args.user_data),
             Event::UserEvent(Wake::LeftApp) => {
                 eprintln!("omb-shell: the window left the app; returning to it");
                 if let Err(error) = webview.load_url(&origin) {
@@ -381,7 +512,14 @@ fn main() {
                 *control_flow = ControlFlow::Exit;
             }
             Event::LoopDestroyed => {
+                window_place::keep(&window, &args.user_data);
                 server.stop();
+                if opens_again
+                    && let Some(app) = resources.as_deref().and_then(bundle::app)
+                    && let Err(error) = desktop::open_again(app)
+                {
+                    eprintln!("omb-shell: could not open again: {error}");
+                }
                 std::process::exit(exit_code);
             }
             _ => {}

@@ -28,7 +28,7 @@ signal-hook = "0.3"
 tao = "0.34"
 ureq = { version = "2", default-features = false, features = ["native-tls"] }
 url = "2"
-wry = "0.53"
+wry = { version = "0.53", features = ["drag-drop"] }
 
 [profile.release]
 lto = "thin"

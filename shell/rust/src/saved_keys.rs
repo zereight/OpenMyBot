@@ -219,6 +219,17 @@ pub struct Keys {
     pub sign_ins_locked: bool,
 }
 
+/// Kept under another name, never deleted: a keychain that comes back may still open it.
+pub fn set_aside(user_data: &Path) -> io::Result<()> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    fs::rename(
+        user_data.join(FILE),
+        user_data.join(format!("{FILE}.unreadable-{}", now.as_secs())),
+    )
+}
+
 fn sound_sign_in_key(key: &str) -> bool {
     STANDARD.decode(key).is_ok_and(|key| key.len() == 32)
 }

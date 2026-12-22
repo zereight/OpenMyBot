@@ -1,4 +1,7 @@
-use std::{path::PathBuf, process::Command};
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use serde::Deserialize;
@@ -6,8 +9,8 @@ use serde_json::{Value, json};
 use tao::{platform::macos::WindowExtMacOS, window::Window};
 
 use crate::{
-    links, microphone, notifications, notifications::Notifications, phone_link::PhoneLink,
-    speech::Speech,
+    bundle, computer, desktop::Desktop, links, microphone, notifications,
+    notifications::Notifications, phone_link::PhoneLink, speech::Speech,
 };
 
 const CONFIRM_LIMIT: usize = 4096;
@@ -53,6 +56,45 @@ impl Call {
             ),
         };
         format!("__ombShellAnswer({}, {ok}, {value})", self.id)
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Has the app answer this call, off the main thread. What needs a dialog asks for it first, on this one.
+    pub fn asks_desktop(
+        &self,
+        desktop: &Desktop,
+        window: &Window,
+        tell: impl Fn(String) + Send + 'static,
+    ) {
+        let (id, name, args) = (self.id, self.name.clone(), self.args.clone());
+        let picked = match name.as_str() {
+            "pickSkillFolder" => FileDialog::new().set_parent(window).pick_folder(),
+            "exportDiagnostics" => FileDialog::new()
+                .set_file_name("openmybot-diagnostics.txt")
+                .set_parent(window)
+                .save_file(),
+            _ => None,
+        };
+        let desktop = desktop.clone();
+        std::thread::spawn(move || {
+            let answer = match (name.as_str(), picked) {
+                ("pickSkillFolder", Some(folder)) => desktop.read_skill_folder(&folder),
+                ("exportDiagnostics", Some(file)) => desktop.write_report(&file),
+                ("pickSkillFolder" | "exportDiagnostics", None) => Ok(Value::Null),
+                _ => desktop
+                    .answer(&name, &args)
+                    .unwrap_or_else(|| Err(not_available(&name))),
+            };
+            let (ok, value) = answer.map_or_else(|why| (false, json!(why)), |value| (true, value));
+            tell(format!("__ombShellAnswer({id}, {ok}, {value})"));
+        });
+    }
+
+    pub fn answered(&self, value: &Value) -> String {
+        format!("__ombShellAnswer({}, true, {value})", self.id)
     }
 
     /// Has the phone link answer this call; false when the call is not about phones.
@@ -119,7 +161,8 @@ impl Call {
         true
     }
 
-    pub fn answer(&self, window: &Window, speech: Option<&Speech>) -> String {
+    /// None for a call the window itself has no answer to.
+    pub fn answer(&self, window: &Window, speech: Option<&Speech>) -> Option<String> {
         let text = |index: usize| self.args.get(index).and_then(Value::as_str);
         let (ok, value) = match self.name.as_str() {
             "capabilities" => Ok(capabilities(speech.is_some())),
@@ -153,19 +196,30 @@ impl Call {
                 "Error invoking remote method 'credential:set': Error: Unsupported credential"
                     .to_owned(),
             ),
-            other => Err(format!("{other} is not available in this shell")),
+            _ => return None,
         }
         .map_or_else(|message| (false, json!(message)), |value| (true, value));
-        format!("__ombShellAnswer({}, {ok}, {value})", self.id)
+        Some(format!("__ombShellAnswer({}, {ok}, {value})", self.id))
+    }
+
+    pub fn refused(&self) -> String {
+        let why = json!(not_available(&self.name));
+        format!("__ombShellAnswer({}, false, {why})", self.id)
     }
 }
 
-/// The page's side of the bridge. `as_app`: this shell runs as an app, which macOS gives notifications and a microphone.
-pub fn script(origin: &str, as_app: bool, dictates: bool, phones: bool) -> String {
+fn not_available(name: &str) -> String {
+    format!("{name} is not available in this shell")
+}
+
+/// The page's side of the bridge. `as_app`: what the page is told of the app this shell runs as, which macOS gives
+/// notifications and a microphone; None outside one.
+pub fn script(origin: &str, as_app: Option<&Value>, dictates: bool, phones: bool) -> String {
     let transcript = include_str!("../../../electron/speech-transcript.mjs");
     include_str!("bridge.js")
         .replace("__ORIGIN__", origin)
-        .replace("__NOTIFICATIONS__", &as_app.to_string())
+        .replace("__NOTIFICATIONS__", &as_app.is_some().to_string())
+        .replace("__DESKTOP__", &as_app.unwrap_or(&Value::Null).to_string())
         .replace("__DICTATES__", &dictates.to_string())
         .replace("__PHONES__", &phones.to_string())
         .replace(
@@ -175,8 +229,12 @@ pub fn script(origin: &str, as_app: bool, dictates: bool, phones: bool) -> Strin
 }
 
 pub fn notification_opened((bot, thread): &(String, String)) -> String {
-    let target = json!({ "botId": bot, "threadId": thread });
-    format!("window.__ombShellNotificationOpened?.({target})")
+    tell("notification", &json!({ "botId": bot, "threadId": thread }))
+}
+
+/// The page hears `told`, now or once it listens for `event`.
+pub fn tell(event: &str, told: &Value) -> String {
+    format!("window.__ombShellTell?.({}, {told})", json!(event))
 }
 
 fn badge(count: Option<&Value>) -> Option<String> {
@@ -187,6 +245,8 @@ fn badge(count: Option<&Value>) -> Option<String> {
 }
 
 fn capabilities(dictates: bool) -> Value {
+    let computer = std::env::var_os("HOME").map(|home| computer::grant(Path::new(&home)));
+    let has_computer = computer.is_some_and(|told| told["connection"]["mode"] == "standalone");
     let off = |reason: &str| json!({ "available": false, "reasonCode": reason });
     let dictation = if dictates {
         json!({ "available": true, "engine": "apple-speech", "onDevice": true })
@@ -202,13 +262,16 @@ fn capabilities(dictates: bool) -> Value {
     local_computer["support"] = json!("unsupported");
     local_computer["enabled"] = json!(false);
     local_computer["status"] = json!("unavailable");
+    if has_computer {
+        local_computer = json!({ "available": true, "support": "supported", "enabled": true, "status": "ready" });
+    }
     json!({
         "host": {
             "platform": "darwin",
             "homeDir": std::env::var("HOME").ok(),
             "label": "macOS",
             "session": "unknown",
-            "packaged": false,
+            "packaged": bundle::resources().is_some(),
         },
         "windowChrome": "native",
         "screenPreview": screen_preview,
@@ -217,7 +280,7 @@ fn capabilities(dictates: bool) -> Value {
     })
 }
 
-fn confirm(window: &Window, message: &str) -> bool {
+pub fn confirm(window: &Window, message: &str) -> bool {
     if message.trim().is_empty() || message.len() > CONFIRM_LIMIT {
         return false;
     }
@@ -334,7 +397,7 @@ mod tests {
     fn says_what_this_shell_cannot_do() {
         let told = capabilities(false);
         assert_eq!(told["windowChrome"], "native");
-        for part in ["screenPreview", "dictation", "localComputer"] {
+        for part in ["screenPreview", "dictation"] {
             assert_eq!(told[part]["available"], false, "{part}");
         }
         assert_eq!(capabilities(true)["dictation"]["available"], true);
@@ -343,7 +406,7 @@ mod tests {
     #[test]
     fn the_page_script_names_only_the_servers_origin() {
         assert!(
-            script("http://127.0.0.1:8799", true, true, true)
+            script("http://127.0.0.1:8799", Some(&json!({})), true, true)
                 .contains(r#"location.origin !== "http://127.0.0.1:8799""#)
         );
     }
