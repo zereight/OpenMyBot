@@ -53,6 +53,10 @@ impl Turns {
         self.state().running.contains_key(thread)
     }
 
+    pub fn any(&self) -> bool {
+        !self.state().running.is_empty()
+    }
+
     fn answering(&self, bot: &str) -> u64 {
         let state = self.state();
         state

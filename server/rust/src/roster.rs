@@ -9,6 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::value::{RawValue, to_raw_value};
 use serde_json::{Map, Value, json};
 
+use crate::bot_edit::Patch;
 use crate::engine::uuid;
 use crate::fields::Fields;
 use crate::main_thread::{Candidate, main_thread};
@@ -242,6 +243,19 @@ impl Roster {
             bot.put("threadId", &thread);
             mirror(bot, task);
         })
+    }
+
+    /// The owner changed the bot itself. `model` is its new one, with the conversation that is to follow it again.
+    pub fn edit_bot(
+        &mut self,
+        data: &Path,
+        bot: &str,
+        patch: &Patch,
+        model: Option<&(Selection, Option<String>)>,
+    ) -> Result<(), Error> {
+        let at = self.at(bot);
+        let edited = self.bots[at].patched(patch, model)?;
+        self.save(data, at, edited)
     }
 
     /// The bot without these conversations (`deleteTasks` in server/store.ts), in the transaction that drops their rows.
@@ -678,6 +692,50 @@ impl Bot {
             bot.put("resumeCursors", &Map::new());
             bot.remove("rewound");
             bot.remove("pinnedMessageId");
+        }
+        self.with(bot)
+    }
+
+    fn patched(
+        &self,
+        patch: &Patch,
+        model: Option<&(Selection, Option<String>)>,
+    ) -> Result<Self, Error> {
+        let mut bot: Fields = serde_json::from_str(self.json.get())?;
+        self.keep_main(&mut bot);
+        let words = |bot: &Fields, name| -> Result<String, Error> {
+            let value: Option<String> = bot
+                .get(name)
+                .map(serde_json::from_str)
+                .transpose()?
+                .flatten();
+            Ok(value.unwrap_or_default().trim().to_owned())
+        };
+        let place = |bot: &Fields| Ok::<_, Error>((words(bot, "name")?, words(bot, "section")?));
+        let before = place(&bot)?;
+        for (name, value) in patch {
+            match value {
+                Some(value) => bot.put(name, value),
+                None => drop(bot.remove(name)),
+            }
+        }
+        // MausBot hidden from the sidebar comes back when it is renamed or moved.
+        let says = patch.iter().any(|(name, _)| *name == "sidebarHidden");
+        let hidden = bot.truthy("defaultBot") && bot.truthy("sidebarHidden");
+        if hidden && !says && place(&bot)? != before {
+            bot.put("sidebarHidden", &false);
+        }
+        if let Some((selection, follows)) = model {
+            bot.put("modelSelection", selection);
+            bot.remove("newThreadModel");
+            let tasks = bot.get("tasks").unwrap_or("[]").to_owned();
+            let mut tasks: Vec<Fields> = serde_json::from_str(&tasks)?;
+            for (task, about) in tasks.iter_mut().zip(&self.about.tasks) {
+                if Some(&about.thread_id) == follows.as_ref() {
+                    task.remove("modelSelection");
+                }
+            }
+            bot.put("tasks", &tasks);
         }
         self.with(bot)
     }

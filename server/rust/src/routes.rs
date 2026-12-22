@@ -20,6 +20,7 @@ use url::Url;
 
 use crate::access::Gate;
 use crate::automations::{self, Runs};
+use crate::bot_edit;
 use crate::events::{Events, Form};
 use crate::fields::Fields;
 use crate::leftovers::{self, Leftovers};
@@ -297,6 +298,11 @@ impl Server {
                 messages,
                 seen,
             } => self.open_thread(&mut roster, (bot, thread), messages.as_deref(), *seen),
+            Change::EditBot(_) if pinned => Err(Refused::Asked(
+                StatusCode::NOT_IMPLEMENTED,
+                "a signed-in device's change of a bot is not ported to omb-server".into(),
+            )),
+            Change::EditBot(bot) => self.edit_bot(&mut roster, bot, body),
             Change::DeleteThread(bot, thread) => self.delete_thread(&mut roster, bot, thread),
             Change::DeleteThreads(bot) => self.delete_threads(&mut roster, bot, body),
             Change::EditThread(bot, thread) => self.edit_thread(&mut roster, bot, thread, body),
@@ -519,6 +525,106 @@ impl Server {
             self.tell_thread(bot, thread)?;
         }
         Ok(self.with_thread(StatusCode::OK, bot, thread)?)
+    }
+
+    fn edit_bot(&self, roster: &mut Roster, id: &str, body: &Value) -> Result<Reply, Refused> {
+        let refused = |status, why: &str| Refused::Asked(status, why.to_owned());
+        let wrong = |why: &str| refused(StatusCode::BAD_REQUEST, why);
+        let asked = body
+            .as_object()
+            .ok_or(wrong("body must be a JSON object"))?;
+        let bot = roster.bot(id).ok_or(missing("no such bot"))?;
+        let before = bot.record()?;
+        let patch = bot_edit::read(&self.data, &roster.sections, &before, asked)
+            .map_err(|(status, why)| Refused::Asked(status, why))?;
+        for name in ["requireAvailableModel", "keepThreadModels"] {
+            match asked.get(name) {
+                Some(Value::Bool(on)) if *on && !asked.contains_key("modelSelection") => {
+                    let verb = if name == "keepThreadModels" {
+                        "goes with"
+                    } else {
+                        "requires"
+                    };
+                    return Err(wrong(&format!("{name} {verb} modelSelection")));
+                }
+                None | Some(Value::Bool(_)) => {}
+                Some(_) => return Err(wrong(&format!("{name} must be true or false"))),
+            }
+        }
+        let model = if asked.contains_key("modelSelection") {
+            Some(self.new_default(roster, id, body, &before)?)
+        } else if asked.contains_key("threadId") {
+            return Err(wrong("threadId goes with modelSelection"));
+        } else {
+            None
+        };
+        // Which department a bot is in decides whom it reaches, and any program here can ask while a bot runs one.
+        let section = |of: &Value| of.as_str().unwrap_or_default().trim().to_owned();
+        if let Some(to) = asked.get("section")
+            && section(to) != section(&before["section"])
+            && self.turns.any()
+        {
+            let why = "A bot is working right now, so this change has to wait. Try again once every bot is idle.";
+            return Err(refused(StatusCode::CONFLICT, why));
+        }
+        if patch.is_empty() && model.is_none() {
+            return Ok(reply::json(
+                StatusCode::OK,
+                &One {
+                    bot: bot.wire(None)?,
+                },
+            ));
+        }
+        roster.edit_bot(&self.data, id, &patch, model.as_ref())?;
+        let bot = roster.bot(id).expect("a change keeps the bot");
+        if let Some(soul) = asked.get("soul").and_then(Value::as_str)
+            && let Err(error) = bot_edit::mirror_soul(&self.data, id, soul)
+        {
+            eprintln!("omb-server: SOUL.md of {id} was not written: {error}");
+        }
+        if let Err(error) = bot_edit::record(&self.data, id, &before, &bot.record()?) {
+            eprintln!("omb-server: the history of {id} was not written: {error}");
+        }
+        let bot = bot.wire(None)?;
+        self.events.tell(&Whole {
+            kind: "bot",
+            bot: &bot,
+        });
+        Ok(reply::json(StatusCode::OK, &One { bot }))
+    }
+
+    /// The bot's own new model, and the conversation asked from when it is to follow that model.
+    fn new_default(
+        &self,
+        roster: &Roster,
+        id: &str,
+        body: &Value,
+        record: &Value,
+    ) -> Result<(Selection, Option<String>), Refused> {
+        let refused = |status, why: &str| Refused::Asked(status, why.to_owned());
+        let thread = asked_thread(roster, id, body, false)?;
+        let bot = roster.bot(id).expect("the caller found the bot");
+        if record.get("approvalGrant").is_some() {
+            let why = "wait for the approval-level change to finish before changing this setting";
+            return Err(refused(StatusCode::CONFLICT, why));
+        }
+        // Security: these levels are one engine's own, and what the Node server puts in their place is not ported.
+        let threads = record["tasks"].as_array().into_iter().flatten();
+        let threads = threads.filter_map(|task| task["threadId"].as_str());
+        for of in threads.map(Some).chain([None]) {
+            if ["edits", "custom"].contains(&bot.level(of)?) {
+                let why = "changing the model of a bot at this approval level is not ported to omb-server";
+                return Err(refused(StatusCode::NOT_IMPLEMENTED, why));
+            }
+        }
+        let tasks = record["tasks"].as_array().into_iter().flatten();
+        let own = tasks
+            .into_iter()
+            .any(|task| task["threadId"] == *thread && task.get("modelSelection").is_some());
+        let follows = !(own && body["keepThreadModels"] == true);
+        let running = follows && self.turns.is_running(&thread);
+        let pick = self.picked_model(bot, &thread, body, running)?;
+        Ok((pick.selection, follows.then_some(thread)))
     }
 
     fn delete_thread(
@@ -1095,6 +1201,7 @@ enum Change {
     EditThread(String, String),
     DeleteThread(String, String),
     DeleteThreads(String),
+    EditBot(String),
 }
 
 impl Change {
@@ -1104,6 +1211,11 @@ impl Change {
             && let ["bots", bot, "tasks", thread] = parts[..]
         {
             return Some(Self::EditThread(word(bot)?, word(thread)?));
+        }
+        if method == Method::PATCH
+            && let ["bots", bot] = parts[..]
+        {
+            return Some(Self::EditBot(word(bot)?));
         }
         if method == Method::DELETE
             && let ["bots", bot, "tasks", thread] = parts[..]
