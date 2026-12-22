@@ -106,6 +106,18 @@ pub fn has_worktree(data: &Path, thread: &str) -> Result<bool, Error> {
     }
 }
 
+/// Why no bot can be deleted here: it may have a computer of its own, which would go on running and costing.
+pub fn own_computer(data: &Path) -> Result<Option<&'static str>, Error> {
+    let config = stored::read(data, "config.json")?.unwrap_or_else(|| "{}".into());
+    let config: Value = stored::lossy(&config)?;
+    let set = |name: &str| config[name].as_object().is_some_and(|set| !set.is_empty());
+    let own = set("box")
+        || set("vps")
+        || config["localVm"]["mode"] == "per-bot"
+        || data.join("boat-sign-in.json").exists();
+    Ok(own.then_some("a bot may have a computer of its own here, which omb-server cannot remove"))
+}
+
 impl Leftovers {
     /// `bot` as bots.json has it; `rows` the conversation's messages.
     pub fn note<'a>(
@@ -178,6 +190,21 @@ pub fn remove(data: &Path, messages: &Messages, gone: &[Leftovers]) {
     }
     if let Err(error) = forget_inbox_lines(data, gone) {
         eprintln!("omb-server: a deleted conversation's inbox lines stayed behind: {error}");
+    }
+}
+
+/// What a deleted bot kept as a whole (`deleteBot` in server/store.ts and `removeBot` in
+/// server/host/delete-leftovers.ts). What its conversations made in task-workspaces stays, as on the Node server.
+pub fn remove_bot(data: &Path, bot: &str) {
+    for name in [
+        format!("workspaces/{bot}"),
+        format!("memory-journal/{bot}.ndjson"),
+        format!("skill-state/{bot}"),
+        format!("bots/{bot}"),
+        format!("checkpoints/{bot}"),
+        format!("box-uploads/{bot}"),
+    ] {
+        remove_under(data, &data.join(name));
     }
 }
 
@@ -367,6 +394,42 @@ mod tests {
         assert!(outside.join("t.md").exists());
         fs::remove_dir_all(data).unwrap();
         fs::remove_dir_all(outside).unwrap();
+    }
+
+    #[test]
+    fn a_deleted_bot_takes_its_own_folders_and_nothing_a_link_names() {
+        let data = std::env::temp_dir().join(format!("omb-bot-{}", engine::uuid()));
+        let write = |name: &str| {
+            let path = data.join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "x").unwrap();
+        };
+        let left = [
+            "workspaces/c/MEMORY.md",
+            "task-workspaces/b/t/made.txt",
+            "kept/x",
+        ];
+        for name in left {
+            write(name);
+        }
+        for name in [
+            "workspaces/b/MEMORY.md",
+            "bots/b/SOUL.md",
+            "memory-journal/b.ndjson",
+        ] {
+            write(name);
+        }
+        std::os::unix::fs::symlink(data.join("kept"), data.join("workspaces/b/link")).unwrap();
+        std::os::unix::fs::symlink(data.join("kept"), data.join("checkpoints")).unwrap();
+        write("kept/b/x");
+        remove_bot(&data, "b");
+        for name in ["workspaces/b", "bots/b", "memory-journal/b.ndjson"] {
+            assert!(!data.join(name).exists(), "{name}");
+        }
+        for name in left.into_iter().chain(["kept/b/x"]) {
+            assert!(data.join(name).exists(), "{name}");
+        }
+        fs::remove_dir_all(data).unwrap();
     }
 
     #[test]

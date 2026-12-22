@@ -98,6 +98,69 @@ impl Run {
     }
 }
 
+/// Takes the rows whose `member` goes out of `list`, and returns their ids.
+fn split(
+    file: &mut Fields,
+    list: &'static str,
+    member: &str,
+    goes: impl Fn(&str) -> bool,
+) -> Result<Vec<String>, Error> {
+    let Some(rows) = file.get(list).map(str::to_owned) else {
+        return Ok(Vec::new());
+    };
+    let rows: Vec<Box<RawValue>> = serde_json::from_str(&rows)?;
+    let (mut left, mut gone) = (Vec::new(), Vec::new());
+    for json in rows {
+        let row: serde_json::Value = stored::lossy(json.get())?;
+        if row
+            .pointer(member)
+            .and_then(|named| named.as_str())
+            .is_some_and(&goes)
+        {
+            gone.push(row["id"].as_str().unwrap_or_default().to_owned());
+        } else {
+            left.push(json);
+        }
+    }
+    file.put(list, &left);
+    Ok(gone)
+}
+
+/// A deleted bot's routines with their runs, and its webhooks with what they received (`removeForBot` in
+/// server/routines.ts and server/webhooks.ts). Returns the ids of both.
+pub fn forget_bot(data: &Path, bot: &str) -> Result<(Vec<String>, Vec<String>), Error> {
+    let (mut routines, mut webhooks) = (Vec::new(), Vec::new());
+    if let Some(text) = stored::read(data, "routines.json")? {
+        let mut file: Fields = serde_json::from_str(&text)?;
+        routines = split(&mut file, "routines", "/botId", |id| id == bot)?;
+        let runs = split(&mut file, "runs", "/botId", |id| id == bot)?;
+        if !(routines.is_empty() && runs.is_empty()) {
+            stored::write(data, "routines.json", &serde_json::to_string(&file)?)?;
+        }
+    }
+    if let Some(text) = stored::read(data, "webhooks.json")? {
+        let mut file: Fields = serde_json::from_str(&text)?;
+        let received = file.get("webhooks").unwrap_or("[]").to_owned();
+        let received: Vec<serde_json::Value> = stored::lossy(&received)?;
+        let received = received.iter().filter(|webhook| webhook["botId"] == bot);
+        let received: Vec<String> = received
+            .filter_map(|webhook| Some(format!("{}:", webhook["endpointId"].as_str()?)))
+            .collect();
+        webhooks = split(&mut file, "webhooks", "/botId", |id| id == bot)?;
+        let deleted = split(&mut file, "deleted", "/webhook/botId", |id| id == bot)?;
+        split(&mut file, "attempts", "/webhookId", |id| {
+            webhooks.iter().any(|gone| gone == id)
+        })?;
+        split(&mut file, "deliveries", "/key", |key| {
+            received.iter().any(|endpoint| key.starts_with(endpoint))
+        })?;
+        if !(webhooks.is_empty() && deleted.is_empty()) {
+            stored::write(data, "webhooks.json", &serde_json::to_string(&file)?)?;
+        }
+    }
+    Ok((routines, webhooks))
+}
+
 /// `history` names a routine whose past occurrences are asked for too; they are kept in a ledger that is not ported.
 pub fn routines(
     data: &Path,

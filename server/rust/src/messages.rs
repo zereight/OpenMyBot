@@ -729,6 +729,16 @@ fn preview(string: &str) -> Option<String> {
     None
 }
 
+/// The memory files of a deleted bot the search knows (`deleteBotMemoryFiles` in server/message-db.ts).
+pub fn delete_memory_rows(database: &Connection, bot: &str) -> Result<(), Error> {
+    let there = "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'memory_files'";
+    let there: i64 = database.query_row(there, [], |row| row.get(0))?;
+    if there > 0 {
+        database.execute("DELETE FROM memory_files WHERE bot_id = ?", [bot])?;
+    }
+    Ok(())
+}
+
 /// Every row of a conversation (`deleteThreads` in server/message-db.ts).
 pub fn delete_rows(database: &Connection, thread: &str) -> Result<(), Error> {
     for table in [

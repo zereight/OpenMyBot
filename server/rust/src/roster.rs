@@ -13,7 +13,7 @@ use crate::bot_edit::Patch;
 use crate::engine::{digest, uuid};
 use crate::fields::Fields;
 use crate::main_thread::{Candidate, main_thread};
-use crate::messages::{Error, Messages, Page, delete_rows};
+use crate::messages::{Error, Messages, Page, delete_memory_rows, delete_rows};
 use crate::new_bot::{self, Profile};
 use crate::sessions::now;
 use crate::stored::{self, Text};
@@ -353,6 +353,42 @@ impl Roster {
         }
         self.threads.extend(fresh);
         Ok(())
+    }
+
+    /// The list without the bot, in the transaction that drops its rows, then its rooms without it. Returns those rooms.
+    pub fn delete_bot(
+        &mut self,
+        data: &Path,
+        id: &str,
+        messages: &Messages,
+    ) -> Result<Vec<usize>, Error> {
+        let at = self.at(id);
+        let gone: Vec<String> = self.bots[at].conversations();
+        messages.write(|database| {
+            for thread in &gone {
+                delete_rows(database, thread)?;
+            }
+            delete_memory_rows(database, id)?;
+            let left = self.bots.iter().filter(|bot| bot.about.id != id);
+            let left: Vec<&RawValue> = left.map(|bot| &*bot.json).collect();
+            stored::write(data, "bots.json", &serde_json::to_string(&left)?)
+        })?;
+        self.bots.remove(at);
+        for thread in &gone {
+            self.threads.remove(thread);
+        }
+        let mut changed = Vec::new();
+        for (at, room) in self.rooms.iter_mut().enumerate() {
+            if !room.about.dm && room.about.member_ids.iter().any(|member| member == id) {
+                *room = room.without(id)?;
+                changed.push(at);
+            }
+        }
+        if !changed.is_empty() {
+            let rooms: Vec<&RawValue> = self.rooms.iter().map(|room| &*room.json).collect();
+            stored::write(data, "groups.json", &serde_json::to_string(&rooms)?)?;
+        }
+        Ok(changed)
     }
 
     /// The owner named, put away or pinned a conversation (`patchTask` in server/store.ts).
@@ -815,6 +851,18 @@ impl Bot {
     }
 
     /// This bot without `gone`, and the conversation made because none was left.
+    /// Every conversation of the bot, the open one first.
+    pub fn conversations(&self) -> Vec<String> {
+        let about = &self.about;
+        let others = about.tasks.iter().map(|task| &task.thread_id);
+        let others = others.filter(|thread| **thread != about.thread_id);
+        [&about.thread_id]
+            .into_iter()
+            .chain(others)
+            .cloned()
+            .collect()
+    }
+
     fn without(&self, gone: &[String]) -> Result<(Self, Option<String>), Error> {
         let mut bot: Fields = serde_json::from_str(self.json.get())?;
         self.keep_main(&mut bot);
@@ -1239,7 +1287,51 @@ fn wire_thread(
     Ok(to_raw_value(&thread)?)
 }
 
+/// Who answers in a room of these members (`normalizeGroupDefaultResponder` in server/store.ts).
+fn responder(kept: &Value, members: &[&String]) -> Value {
+    let member = |name: &str| {
+        let named = kept[name].as_str();
+        named.filter(|named| members.iter().any(|member| member == named))
+    };
+    match kept["kind"].as_str() {
+        Some(kind @ ("everyone" | "mentions")) => json!({ "kind": kind }),
+        Some("auto") => match member("fallbackBotId") {
+            Some(bot) => json!({ "kind": "auto", "fallbackBotId": bot }),
+            None => json!({ "kind": "auto" }),
+        },
+        kind => match member("botId").filter(|_| kind == Some("member")) {
+            Some(bot) => json!({ "kind": "member", "botId": bot }),
+            None => members.first().map_or_else(
+                || json!({ "kind": "mentions" }),
+                |first| json!({ "kind": "member", "botId": first }),
+            ),
+        },
+    }
+}
+
 impl Room {
+    fn without(&self, bot: &str) -> Result<Self, Error> {
+        let mut room: Fields = serde_json::from_str(self.json.get())?;
+        let members = self.about.member_ids.iter();
+        let members: Vec<&String> = members.filter(|member| *member != bot).collect();
+        let read = |name: &str| -> Value {
+            let kept = room.get(name).and_then(|json| stored::lossy(json).ok());
+            kept.unwrap_or_default()
+        };
+        let responder = responder(&read("defaultResponder"), &members);
+        if read("busyBotId") == bot {
+            room.put("busyBotId", &());
+            room.remove("turnStartedAt");
+        }
+        room.put("memberIds", &members);
+        room.put("defaultResponder", &responder);
+        let json = to_raw_value(&room)?;
+        Ok(Self {
+            about: serde_json::from_str(json.get())?,
+            json,
+        })
+    }
+
     fn has(&self, thread: &str) -> bool {
         let about = &self.about;
         about.thread_id == thread || about.tasks.iter().any(|task| task.thread_id == thread)
@@ -1285,6 +1377,34 @@ impl Room {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_room_goes_on_without_a_deleted_bot() {
+        for (kept, left) in [
+            (
+                json!({ "kind": "member", "botId": "a" }),
+                json!({ "kind": "member", "botId": "b" }),
+            ),
+            (
+                json!({ "kind": "member", "botId": "c" }),
+                json!({ "kind": "member", "botId": "c" }),
+            ),
+            (
+                json!({ "kind": "auto", "fallbackBotId": "a" }),
+                json!({ "kind": "auto" }),
+            ),
+            (json!({ "kind": "everyone" }), json!({ "kind": "everyone" })),
+        ] {
+            let json = json!({ "id": "r", "threadId": "t", "memberIds": ["a", "b", "c"], "defaultResponder": kept, "busyBotId": "a", "turnStartedAt": 1 });
+            let room = Room {
+                about: serde_json::from_value(json.clone()).unwrap(),
+                json: to_raw_value(&json).unwrap(),
+            };
+            let room: Value = serde_json::from_str(room.without("a").unwrap().json.get()).unwrap();
+            let left = json!({ "id": "r", "threadId": "t", "memberIds": ["b", "c"], "defaultResponder": left, "busyBotId": null });
+            assert_eq!(room, left);
+        }
+    }
 
     #[test]
     fn a_new_default_model_moves_no_conversations_level() {

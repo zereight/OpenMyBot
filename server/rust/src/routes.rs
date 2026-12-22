@@ -316,6 +316,11 @@ impl Server {
                 "a signed-in device's change of a bot is not ported to omb-server".into(),
             )),
             Change::EditBot(bot) => self.edit_bot(&mut roster, bot, body),
+            Change::DeleteBot(_) if pinned => Err(Refused::Asked(
+                StatusCode::NOT_IMPLEMENTED,
+                "a signed-in device's deletion of a bot is not ported to omb-server".into(),
+            )),
+            Change::DeleteBot(bot) => self.delete_bot(&mut roster, bot),
             Change::DeleteThread(bot, thread) => self.delete_thread(&mut roster, bot, thread),
             Change::DeleteThreads(bot) => self.delete_threads(&mut roster, bot, body),
             Change::EditThread(bot, thread) => self.edit_thread(&mut roster, bot, thread, body),
@@ -778,13 +783,60 @@ impl Server {
         Ok(reply::json(StatusCode::OK, &body))
     }
 
-    fn delete(
-        self: &Arc<Self>,
-        roster: &mut Roster,
-        id: &str,
-        gone: &[String],
-    ) -> Result<(), Refused> {
-        let record = roster.bot(id).expect("the caller found the bot").record()?;
+    /// The bot with everything it kept (`deleteBotWithLifecycle` in server/index.ts).
+    fn delete_bot(self: &Arc<Self>, roster: &mut Roster, id: &str) -> Result<Reply, Refused> {
+        let refused = |status, why: String| Refused::Asked(status, why);
+        let bot = roster.bot(id).ok_or(missing("no such bot"))?;
+        let record = bot.record()?;
+        if !record["defaultBot"].is_null() {
+            let name = record["name"].as_str().unwrap_or_default();
+            return Err(refused(StatusCode::CONFLICT, bot_edit::kept_for_good(name)));
+        }
+        let gone = bot.conversations();
+        if gone.iter().any(|thread| self.turns.is_running(thread)) {
+            let why = "stop this bot's work before deleting the bot";
+            return Err(refused(StatusCode::CONFLICT, why.into()));
+        }
+        if let Some(why) = leftovers::own_computer(&self.data)? {
+            return Err(refused(StatusCode::NOT_IMPLEMENTED, why.into()));
+        }
+        let left = self.leftovers(&record, &gone)?;
+        let rooms = roster.delete_bot(&self.data, id, &self.messages)?;
+        self.events
+            .tell(&json!({ "kind": "bot.deleted", "botId": id }));
+        match automations::forget_bot(&self.data, id) {
+            Ok((routines, webhooks)) => {
+                for routine in routines {
+                    self.events
+                        .tell(&json!({ "kind": "routine.deleted", "routineId": routine }));
+                }
+                for webhook in webhooks {
+                    self.events
+                        .tell(&json!({ "kind": "webhook.deleted", "webhookId": webhook }));
+                }
+            }
+            Err(error) => eprintln!("omb-server: automations of the deleted {id} stayed: {error}"),
+        }
+        for room in rooms {
+            let room = &roster.rooms[room];
+            let page = self.newest(room.thread(), Some(DEFAULT_PAGE))?;
+            let mut group = room.wire(&page, &roster.chief_absent(room))?;
+            for page in ["messages", "hasMore", "activeLeafId"] {
+                group.remove(page);
+            }
+            self.events
+                .tell(&json!({ "kind": "group", "group": group }));
+        }
+        let (server, id) = (self.clone(), id.to_owned());
+        tokio::task::spawn_blocking(move || {
+            leftovers::remove_bot(&server.data, &id);
+            leftovers::remove(&server.data, &server.messages, &left);
+        });
+        Ok(reply::json(StatusCode::OK, &json!({ "ok": true })))
+    }
+
+    /// Noted while the conversations are still there.
+    fn leftovers(&self, record: &Value, gone: &[String]) -> Result<Vec<Leftovers>, Refused> {
         let mut left = Vec::new();
         for thread in gone {
             if leftovers::has_worktree(&self.data, thread)? {
@@ -796,8 +848,19 @@ impl Server {
             }
             let page = self.messages.whole(thread)?;
             let rows = page.messages.iter().map(|row| row.get());
-            left.push(Leftovers::note(&self.data, &record, thread, rows));
+            left.push(Leftovers::note(&self.data, record, thread, rows));
         }
+        Ok(left)
+    }
+
+    fn delete(
+        self: &Arc<Self>,
+        roster: &mut Roster,
+        id: &str,
+        gone: &[String],
+    ) -> Result<(), Refused> {
+        let record = roster.bot(id).expect("the caller found the bot").record()?;
+        let left = self.leftovers(&record, gone)?;
         roster.delete_threads(&self.data, id, gone, &self.messages)?;
         let bot = roster.bot(id).expect("a change keeps the bot");
         if record["threadId"] == bot.thread() {
@@ -1298,6 +1361,7 @@ enum Change {
         seen: bool,
     },
     EditThread(String, String),
+    DeleteBot(String),
     DeleteThread(String, String),
     DeleteThreads(String),
     EditBot(String),
@@ -1320,6 +1384,11 @@ impl Change {
             && let ["bots", bot] = parts[..]
         {
             return Some(Self::EditBot(word(bot)?));
+        }
+        if method == Method::DELETE
+            && let ["bots", bot] = parts[..]
+        {
+            return Some(Self::DeleteBot(word(bot)?));
         }
         if method == Method::DELETE
             && let ["bots", bot, "tasks", thread] = parts[..]

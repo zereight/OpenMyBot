@@ -27,7 +27,7 @@ const CROPS: [&str; 4] = ["mascot", "circle", "rounded", "square"];
 const FACES: [&str; 2] = ["white", "black"];
 const MATERIALS: [&str; 3] = ["fluffy", "matte", "metallic"];
 const SOUL_MAX: usize = 24_000;
-const KNOWN: [&str; 26] = [
+const KNOWN: [&str; 27] = [
     "name",
     "title",
     "description",
@@ -46,6 +46,7 @@ const KNOWN: [&str; 26] = [
     "mascotExpression",
     "pinned",
     "pinnedInSection",
+    "hidden",
     "sidebarHidden",
     "welcomed",
     "section",
@@ -100,6 +101,13 @@ pub fn text<'a>(
     Ok(Some(value))
 }
 
+/// `defaultBotRefusal` in server/default-bot.ts.
+pub fn kept_for_good(name: &str) -> String {
+    format!(
+        "{name} can't be deleted or archived. To take it off the sidebar, choose Hide in its menu, or turn off \"Show {name} in the sidebar\" in Settings → General."
+    )
+}
+
 /// The parts of a change that need nothing but the request and the folder, checked in the Node server's order.
 pub fn read(
     data: &Path,
@@ -131,6 +139,16 @@ pub fn read(
         let cwd = folder(cwd).map_err(|why| (StatusCode::BAD_REQUEST, why))?;
         patch.push(("cwd", cwd.map(Value::String)));
     }
+    if asked.get("hidden") == Some(&Value::Bool(true)) {
+        if is_default {
+            let why = kept_for_good(record["name"].as_str().unwrap_or_default());
+            return Err((StatusCode::BAD_REQUEST, why));
+        }
+        if record["chiefOfStaff"] == true {
+            let why = "choose another Chief of Staff before hiding this bot";
+            return Err((StatusCode::BAD_REQUEST, why.into()));
+        }
+    }
     Ok(patch)
 }
 
@@ -152,7 +170,13 @@ fn look(asked: &Map<String, Value>, patch: &mut Patch) -> Result<(), String> {
         }
         patch.push(("mascotExpression", Some(expression.clone())));
     }
-    for name in ["pinned", "pinnedInSection", "sidebarHidden", "welcomed"] {
+    for name in [
+        "pinned",
+        "pinnedInSection",
+        "hidden",
+        "sidebarHidden",
+        "welcomed",
+    ] {
         if let Some(value) = asked.get(name) {
             if !value.is_boolean() {
                 return Err(format!("{name} must be true or false"));
@@ -445,7 +469,6 @@ mod tests {
             "computer",
             "chiefOfStaff",
             "managedSections",
-            "hidden",
             "visibility",
             "somethingNew",
         ] {
@@ -455,6 +478,22 @@ mod tests {
         let made = asked(json!({ "section": "Brand new" })).unwrap_err();
         assert_eq!(made.0, StatusCode::NOT_IMPLEMENTED);
         assert!(asked(json!({ "section": "New" })).is_ok());
+    }
+
+    #[test]
+    fn mausbot_and_a_chief_are_not_hidden() {
+        let hidden = json!({ "hidden": true });
+        let hide = |bot: Value| {
+            let patch = read(Path::new("/"), &[], &bot, hidden.as_object().unwrap());
+            patch.map(|_| ()).map_err(|(status, _)| status)
+        };
+        assert_eq!(hide(json!({ "id": "b" })), Ok(()));
+        for bot in [
+            json!({ "name": "MausBot", "defaultBot": {} }),
+            json!({ "chiefOfStaff": true }),
+        ] {
+            assert_eq!(hide(bot), Err(StatusCode::BAD_REQUEST));
+        }
     }
 
     #[test]
