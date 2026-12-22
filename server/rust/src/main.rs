@@ -8,6 +8,7 @@ mod messages;
 mod notifications;
 mod pages;
 mod peer;
+mod reactions;
 mod reply;
 mod roster;
 mod routes;
@@ -18,6 +19,7 @@ use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, RwLock};
 
 use hyper::server::conn::http1;
@@ -101,6 +103,7 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         },
         events: Events::new(),
         data: arguments.data.clone(),
+        last_reaction: AtomicU64::new(0),
         pages: Pages(arguments.pages.clone()),
         roster: RwLock::new(Roster::read(&arguments.data)?),
         messages: Messages::open(&arguments.data, arguments.own)?,

@@ -40,6 +40,7 @@ pub struct Messages {
     owned: bool,
 }
 
+#[derive(Clone)]
 struct Stored {
     id: String,
     kind: String,
@@ -203,6 +204,69 @@ impl Messages {
         })
     }
 
+    /// Goes to the branch `message` is on, to its newest end, and says where that is; `None` when it is not here.
+    pub fn go_to(&self, thread: &str, message: &str) -> Result<Option<String>, Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Row {
+            at: f64,
+            parent_id: Option<String>,
+        }
+        self.write(|database| {
+            let rows = Reading { database, thread }.chained()?;
+            let Some(mut leaf) = rows
+                .iter()
+                .map(|row| row.id.as_str())
+                .find(|id| *id == message)
+            else {
+                return Ok(None);
+            };
+            let mut newest: HashMap<String, (f64, &str)> = HashMap::new();
+            for row in &rows {
+                let Row { at, parent_id } = serde_json::from_str(&row.json)?;
+                let Some(parent) = parent_id else { continue };
+                let child = newest.entry(parent).or_insert((at, &row.id));
+                if at >= child.0 {
+                    *child = (at, &row.id);
+                }
+            }
+            while let Some((_, child)) = newest.get(leaf) {
+                leaf = child;
+            }
+            database.execute(
+                "INSERT INTO thread_state (thread_id, active_leaf_id) VALUES (?, ?)
+                 ON CONFLICT(thread_id) DO UPDATE SET active_leaf_id = excluded.active_leaf_id",
+                [thread, leaf],
+            )?;
+            Ok(Some(leaf.to_owned()))
+        })
+    }
+
+    /// One message, whole and as a page or an event carries it.
+    pub fn one(&self, thread: &str, id: &str) -> Result<Option<Message>, Error> {
+        self.read(thread, |read| read.one(id)?.map(Message::of).transpose())
+    }
+
+    /// Replaces what people felt about a message, which none of the row's other columns repeats.
+    pub fn felt(&self, thread: &str, id: &str, reactions: &[Reaction]) -> Result<Message, Error> {
+        self.write(|database| {
+            let mut row = Reading { database, thread }
+                .one(id)?
+                .expect("the caller found the message");
+            let mut message: Fields = serde_json::from_str(&row.json)?;
+            if reactions.is_empty() {
+                message.remove("reactions");
+            } else {
+                message.put("reactions", &reactions);
+            }
+            row.json = serde_json::to_string(&message)?;
+            database
+                .prepare_cached("UPDATE messages SET json = ? WHERE thread_id = ? AND id = ?")?
+                .execute([&row.json, thread, id])?;
+            Message::of(row)
+        })
+    }
+
     /// Whether nothing answered since the owner marked the conversation unread at `held` (server/host/room-reads.ts).
     pub fn still_held(&self, thread: &str, held: &str) -> Result<bool, Error> {
         self.read(thread, |read| {
@@ -323,6 +387,41 @@ fn first_read(
     Ok(read.into_iter().flatten().chain(other_ends).collect())
 }
 
+pub struct Message {
+    pub whole: Box<RawValue>,
+    pub shown: Box<RawValue>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Reaction {
+    pub emoji: Box<RawValue>,
+    pub by: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<Box<RawValue>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    at: Option<Box<RawValue>>,
+}
+
+impl Reaction {
+    pub fn of_owner(emoji: &str, at: u64) -> Self {
+        Self {
+            emoji: to_raw_value(emoji).expect("text is plain JSON"),
+            by: "user".into(),
+            name: None,
+            at: Some(to_raw_value(&at).expect("a number is plain JSON")),
+        }
+    }
+}
+
+impl Message {
+    fn of(row: Stored) -> Result<Self, Error> {
+        Ok(Self {
+            whole: RawValue::from_string(row.json.clone())?,
+            shown: row.shown()?,
+        })
+    }
+}
+
 struct Reading<'a> {
     database: &'a Connection,
     thread: &'a str,
@@ -415,6 +514,21 @@ impl Reading<'_> {
         rows.truncate(limit);
         rows.reverse();
         Ok((rows, more))
+    }
+
+    fn one(&self, id: &str) -> Result<Option<Stored>, Error> {
+        let row = self
+            .rows(
+                "SELECT id, kind, json FROM messages WHERE thread_id = ? AND id = ?",
+                [self.thread, id],
+            )?
+            .pop();
+        match row {
+            Some(row) if !row.names_parent()? => {
+                Ok(self.chained()?.into_iter().find(|row| row.id == id))
+            }
+            row => Ok(row),
+        }
     }
 
     fn rowid(&self, id: &str) -> Result<Option<i64>, Error> {
@@ -614,6 +728,33 @@ mod tests {
         );
         assert_eq!(told(&messages, &Place::Before("x".into()), 5), "null");
         assert_eq!(told(&messages, &Place::Around("x".into()), 5), "null");
+    }
+
+    #[test]
+    fn a_branch_is_followed_to_its_newest_end() {
+        let line = |id: &str, at: u32, parent: &str| {
+            format!(r#"{{"id":"{id}","at":{at},"parentId":{parent}}}"#)
+        };
+        let lines = [
+            line("a", 1, "null"),
+            line("b", 2, r#""a""#),
+            line("c", 3, r#""a""#),
+            line("d", 3, r#""a""#),
+            line("e", 4, r#""b""#),
+        ];
+        let rows: Vec<_> = ["a", "b", "c", "d", "e"]
+            .into_iter()
+            .zip(&lines)
+            .map(|(id, json)| (id, "text", json.as_str()))
+            .collect();
+        let mut messages = messages(&rows, Some("e"));
+        assert!(matches!(messages.go_to("t", "a"), Err(Error::NotOwned)));
+        messages.owned = true;
+        let go = |to| messages.go_to("t", to).unwrap();
+        assert_eq!(go("a").as_deref(), Some("d"));
+        assert_eq!(messages.standing("t").unwrap().as_deref(), Some("d"));
+        assert_eq!((go("b").as_deref(), go("gone")), (Some("e"), None));
+        assert_eq!(messages.standing("t").unwrap().as_deref(), Some("e"));
     }
 
     #[test]

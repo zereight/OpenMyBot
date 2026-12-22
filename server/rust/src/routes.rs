@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
 
 use base64::Engine;
@@ -8,6 +9,7 @@ use hyper::body::Incoming;
 use hyper::header::{SET_COOKIE, UPGRADE};
 use hyper::{Method, Request, StatusCode};
 use rusqlite::Connection;
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
@@ -17,11 +19,14 @@ use crate::access::Gate;
 use crate::automations::{self, Runs};
 use crate::events::{Events, Form};
 use crate::fields::Fields;
-use crate::messages::{Error, Messages, Page, Place};
+use crate::messages::{Error, Messages, Page, Place, Reaction};
 use crate::notifications;
 use crate::pages::Pages;
+use crate::reactions;
 use crate::reply::{self, Reply};
 use crate::roster::{Bot, Roster};
+use crate::sessions::now;
+use crate::stored::Text;
 
 const DEFAULT_PAGE: usize = 50;
 const PAGE_MAX: f64 = 200.0;
@@ -31,6 +36,7 @@ pub struct Server {
     pub gate: Gate,
     pub data: PathBuf,
     pub events: Events,
+    pub last_reaction: AtomicU64,
     pub pages: Pages,
     pub roster: RwLock<Roster>,
     pub messages: Messages,
@@ -103,18 +109,18 @@ impl Server {
 
     async fn route(self: Arc<Self>, request: Request<Incoming>, url: Url, session: bool) -> Reply {
         let method = request.method().clone();
-        if let Some(bot) = read_mark(&method, url.path()) {
+        if let Some(change) = Change::of(&method, url.path()) {
             let companion = request.headers().get("x-openmausbot-companion");
             let pinned = session || companion.is_some_and(|mark| mark == "1");
             let body = match body(request).await {
                 Ok(body) => body,
                 Err(refused) => return refused.reply(url.path()),
             };
-            let marked = move || {
-                self.mark_read(&bot, &body, pinned)
+            let changed = move || {
+                self.changed(&change, &body, pinned)
                     .unwrap_or_else(|refused| refused.reply(url.path()))
             };
-            return tokio::task::spawn_blocking(marked)
+            return tokio::task::spawn_blocking(changed)
                 .await
                 .expect("a writing task neither panics nor is cancelled");
         }
@@ -227,32 +233,189 @@ impl Server {
         ))
     }
 
-    /// The owner read a conversation of the bot (server/routes/bot-settings.ts). Holding the roster to the end keeps the
-    /// file, what a snapshot says and the order of the events in step.
-    fn mark_read(&self, id: &str, body: &Value, pinned: bool) -> Result<Reply, Refused> {
+    /// Holding the roster to the end keeps the files, what a snapshot says and the order of the events in step.
+    fn changed(&self, change: &Change, body: &Value, pinned: bool) -> Result<Reply, Refused> {
         if !self.messages.owned() {
             return Err(Refused::Failed(Error::NotOwned));
         }
         let mut roster = self.roster.write().unwrap_or_else(PoisonError::into_inner);
-        let bot = roster.bot(id).ok_or(missing("no such bot"))?;
-        let thread = match body.get("threadId") {
-            None if pinned && bot.threads().len() > 1 => {
-                return Err(Refused::Asked(
-                    StatusCode::CONFLICT,
-                    "This bot has more than one thread. Update the OpenMyBot app on this device, then choose a thread and try again.".into(),
-                ));
+        match change {
+            Change::Read(bot) => {
+                let thread = asked_thread(&roster, bot, body, pinned)?;
+                self.mark_read(&mut roster, bot, &thread, body)
             }
-            None => bot.thread().to_owned(),
-            Some(asked) => asked.as_str().and_then(word).ok_or(Refused::Asked(
-                StatusCode::BAD_REQUEST,
-                "threadId must be a task id".into(),
-            ))?,
+            Change::Branch(bot) => {
+                let thread = asked_thread(&roster, bot, body, pinned)?;
+                self.go_to_branch(&mut roster, bot, &thread, body)
+            }
+            Change::React(thread, message) => self.react(&roster, thread, message, body),
+        }
+    }
+
+    fn tell_thread(&self, bot: &Bot, thread: &str) -> Result<(), Error> {
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Partial<B> {
+            kind: &'static str,
+            bot: B,
+            tasks_partial: bool,
+        }
+        let part = Partial {
+            kind: "bot",
+            bot: bot.wire(Some(thread))?,
+            tasks_partial: true,
         };
-        let about = bot.has(&thread).ok_or(missing("no such task"))?;
+        let whole = || {
+            Ok::<_, Error>(Whole {
+                kind: "bot",
+                bot: bot.wire(None)?,
+            })
+        };
+        self.events.tell_thread(&part, whole)
+    }
+
+    /// The owner chose another version of the conversation (server/routes/bot-messages.ts).
+    fn go_to_branch(
+        &self,
+        roster: &mut Roster,
+        id: &str,
+        thread: &str,
+        body: &Value,
+    ) -> Result<Reply, Refused> {
+        let message = match body.get("messageId") {
+            Some(Value::String(message)) => message.clone(),
+            None | Some(Value::Null) => String::new(),
+            Some(other) => other.to_string(),
+        };
+        let leaf = self.messages.go_to(thread, &message)?;
+        let leaf = leaf.ok_or(missing("no such message"))?;
+        self.events
+            .tell(&json!({ "kind": "thread", "threadId": thread, "activeLeafId": leaf }));
+        roster.mark_rewound(&self.data, id, thread)?;
+        let bot = roster.bot(id).expect("a change keeps the bot");
+        self.tell_thread(bot, thread)?;
+        Ok(reply::json(
+            StatusCode::OK,
+            &json!({ "activeLeafId": leaf }),
+        ))
+    }
+
+    /// The owner's reaction to a message, where it is only noted (server/reactions.ts). One a bot must act on is
+    /// refused before anything is stored: no engine runs here.
+    fn react(
+        &self,
+        roster: &Roster,
+        thread: &str,
+        id: &str,
+        body: &Value,
+    ) -> Result<Reply, Refused> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Target {
+            role: String,
+            kind: String,
+            text: Option<Text>,
+            from: Option<Writer>,
+            card: Option<Card>,
+            #[serde(default)]
+            reactions: Vec<Reaction>,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Writer {
+            bot_id: String,
+        }
+        #[derive(Serialize)]
+        struct Done<'a> {
+            message: &'a RawValue,
+            delivery: &'static str,
+        }
+        let asked = |why: String| Refused::Asked(StatusCode::BAD_REQUEST, why);
+        let emoji = body.get("emoji").and_then(Value::as_str);
+        let emoji = emoji
+            .and_then(reactions::meant)
+            .ok_or_else(|| asked(format!("emoji must be one of {}", reactions::all())))?;
+        let on = match body.get("on") {
+            None => None,
+            Some(Value::Bool(on)) => Some(*on),
+            Some(_) => return Err(asked("on must be true or false".into())),
+        };
+        let done = |message: &RawValue, delivery| {
+            Ok(reply::json(StatusCode::OK, &Done { message, delivery }))
+        };
+        let message = self.messages.one(thread, id)?;
+        let message = message.ok_or(missing("no such message"))?;
+        let target: Target = serde_json::from_str(message.whole.get()).map_err(Error::Json)?;
+        let owners = target.reactions.iter().find(|one| one.by == "user");
+        let previous: Option<Text> = owners
+            .map(|one| serde_json::from_str(one.emoji.get()))
+            .transpose()
+            .map_err(Error::Json)?;
+        let same = previous
+            .as_ref()
+            .is_some_and(|previous| previous.0 == emoji);
+        let sets = on == Some(true) || (on.is_none() && !same);
+        if sets == same {
+            return done(&message.whole, "none");
+        }
+        let writer = target.from.as_ref().map(|from| from.bot_id.as_str());
+        let heard = target.role == "bot" && roster.hears(thread, writer);
+        let open_card = target.card.as_ref().is_some_and(Card::open);
+        if sets && heard && (emoji == reactions::YES || (emoji == reactions::NO && open_card)) {
+            return Err(Refused::Asked(
+                StatusCode::NOT_IMPLEMENTED,
+                "that reaction is an answer to the bot, and omb-server runs no bot yet".into(),
+            ));
+        }
+        let mut felt: Vec<Reaction> = target.reactions.clone();
+        felt.retain(|one| one.by != "user");
+        if sets {
+            felt.push(Reaction::of_owner(emoji, self.reaction_time()));
+        }
+        let message = self.messages.felt(thread, id, &felt)?;
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Patched<'a> {
+            kind: &'static str,
+            thread_id: &'a str,
+            message: &'a RawValue,
+        }
+        self.events.tell(&Patched {
+            kind: "message.patch",
+            thread_id: thread,
+            message: &message.shown,
+        });
+        let worded = matches!(target.kind.as_str(), "text" | "widget")
+            && target.text.is_some_and(|text| !text.0.trim().is_empty());
+        let noted = sets && heard && (emoji != reactions::NO || worded);
+        done(&message.whole, if noted { "noted" } else { "none" })
+    }
+
+    /// Later than every reaction before it, so each has a time of its own.
+    fn reaction_time(&self) -> u64 {
+        let now = now() as u64;
+        let last = self
+            .last_reaction
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |last| {
+                Some(now.max(last + 1))
+            });
+        now.max(last.expect("the update always gives a time") + 1)
+    }
+
+    /// The owner read a conversation of the bot (server/routes/bot-settings.ts).
+    fn mark_read(
+        &self,
+        roster: &mut Roster,
+        id: &str,
+        thread: &str,
+        body: &Value,
+    ) -> Result<Reply, Refused> {
+        let bot = roster.bot(id).expect("the caller found the bot");
+        let about = bot.has(thread).expect("the caller found the conversation");
         let only_seen = body.get("reason").is_some_and(|reason| reason == "seen");
         let held = about.held_unread.as_deref();
         if only_seen
-            && held.is_some_and(|held| self.messages.still_held(&thread, held).unwrap_or(true))
+            && held.is_some_and(|held| self.messages.still_held(thread, held).unwrap_or(true))
         {
             return Ok(reply::json(
                 StatusCode::OK,
@@ -261,43 +424,22 @@ impl Server {
                 },
             ));
         }
-        let cursor = self.messages.standing(&thread)?;
+        let cursor = self.messages.standing(thread)?;
         let further = cursor.is_some() && about.last_read_message_id != cursor;
         let changed = about.unread || held.is_some() || further;
         if changed {
-            roster.mark_read(&self.data, id, &thread, cursor.as_deref())?;
-            let bot = roster.bot(id).expect("marking a bot read keeps it");
-            #[derive(Serialize)]
-            #[serde(rename_all = "camelCase")]
-            struct Partial<B> {
-                kind: &'static str,
-                bot: B,
-                tasks_partial: bool,
-            }
-            let part = Partial {
-                kind: "bot",
-                bot: bot.wire(Some(&thread))?,
-                tasks_partial: true,
-            };
-            let whole = || {
-                Ok::<_, Error>(Whole {
-                    kind: "bot",
-                    bot: bot.wire(None)?,
-                })
-            };
-            self.events.tell_thread(&part, whole)?;
+            roster.mark_read(&self.data, id, thread, cursor.as_deref())?;
+            let bot = roster.bot(id).expect("a change keeps the bot");
+            self.tell_thread(bot, thread)?;
         }
         let ids = self
             .messages
-            .write(|database| notifications::read_thread(database, &thread))?;
+            .write(|database| notifications::read_thread(database, thread))?;
         if !ids.is_empty() {
             let read = json!({ "kind": "notifications.read", "threadId": thread, "ids": ids });
             self.events.tell(&read);
         }
-        let bot = roster
-            .bot(id)
-            .expect("marking a bot read keeps it")
-            .wire(None)?;
+        let bot = roster.bot(id).expect("a change keeps the bot").wire(None)?;
         if changed {
             self.events.tell(&Whole {
                 kind: "bot",
@@ -473,9 +615,74 @@ struct Whole<B> {
     bot: B,
 }
 
-fn read_mark(method: &Method, path: &str) -> Option<String> {
-    let bot = path.strip_prefix("/api/bots/")?.strip_suffix("/read")?;
-    word(bot).filter(|_| method == Method::POST)
+/// A change that says more in its body.
+enum Change {
+    Read(String),
+    Branch(String),
+    React(String, String),
+}
+
+impl Change {
+    fn of(method: &Method, path: &str) -> Option<Self> {
+        if method != Method::POST {
+            return None;
+        }
+        let parts: Vec<&str> = path.strip_prefix("/api/")?.split('/').collect();
+        match parts[..] {
+            ["bots", bot, "read"] => word(bot).map(Self::Read),
+            ["bots", bot, "active-branch"] => word(bot).map(Self::Branch),
+            ["threads", thread, "messages", id, "reactions"] => {
+                Some(Self::React(word(thread)?, word(id)?))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The bot's conversation a request means: the one it names, or the open one where that cannot be another.
+fn asked_thread(roster: &Roster, id: &str, body: &Value, pinned: bool) -> Result<String, Refused> {
+    let bot = roster.bot(id).ok_or(missing("no such bot"))?;
+    let thread = match body.get("threadId") {
+        None if pinned && bot.threads().len() > 1 => {
+            return Err(Refused::Asked(
+                StatusCode::CONFLICT,
+                "This bot has more than one thread. Update the OpenMyBot app on this device, then choose a thread and try again.".into(),
+            ));
+        }
+        None => bot.thread().to_owned(),
+        Some(asked) => asked.as_str().and_then(word).ok_or(Refused::Asked(
+            StatusCode::BAD_REQUEST,
+            "threadId must be a task id".into(),
+        ))?,
+    };
+    match bot.has(&thread) {
+        Some(_) => Ok(thread),
+        None => Err(missing("no such task")),
+    }
+}
+
+/// What tells whether a card still waits (`liveCardKind` in packages/phone-protocol/src/live-approval.ts).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Card {
+    request_id: Option<IgnoredAny>,
+    answered: Option<Value>,
+    dismissed: Option<bool>,
+    expired: Option<bool>,
+}
+
+impl Card {
+    fn open(&self) -> bool {
+        let answered = match &self.answered {
+            Some(Value::String(answer)) => !answer.is_empty(),
+            Some(Value::Bool(answered)) => *answered,
+            other => other.is_some(),
+        };
+        self.request_id.is_some()
+            && !answered
+            && self.dismissed != Some(true)
+            && self.expired != Some(true)
+    }
 }
 
 /// The request's JSON, or an empty object when it sends none.

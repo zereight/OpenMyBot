@@ -11,7 +11,7 @@ server/rust/target/release/omb-server --data <copy of a data folder> --port 3882
 |---|---|
 | `GET /api/threads/:id/messages` (`limit`, `before`, `around`) | ported, read only |
 | `GET /api/bots` (`messages`, `tail`, `open`) and `GET /api/bots/:id` | ported, read only; `threads=page` answers 501 |
-| `GET /api/events` (`since`, `Last-Event-ID`, `frames=thread`) | ported: hello, the cursor, the 15-second heartbeat, what changed, and what a returning stream missed. The events so far are `bot` and `notifications.read`. Event sockets and stream tickets answer 501 |
+| `GET /api/events` (`since`, `Last-Event-ID`, `frames=thread`) | ported: hello, the cursor, the 15-second heartbeat, what changed, and what a returning stream missed. The events so far are `bot`, `thread`, `message.patch` and `notifications.read`. Event sockets and stream tickets answer 501 |
 | The app's page and its files (every GET outside `/api/` and `/.well-known/`) | ported |
 | `GET /api/threads/:id/messages/:id/image` and `/tool` | ported |
 | `GET /api/notifications` | ported |
@@ -19,6 +19,8 @@ server/rust/target/release/omb-server --data <copy of a data folder> --port 3882
 | `GET /api/webhooks` | ported, never with a secret; `ingress` says no webhook is received here |
 | `POST /api/notifications/read-all`, `/clear` (`before`) and `/:id/read` | ported; answered only with `--own` |
 | `POST /api/bots/:id/read` | ported; answered only with `--own` |
+| `POST /api/bots/:id/active-branch` | ported; answered only with `--own` |
+| `POST /api/threads/:id/messages/:id/reactions` | ported where the reaction is only noted; answered only with `--own`. A thumbs up on a bot's message, or a thumbs down on an open card, is an answer a bot must act on: 501, with nothing stored |
 | Every other route | answers 501 naming itself |
 
 - **Who may ask:** a local program, or the owner's own signed-in device by its cookie or bearer token, judged as `resolveRequestAuth` (`server/request-auth.ts`) does without a desktop token. `sessions.json` is read once at start: no session is opened, renewed or ended here, and its last use is not written. It listens on 127.0.0.1 only.

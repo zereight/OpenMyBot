@@ -202,7 +202,7 @@ impl Roster {
         self.bots.iter().find(|bot| bot.about.id == id)
     }
 
-    /// Saves that the owner read a conversation, and only then holds it as read.
+    /// The owner read a conversation up to `cursor`.
     pub fn mark_read(
         &mut self,
         data: &Path,
@@ -210,13 +210,48 @@ impl Roster {
         thread: &str,
         cursor: Option<&str>,
     ) -> Result<(), Error> {
+        self.change(data, bot, thread, |_, task| {
+            task.put("unread", &false);
+            if let Some(cursor) = cursor {
+                task.put("lastReadMessageId", &cursor);
+            }
+            task.remove("heldUnread");
+        })
+    }
+
+    /// The owner went to another branch of a conversation, so an engine's own session no longer fits it.
+    pub fn mark_rewound(&mut self, data: &Path, bot: &str, thread: &str) -> Result<(), Error> {
+        self.change(data, bot, thread, |bot, task| {
+            task.put("rewound", &true);
+            if bot.get("threadId") == task.get("threadId") {
+                bot.put("rewound", &true);
+            }
+        })
+    }
+
+    /// Saves the change, and only then holds it.
+    fn change(
+        &mut self,
+        data: &Path,
+        bot: &str,
+        thread: &str,
+        edit: impl FnOnce(&mut Fields, &mut Fields),
+    ) -> Result<(), Error> {
         let at = self.bots.iter().position(|one| one.about.id == bot);
         let at = at.expect("the caller found the bot");
-        let mut read = self.bots[at].read(thread, cursor)?;
-        std::mem::swap(&mut self.bots[at], &mut read);
+        let mut changed = self.bots[at].changed(thread, edit)?;
+        std::mem::swap(&mut self.bots[at], &mut changed);
         let saved: Vec<&RawValue> = self.bots.iter().map(|bot| &*bot.json).collect();
         let saved = serde_json::to_string(&saved)?;
-        stored::write(data, "bots.json", &saved).inspect_err(|_| self.bots[at] = read)
+        stored::write(data, "bots.json", &saved).inspect_err(|_| self.bots[at] = changed)
+    }
+
+    /// Whether a bot hears what is done to a message: the conversation's own, or in a room the one that wrote it.
+    pub fn hears(&self, thread: &str, writer: Option<&str>) -> bool {
+        if self.rooms.iter().any(|room| room.has(thread)) {
+            return writer.is_some_and(|writer| self.bot(writer).is_some());
+        }
+        self.bots.iter().any(|bot| bot.has(thread).is_some())
     }
 
     /// The department's Chief of Staff, when a room of the department has no chief in it.
@@ -314,24 +349,29 @@ impl Bot {
             .find(|task| task.thread_id == thread)
     }
 
-    /// The bot after its owner read a conversation up to `cursor` (`Store.patchTask` with `unread: false`).
-    fn read(&self, thread: &str, cursor: Option<&str>) -> Result<Self, Error> {
+    /// The bot after `edit` changed it and one of its conversations (`Store.patchTask`).
+    fn changed(
+        &self,
+        thread: &str,
+        edit: impl FnOnce(&mut Fields, &mut Fields),
+    ) -> Result<Self, Error> {
         let mut bot: Fields = serde_json::from_str(self.json.get())?;
-        let mut tasks: Vec<Fields> = serde_json::from_str(bot.get("tasks").unwrap_or("[]"))?;
-        let mut unread = false;
-        for (task, about) in tasks.iter_mut().zip(&self.about.tasks) {
-            if about.thread_id == thread {
-                task.put("unread", &false);
-                if let Some(cursor) = cursor {
-                    task.put("lastReadMessageId", &cursor);
-                }
-                task.remove("heldUnread");
-            } else {
-                let listed = about.archived_at.is_none()
-                    && about.routine_run_id.as_ref().is_none_or(String::is_empty);
-                unread |= about.unread && listed;
-            }
+        let tasks = bot.get("tasks").unwrap_or("[]").to_owned();
+        let mut tasks: Vec<Fields> = serde_json::from_str(&tasks)?;
+        let at = self
+            .about
+            .tasks
+            .iter()
+            .position(|task| task.thread_id == thread);
+        let task = &mut tasks[at.expect("the caller found the conversation")];
+        edit(&mut bot, task);
+        if task.truthy("routineRunId") {
+            task.put("unread", &false);
         }
+        let unread = tasks.iter().any(|task| {
+            let listed = !task.truthy("routineRunId") && task.get("archivedAt").is_none();
+            listed && task.truthy("unread")
+        });
         let tasks = to_raw_value(&tasks)?;
         bot.set("tasks", tasks);
         bot.put("unread", &unread);
@@ -488,6 +528,11 @@ fn wire_thread(json: &str, model: &str, main: Option<&str>) -> Result<Box<RawVal
 }
 
 impl Room {
+    fn has(&self, thread: &str) -> bool {
+        let about = &self.about;
+        about.thread_id == thread || about.tasks.iter().any(|task| task.thread_id == thread)
+    }
+
     pub fn thread(&self) -> &str {
         &self.about.thread_id
     }
