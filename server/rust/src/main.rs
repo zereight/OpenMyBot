@@ -1,7 +1,10 @@
 mod access;
+mod fields;
+mod main_thread;
 mod messages;
-mod owners;
+mod peer;
 mod reply;
+mod roster;
 mod routes;
 
 use std::convert::Infallible;
@@ -16,7 +19,7 @@ use hyper_util::rt::TokioIo;
 use tokio::net::TcpListener;
 
 use crate::messages::Messages;
-use crate::owners::Owners;
+use crate::roster::Roster;
 use crate::routes::Server;
 
 const HELP: &str = "Usage: omb-server --data <folder> --port <number>
@@ -62,7 +65,7 @@ fn arguments(mut words: impl Iterator<Item = String>) -> Result<Option<Arguments
 
 async fn serve(arguments: Arguments) -> Result<(), String> {
     let server = Arc::new(Server {
-        owners: Owners::read(&arguments.data)?,
+        roster: Roster::read(&arguments.data)?,
         messages: Messages::open(&arguments.data)?,
     });
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, arguments.port));

@@ -47,7 +47,22 @@ const owners = ["bots.json", "groups.json"].flatMap((name) => JSON.parse(readFil
 const threads = [...new Set(owners.flatMap((owner) => [owner.threadId, ...(owner.tasks ?? []).map((task) => task.threadId)]))]
   .filter(Boolean).slice(0, values.threads ? Number(values.threads) : undefined);
 
+// What only a running server knows, left out of a comparison: omb-server has no event stream yet, so its snapshot carries
+// no place in one.
+const LIVE = ["cursor"];
+const settled = (reply) => {
+  if (!LIVE.some((key) => reply.body.subarray(0, 200).includes(`"${key}":`))) return reply;
+  const body = JSON.parse(reply.body);
+  for (const key of LIVE) delete body[key];
+  return { ...reply, body: Buffer.from(JSON.stringify(body)) };
+};
+const bots = owners.filter((owner) => owner.modelSelection).map((bot) => bot.id);
+
 function* requests() {
+  const open = bots.slice(0, 2).join(",");
+  for (const query of ["messages=0", "messages=1", "messages=50", "messages=200", `messages=200&tail=20&open=${open}`, "messages=200&tail=0", "messages=200&tail=5", "messages=7&tail=3", "messages=5&tail=5", "tail=5&messages=x", "messages=5&tail=x", "messages=-1&tail=x"]) yield { path: `/api/bots?${query}` };
+  for (const bot of bots) for (const query of ["", "?messages=30"]) yield { path: `/api/bots/${bot}${query}` };
+  for (const path of ["/api/bots/gone", "/api/bots/gone?messages=x", `/api/bots/${bots[0]}?messages=x`]) yield { path };
   for (const thread of threads) {
     const base = `/api/threads/${thread}/messages`;
     yield { path: base };
@@ -84,7 +99,7 @@ const timed = async (name, request) => {
   return reply;
 };
 for (const request of requests()) {
-  const node = await timed("node", request), rust = await timed("rust", request);
+  const node = settled(await timed("node", request)), rust = settled(await timed("rust", request));
   compared++;
   bytes += node.body.length;
   statuses[node.status] = (statuses[node.status] ?? 0) + 1;
@@ -97,6 +112,6 @@ for (const request of requests()) {
 agent.destroy();
 console.log(JSON.stringify({
   threads: threads.length, compared, bytes, statuses, ms: { node: Math.round(ms.node), rust: Math.round(ms.rust) },
-  different: differences.length, differences: differences.slice(0, 5),
+  leftOut: LIVE, different: differences.length, differences: differences.slice(0, 5),
 }, null, 2));
 process.exitCode = differences.length ? 1 : 0;

@@ -1,16 +1,19 @@
 //! A conversation's stored messages one page at a time, as server/thread-history.ts and server/host/message-pages.ts read
 //! them. A row's JSON goes out as it is stored; only the members a page changes are rewritten.
 
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Params, Row, params};
-use serde::de::{IgnoredAny, MapAccess, Visitor};
-use serde::ser::SerializeMap;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::de::IgnoredAny;
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::value::{RawValue, to_raw_value};
+
+use crate::fields::Fields;
+use crate::peer;
 
 const TOOL_OUTPUT_PREVIEW: usize = 1_000;
 
@@ -23,9 +26,10 @@ pub enum Place {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Page {
-    messages: Vec<Box<RawValue>>,
-    has_more: bool,
-    active_leaf_id: Option<String>,
+    pub messages: Vec<Box<RawValue>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub has_more: Option<bool>,
+    pub active_leaf_id: Option<String>,
 }
 
 pub struct Messages(Mutex<Connection>);
@@ -84,24 +88,142 @@ impl Messages {
 
     /// `None` when the message a page is asked before or around is not in the conversation.
     pub fn page(&self, thread: &str, place: &Place, limit: usize) -> Result<Option<Page>, Error> {
+        self.read(thread, |read| {
+            let Some((rows, has_more)) = read.page(place, limit)? else {
+                return Ok(None);
+            };
+            read.shown(rows, has_more).map(Some)
+        })
+    }
+
+    /// Every message as stored, pictures and whole outputs included.
+    pub fn whole(&self, thread: &str) -> Result<Page, Error> {
+        self.read(thread, |read| {
+            let rows = read.chained()?;
+            Ok(Page {
+                messages: rows
+                    .into_iter()
+                    .map(|row| RawValue::from_string(row.json))
+                    .collect::<Result<_, _>>()?,
+                has_more: None,
+                active_leaf_id: read.active_leaf()?,
+            })
+        })
+    }
+
+    /// The newest rows for a client that is not showing the conversation (server/host/snapshot-tail.ts): at least
+    /// `floor`, and back far enough that every line it reads from them is the one it would read from `limit` rows.
+    pub fn held(
+        &self,
+        thread: &str,
+        floor: usize,
+        limit: usize,
+        cursor: Option<&str>,
+    ) -> Result<Page, Error> {
+        self.read(thread, |read| {
+            let (mut rows, has_more) = read
+                .page(&Place::Newest, limit)?
+                .expect("the newest page names no message");
+            let leaf = read.active_leaf()?;
+            let start = first_read(&rows, leaf.as_deref(), cursor)?
+                .into_iter()
+                .fold(rows.len().saturating_sub(floor), usize::min);
+            rows.drain(..start);
+            read.shown(rows, has_more || start > 0)
+        })
+    }
+
+    fn read<T>(
+        &self,
+        thread: &str,
+        reading: impl FnOnce(&Reading<'_>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
         let mut database = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let snapshot = database.transaction()?;
-        let read = Reading {
+        reading(&Reading {
             database: &snapshot,
             thread,
-        };
-        let Some((rows, has_more)) = read.page(place, limit)? else {
-            return Ok(None);
-        };
-        Ok(Some(Page {
-            messages: rows
-                .into_iter()
-                .map(Stored::shown)
-                .collect::<Result<_, _>>()?,
-            has_more,
-            active_leaf_id: read.active_leaf()?,
-        }))
+        })
     }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Line {
+    #[serde(default)]
+    role: String,
+    #[serde(default)]
+    text: Option<String>,
+    parent_id: Option<String>,
+    peer_ask: Option<peer::Ask>,
+    tool: Option<IgnoredAny>,
+}
+
+fn present<'de, D: Deserializer<'de>>(from: D) -> Result<bool, D::Error> {
+    IgnoredAny::deserialize(from).map(|_| true)
+}
+
+/// Where in `rows` each line lies that a client reads from a conversation it is not showing.
+fn first_read(
+    rows: &[Stored],
+    leaf: Option<&str>,
+    cursor: Option<&str>,
+) -> Result<Vec<usize>, Error> {
+    let lines = rows
+        .iter()
+        .map(|row| serde_json::from_str(&row.json))
+        .collect::<Result<Vec<Line>, _>>()?;
+    let at: HashMap<&str, usize> = rows
+        .iter()
+        .enumerate()
+        .map(|(index, row)| (row.id.as_str(), index))
+        .collect();
+    let leaf = leaf.and_then(|leaf| at.get(leaf).copied());
+    let branch: Vec<usize> = match leaf {
+        None => (0..rows.len()).collect(),
+        Some(leaf) => {
+            let above = |row: &usize| at.get(lines[*row].parent_id.as_deref()?).copied();
+            let mut path: Vec<_> = std::iter::successors(Some(leaf), above).collect();
+            path.reverse();
+            path
+        }
+    };
+    let receipt = |row: usize| {
+        matches!(
+            rows[row].kind.as_str(),
+            "digest" | "compaction" | "call" | "subagent"
+        )
+    };
+    let user = |row: usize| lines[row].role == "user";
+    let previewable = |row: usize| !receipt(row) && rows[row].kind != "screen";
+    let person = |row: usize| {
+        user(row)
+            && !peer::wrote(
+                lines[row].peer_ask.as_ref(),
+                lines[row].text.as_deref().unwrap_or_default(),
+            )
+    };
+    let on_branch =
+        |test: &dyn Fn(usize) -> bool| branch.iter().rev().copied().find(|row| test(*row));
+    let anywhere = |test: &dyn Fn(usize) -> bool| (0..rows.len()).rev().find(|row| test(*row));
+    let shown: HashSet<usize> = branch.iter().copied().collect();
+    let parents: HashSet<&str> = lines
+        .iter()
+        .filter_map(|line| line.parent_id.as_deref())
+        .collect();
+    let read = [
+        on_branch(&previewable),
+        on_branch(&|row| user(row) || (previewable(row) && rows[row].kind != "activity")),
+        on_branch(&person).max(on_branch(&|row| Some(rows[row].id.as_str()) == cursor)),
+        anywhere(&user),
+        anywhere(&|row| rows[row].kind == "activity" && lines[row].tool.is_some()),
+        anywhere(&|row| !receipt(row)),
+        on_branch(&|row| !receipt(row)),
+        leaf,
+    ];
+    let other_ends = (0..rows.len())
+        .filter(|row| !shown.contains(row) && !parents.contains(rows[*row].id.as_str()));
+    Ok(read.into_iter().flatten().chain(other_ends).collect())
 }
 
 struct Reading<'a> {
@@ -112,6 +234,17 @@ struct Reading<'a> {
 type Rows = (Vec<Stored>, bool);
 
 impl Reading<'_> {
+    fn shown(&self, rows: Vec<Stored>, has_more: bool) -> Result<Page, Error> {
+        Ok(Page {
+            messages: rows
+                .into_iter()
+                .map(Stored::shown)
+                .collect::<Result<_, _>>()?,
+            has_more: Some(has_more),
+            active_leaf_id: self.active_leaf()?,
+        })
+    }
+
     fn page(&self, place: &Place, limit: usize) -> Result<Option<Rows>, Error> {
         let near = match place {
             Place::Newest => self.before(i64::MAX, limit)?,
@@ -242,9 +375,6 @@ impl Stored {
             #[serde(default, deserialize_with = "present")]
             parent_id: bool,
         }
-        fn present<'de, D: Deserializer<'de>>(from: D) -> Result<bool, D::Error> {
-            IgnoredAny::deserialize(from).map(|_| true)
-        }
         Ok(serde_json::from_str::<Peek>(&self.json)?.parent_id)
     }
 
@@ -267,9 +397,8 @@ fn without_picture(json: &str) -> Result<Option<Box<RawValue>>, Error> {
     if !message.truthy("png") {
         return Ok(None);
     }
-    message.0.retain(|(key, _)| key != "png");
-    let yes = to_raw_value(&true)?;
-    message.set("hasImage", &yes);
+    message.remove("png");
+    message.set("hasImage", to_raw_value(&true)?);
     Ok(Some(to_raw_value(&message)?))
 }
 
@@ -287,11 +416,10 @@ fn clipped(json: &str) -> Result<Option<Box<RawValue>>, Error> {
     let Some(preview) = tool.get("output").and_then(preview) else {
         return Ok(None);
     };
-    let (preview, yes) = (RawValue::from_string(preview)?, to_raw_value(&true)?);
-    tool.set("output", &preview);
-    tool.set("clipped", &yes);
+    tool.set("output", RawValue::from_string(preview)?);
+    tool.set("clipped", to_raw_value(&true)?);
     let tool = to_raw_value(&tool)?;
-    message.set("tool", &tool);
+    message.set("tool", tool);
     Ok(Some(to_raw_value(&message)?))
 }
 
@@ -325,60 +453,6 @@ fn preview(string: &str) -> Option<String> {
         }
     }
     None
-}
-
-/// A JSON object's members in their order, each value as written.
-struct Fields<'a>(Vec<(String, &'a RawValue)>);
-
-impl<'a> Fields<'a> {
-    fn get(&self, key: &str) -> Option<&'a str> {
-        self.0
-            .iter()
-            .find(|(name, _)| name == key)
-            .map(|(_, value)| value.get())
-    }
-
-    fn truthy(&self, key: &str) -> bool {
-        self.get(key)
-            .is_some_and(|value| !matches!(value, "null" | "false" | "0" | "-0" | "\"\""))
-    }
-
-    fn set(&mut self, key: &str, value: &'a RawValue) {
-        match self.0.iter_mut().find(|(name, _)| name == key) {
-            Some((_, old)) => *old = value,
-            None => self.0.push((key.to_owned(), value)),
-        }
-    }
-}
-
-impl<'de> Deserialize<'de> for Fields<'de> {
-    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
-        struct Members;
-        impl<'de> Visitor<'de> for Members {
-            type Value = Fields<'de>;
-            fn expecting(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
-                to.write_str("a JSON object")
-            }
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-                let mut members = Vec::new();
-                while let Some(member) = map.next_entry()? {
-                    members.push(member);
-                }
-                Ok(Fields(members))
-            }
-        }
-        from.deserialize_map(Members)
-    }
-}
-
-impl Serialize for Fields<'_> {
-    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
-        let mut map = to.serialize_map(Some(self.0.len()))?;
-        for (key, value) in &self.0 {
-            map.serialize_entry(key, value)?;
-        }
-        map.end()
-    }
 }
 
 #[cfg(test)]

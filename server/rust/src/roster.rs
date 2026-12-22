@@ -1,0 +1,447 @@
+//! The bots, rooms and departments as a client's snapshot carries them (`wireBot`, `publicGroupState` in
+//! server/index.ts and `toWireTask` in server/store.ts). Nothing runs here yet, so every one is told as idle.
+
+use std::collections::HashSet;
+use std::fs;
+use std::path::Path;
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use serde_json::value::RawValue;
+
+use crate::fields::Fields;
+use crate::main_thread::{Candidate, main_thread};
+use crate::messages::{Error, Page};
+
+const BOT_PRIVATE: [&str; 10] = [
+    "resumeCursors",
+    "tasks",
+    "approvalGrant",
+    "lastProfileRequestId",
+    "lastTeamSetupReceipt",
+    "packageBase",
+    "assignedSkills",
+    "mainThreadChoice",
+    "mainThreadKept",
+    "home",
+];
+const THREAD_PRIVATE: [&str; 9] = [
+    "resumeCursors",
+    "lastInstanceId",
+    "handedMessages",
+    "appliedCompactionId",
+    "contextFloor",
+    "lastContextModel",
+    "surfaceSource",
+    "askedAt",
+    "snoozedUntil",
+];
+const UNTITLED: [&str; 2] = ["New thread", "New task"];
+
+pub struct Roster {
+    pub bots: Vec<Bot>,
+    pub rooms: Vec<Room>,
+    pub sections: Vec<String>,
+    threads: HashSet<String>,
+}
+
+pub struct Bot {
+    json: Box<RawValue>,
+    about: About,
+}
+
+pub struct Room {
+    json: Box<RawValue>,
+    about: AboutRoom,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct About {
+    id: String,
+    thread_id: String,
+    name: String,
+    section: Option<String>,
+    #[serde(default)]
+    chief_of_staff: bool,
+    #[serde(default)]
+    hidden: bool,
+    default_bot: Option<DefaultBot>,
+    main_thread_choice: Option<String>,
+    main_thread_kept: Option<Kept>,
+    #[serde(default)]
+    tasks: Vec<Thread>,
+}
+
+#[derive(Deserialize)]
+struct DefaultBot {
+    person: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Kept {
+    id: String,
+    under: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Thread {
+    thread_id: String,
+    created_at: f64,
+    asked_at: Option<f64>,
+    archived_at: Option<f64>,
+    routine_run_id: Option<String>,
+    opened_by: Option<serde::de::IgnoredAny>,
+    last_read_message_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AboutRoom {
+    thread_id: String,
+    section: Option<String>,
+    #[serde(default)]
+    dm: bool,
+    member_ids: Vec<String>,
+    #[serde(default)]
+    tasks: Vec<RoomThread>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RoomThread {
+    thread_id: String,
+}
+
+#[derive(Deserialize)]
+struct Departments {
+    #[serde(default)]
+    sections: Vec<String>,
+    #[serde(default)]
+    contexts: serde_json::Map<String, serde_json::Value>,
+    #[serde(default)]
+    members: serde_json::Map<String, serde_json::Value>,
+    #[serde(default)]
+    defaults: serde_json::Map<String, serde_json::Value>,
+    coordination: Option<serde_json::Value>,
+}
+
+fn stored<T: DeserializeOwned>(data: &Path, name: &str) -> Result<T, String> {
+    let file = data.join(name);
+    let text = fs::read(&file).map_err(|error| format!("{}: {error}", file.display()))?;
+    serde_json::from_slice(&text).map_err(|error| format!("{}: {error}", file.display()))
+}
+
+impl Roster {
+    /// Of a folder the Node server has opened, which brings older records up to date as it starts.
+    pub fn read(data: &Path) -> Result<Self, String> {
+        let about = |json: &RawValue| {
+            serde_json::from_str(json.get()).map_err(|error| format!("bots.json: {error}"))
+        };
+        let bots = stored::<Vec<Box<RawValue>>>(data, "bots.json")?
+            .into_iter()
+            .map(|json| {
+                Ok(Bot {
+                    about: about(&json)?,
+                    json,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let rooms = stored::<Vec<Box<RawValue>>>(data, "groups.json")?
+            .into_iter()
+            .map(|json| {
+                let about = serde_json::from_str(json.get())
+                    .map_err(|error| format!("groups.json: {error}"))?;
+                Ok(Room { about, json })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        if data.join("prepared-threads.json").exists()
+            && !stored::<Vec<serde_json::Value>>(data, "prepared-threads.json")?.is_empty()
+        {
+            return Err(
+                "prepared-threads.json names conversations made ahead, which are not ported".into(),
+            );
+        }
+        let threads = bots
+            .iter()
+            .flat_map(|bot| {
+                let tasks = bot.about.tasks.iter().map(|task| &task.thread_id);
+                tasks.chain([&bot.about.thread_id])
+            })
+            .chain(rooms.iter().flat_map(|room| {
+                let tasks = room.about.tasks.iter().map(|task| &task.thread_id);
+                tasks.chain([&room.about.thread_id])
+            }))
+            .cloned()
+            .collect();
+        Ok(Self {
+            bots,
+            rooms,
+            threads,
+            sections: sections(data)?,
+        })
+    }
+
+    pub fn has_thread(&self, thread: &str) -> bool {
+        self.threads.contains(thread)
+    }
+
+    pub fn bot(&self, id: &str) -> Option<&Bot> {
+        self.bots.iter().find(|bot| bot.about.id == id)
+    }
+
+    /// The department's Chief of Staff, when a room of the department has no chief in it.
+    pub fn chief_absent(&self, room: &Room) -> Option<impl Serialize> {
+        if room.about.dm {
+            return None;
+        }
+        let department =
+            |section: &Option<String>| section.as_deref().unwrap_or_default().trim().to_owned();
+        let shown = || {
+            self.bots
+                .iter()
+                .map(|bot| &bot.about)
+                .filter(|bot| !bot.hidden)
+        };
+        let chief = shown().find(|bot| {
+            bot.chief_of_staff && department(&bot.section) == department(&room.about.section)
+        })?;
+        let here = shown().any(|bot| {
+            room.about.member_ids.contains(&bot.id)
+                && (bot.chief_of_staff
+                    || bot
+                        .default_bot
+                        .as_ref()
+                        .is_some_and(|own| own.person.is_none()))
+        });
+        (!here).then(|| json!({ "botId": chief.id, "name": chief.name }))
+    }
+}
+
+fn sections(data: &Path) -> Result<Vec<String>, String> {
+    let name = "section-contexts.json";
+    if !data.join(name).exists() {
+        return Ok(Vec::new());
+    }
+    let departments: Departments = stored(data, name)?;
+    if !departments.members.is_empty()
+        || !departments.defaults.is_empty()
+        || departments.coordination.is_some()
+    {
+        return Err(format!(
+            "{name} has department people, defaults or coordination, which are not ported"
+        ));
+    }
+    let mut names: Vec<String> = Vec::new();
+    for section in departments
+        .sections
+        .iter()
+        .chain(departments.contexts.keys())
+    {
+        let section = section.trim();
+        if !section.is_empty() && !names.iter().any(|name| name == section) {
+            names.push(section.to_owned());
+        }
+    }
+    Ok(names)
+}
+
+fn with_page<'a>(mut shown: Fields<'a>, page: &Page) -> Fields<'a> {
+    shown.put("messages", &page.messages);
+    if let Some(has_more) = page.has_more {
+        shown.put("hasMore", &has_more);
+    }
+    shown.put("activeLeafId", &page.active_leaf_id);
+    shown
+}
+
+impl Bot {
+    pub fn id(&self) -> &str {
+        &self.about.id
+    }
+
+    pub fn thread(&self) -> &str {
+        &self.about.thread_id
+    }
+
+    pub fn read_cursor(&self) -> Option<&str> {
+        let about = &self.about;
+        let open = about
+            .tasks
+            .iter()
+            .find(|task| task.thread_id == about.thread_id)?;
+        open.last_read_message_id.as_deref()
+    }
+
+    pub fn wire<'a>(&'a self, page: &Page) -> Result<Fields<'a>, Error> {
+        let mut bot: Fields = serde_json::from_str(self.json.get())?;
+        let tasks = bot.get("tasks").unwrap_or("[]").to_owned();
+        let mode = approval_mode(&bot);
+        let granting = bot.get("approvalGrant").is_some_and(|grant| {
+            serde_json::from_str::<Fields>(grant)
+                .is_ok_and(|grant| grant.get("threadOnly") != Some("true"))
+        });
+        for key in BOT_PRIVATE {
+            bot.remove(key);
+        }
+        bot.put("busy", &false);
+        bot.put("activity", &"idle");
+        if granting {
+            bot.put("approvalMode", &"ask");
+            bot.put("autoApprove", &false);
+        } else {
+            bot.put("approvalMode", &mode);
+        }
+        let main = self.main_thread();
+        bot.put("waitingForTeammates", &false);
+        if let Some(main) = main {
+            bot.put("mainThreadId", &main);
+        }
+        if bot.get("avatarUrl").is_none() {
+            bot.put("avatarUrl", &());
+        }
+        let model = bot.get("modelSelection").unwrap_or("null").to_owned();
+        let tasks = serde_json::from_str::<Vec<&RawValue>>(&tasks)?
+            .into_iter()
+            .map(|task| wire_thread(task.get(), &model, main))
+            .collect::<Result<Vec<_>, _>>()?;
+        bot.put("tasks", &tasks);
+        Ok(with_page(bot, page))
+    }
+
+    fn main_thread(&self) -> Option<&str> {
+        let about = &self.about;
+        let threads: Vec<_> = about
+            .tasks
+            .iter()
+            .map(|task| Candidate {
+                thread: &task.thread_id,
+                created: task.created_at,
+                asked: task.asked_at,
+                archived: task.archived_at.is_some(),
+                run: task
+                    .routine_run_id
+                    .as_ref()
+                    .is_some_and(|run| !run.is_empty()),
+                opened_by_bot: task.opened_by.is_some(),
+            })
+            .collect();
+        let choice = about.main_thread_choice.as_deref();
+        let kept = about.main_thread_kept.as_ref();
+        let saved = kept
+            .filter(|kept| kept.under.as_deref() == choice)
+            .map(|kept| kept.id.as_str())
+            .or(choice);
+        let main = main_thread(&threads, saved, &about.thread_id)?.to_owned();
+        let task = about.tasks.iter().find(|task| task.thread_id == main)?;
+        Some(&task.thread_id)
+    }
+}
+
+fn approval_mode(bot: &Fields) -> &'static str {
+    let modes = ["ask", "edits", "auto", "full", "custom"];
+    let named = bot.get("approvalMode").map(|mode| mode.trim_matches('"'));
+    let automatic = bot.get("autoApprove") == Some("true");
+    match named {
+        Some(named) if modes.contains(&named) => {
+            modes[modes
+                .iter()
+                .position(|mode| *mode == named)
+                .expect("it is one of them")]
+        }
+        _ if automatic => "auto",
+        Some(_) => "ask",
+        None => "full",
+    }
+}
+
+fn wire_thread(json: &str, model: &str, main: Option<&str>) -> Result<Box<RawValue>, Error> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Title {
+        thread_id: String,
+        title: String,
+        title_mode: Option<String>,
+        title_from_first_message: Option<bool>,
+    }
+    let mut thread: Fields = serde_json::from_str(json)?;
+    let surface_auto =
+        thread.get("surfaceSource") == Some("\"auto\"") && thread.get("surface").is_some();
+    let snoozed = thread.remove("snoozedUntil");
+    for key in THREAD_PRIVATE {
+        thread.remove(key);
+    }
+    thread.put("busy", &false);
+    thread.put("activity", &"idle");
+    let follows = thread.get("modelSelection").is_none();
+    if follows {
+        thread.set("modelSelection", RawValue::from_string(model.to_owned())?);
+    }
+    thread.put("followsBotModel", &follows);
+    if surface_auto {
+        thread.put("surfaceAuto", &true);
+    }
+    thread.put("waitingForTeammates", &false);
+    if let Some(snoozed) = snoozed {
+        let until: f64 = serde_json::from_str(snoozed.get())?;
+        if until == 0.0 || until > now() {
+            thread.set("snoozedUntil", snoozed.into_owned());
+        }
+    }
+    let title: Title = serde_json::from_str(json)?;
+    let automatic = match title.title_mode.as_deref() {
+        Some(mode) => mode == "automatic",
+        None => {
+            title.title_from_first_message == Some(true) || UNTITLED.contains(&title.title.as_str())
+        }
+    };
+    if automatic && main == Some(&title.thread_id) {
+        thread.put("title", &"Main");
+    }
+    Ok(serde_json::value::to_raw_value(&thread)?)
+}
+
+fn now() -> f64 {
+    let since = std::time::SystemTime::UNIX_EPOCH.elapsed();
+    since.expect("the clock is past 1970").as_millis() as f64
+}
+
+impl Room {
+    pub fn thread(&self) -> &str {
+        &self.about.thread_id
+    }
+
+    pub fn wire<'a>(
+        &'a self,
+        page: &Page,
+        chief_absent: &Option<impl Serialize>,
+    ) -> Result<Fields<'a>, Error> {
+        let mut room: Fields = serde_json::from_str(self.json.get())?;
+        room.remove("installedPackage");
+        room.put("busyBotId", &());
+        let tasks = room.get("tasks").unwrap_or("[]").to_owned();
+        if self.about.dm {
+            room.remove("tasks");
+        } else {
+            let mut tasks: Vec<Fields> = serde_json::from_str(&tasks)?;
+            for task in &mut tasks {
+                task.put("working", &false);
+                task.put("busyBotId", &());
+            }
+            room.put("tasks", &tasks);
+        }
+        for key in ["description", "turnTimeoutMinutes"] {
+            if room.get(key).is_none() {
+                room.put(key, &());
+            }
+        }
+        room.put("usage", &());
+        room.put("memberContext", &());
+        room.put("working", &false);
+        room.put("queue", &json!([]));
+        room.put("chiefAbsent", chief_absent);
+        Ok(with_page(room, page))
+    }
+}
