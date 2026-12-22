@@ -184,7 +184,8 @@ impl Server {
             ));
         }
         let record = roster.bot(id).expect("the caller found the bot").record()?;
-        let plan = admission::plan(&self.data, &record, thread, spoken)
+        let extension = self.pi_extension.as_deref();
+        let plan = admission::plan(&self.data, extension, &record, thread, spoken)
             .map_err(|why| refused(StatusCode::NOT_IMPLEMENTED, why))?;
 
         let mut message = row("user", "text", page.active_leaf_id.as_deref());
@@ -333,6 +334,7 @@ impl Server {
         }
         let done = (|| {
             let opened = pi.open(launch)?;
+            pi.limited(launch)?;
             self.runtime(
                 turn,
                 "session.started",

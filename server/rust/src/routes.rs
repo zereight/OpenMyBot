@@ -36,6 +36,7 @@ const BODY_MAX: usize = 1_000_000;
 pub struct Server {
     pub gate: Gate,
     pub data: PathBuf,
+    pub pi_extension: Option<PathBuf>,
     pub events: Events,
     pub last_reaction: AtomicU64,
     pub pages: Pages,

@@ -10,6 +10,8 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
+use crate::limits::Limits;
+
 /// What a server's child is given of its own environment. Security: an allow-list, so no key in the server's
 /// environment reaches pi's shell.
 const PASSED: [&str; 9] = [
@@ -27,6 +29,8 @@ pub struct Launch {
     pub model: String,
     pub system: String,
     pub cwd: PathBuf,
+    pub extension: PathBuf,
+    pub limits: Limits,
 }
 
 pub struct Pi {
@@ -118,6 +122,23 @@ impl Launch {
             .open(&system)
             .and_then(|mut file| file.write_all(self.system.as_bytes()))
             .map_err(failed)?;
+        let mut config = self.limits.config.clone();
+        let receipt = self
+            .limits
+            .receipt
+            .is_some()
+            .then(|| private.join("scope-ready.json"));
+        if let Some(receipt) = &receipt {
+            config.insert("scopeReadyPath".into(), receipt.to_string_lossy().into());
+        }
+        let servers = private.join("mcp.json");
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&servers)
+            .and_then(|mut file| file.write_all(Value::from(config).to_string().as_bytes()))
+            .map_err(failed)?;
         let mut command = Command::new(&self.cli);
         command
             .args(["--mode", "rpc", "--session-dir"])
@@ -127,6 +148,9 @@ impl Launch {
         }
         command
             .args(["--provider", &self.provider, "--model", &self.model])
+            .args(&self.limits.args)
+            .arg("-e")
+            .arg(&self.extension)
             .arg("--append-system-prompt")
             .arg(&system)
             .current_dir(&self.cwd)
@@ -136,7 +160,8 @@ impl Launch {
                     .iter()
                     .filter_map(|name| Some((*name, std::env::var_os(name)?))),
             )
-            .envs(self.environment.iter().map(|(name, value)| (name, value)));
+            .envs(self.environment.iter().map(|(name, value)| (name, value)))
+            .env("OMB_MCP_CONFIG", &servers);
         if let Some(dir) = &self.agent_dir {
             command.env("PI_CODING_AGENT_DIR", dir);
         }
@@ -225,6 +250,19 @@ impl Pi {
                 said.chars().take(300).collect::<String>()
             ),
             None => "pi process exited before replying".into(),
+        }
+    }
+
+    /// Whether the extension wrote that it applies the limits it was given. Ask once pi has answered `open`.
+    pub fn limited(&self, launch: &Launch) -> Result<(), String> {
+        let Some(asked) = &launch.limits.receipt else {
+            return Ok(());
+        };
+        let written = fs::read(self.private.join("scope-ready.json")).ok();
+        let written = written.and_then(|json| serde_json::from_slice::<Value>(&json).ok());
+        match written {
+            Some(receipt) if receipt["ok"] == true && receipt["toolScope"] == *asked => Ok(()),
+            _ => Err("Pi tool selection enforcement is unavailable. Update Pi and check the OpenMyBot extension before retrying.".into()),
         }
     }
 
@@ -359,6 +397,8 @@ mod tests {
             model: "m".into(),
             system: String::new(),
             cwd: root.join("work"),
+            extension: root.join("extension.ts"),
+            limits: crate::limits::of(&root, &serde_json::json!({})).unwrap(),
         };
         let mut pi = launch.spawn().unwrap();
         assert!(pi.next().is_err(), "it says nothing and ends");
@@ -375,7 +415,7 @@ mod tests {
         for name in names {
             let shells_own = ["PWD", "SHLVL", "_", "__CF_USER_TEXT_ENCODING"].contains(&name);
             assert!(
-                name == "SEEN" || PASSED.contains(&name) || shells_own,
+                name == "SEEN" || name == "OMB_MCP_CONFIG" || PASSED.contains(&name) || shells_own,
                 "{name}"
             );
         }

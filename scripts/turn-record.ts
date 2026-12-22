@@ -76,7 +76,7 @@ async function serveRust(binary: string) {
   const pages = join(scratch, "pages");
   mkdirSync(pages, { recursive: true });
   const env = verificationServerEnvironment(process.env, home, port);
-  const child = spawn(binary, ["--data", home, "--port", String(port), "--pages", pages, "--own"], { env, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(binary, ["--data", home, "--port", String(port), "--pages", pages, "--own", "--pi-extension", join(ROOT, "server/drivers/pi-mcp-extension.ts")], { env, stdio: ["ignore", "pipe", "pipe"] });
   let output = "";
   child.stderr.on("data", (chunk) => { output += chunk; });
   await until("omb-server", () => {

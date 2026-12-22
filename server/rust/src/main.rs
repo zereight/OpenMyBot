@@ -7,6 +7,7 @@ mod events;
 mod fields;
 mod held;
 mod lease;
+mod limits;
 mod main_thread;
 mod messages;
 mod notifications;
@@ -45,7 +46,7 @@ use crate::routes::Server;
 use crate::sessions::{Sessions, cookie_name};
 use crate::turns::Turns;
 
-const HELP: &str = "Usage: omb-server --data <folder> --port <number> --pages <folder> [--own]
+const HELP: &str = "Usage: omb-server --data <folder> --port <number> --pages <folder> [--own] [--pi-extension <file>]
 
 Answers the routes ported so far on 127.0.0.1 from an OpenMyBot data folder that the Node server has opened.
 Any other route answers 501.
@@ -55,6 +56,9 @@ Any other route answers 501.
   --pages <folder>  The built app (dist in a checkout).
   --own             Take the folder's lease, as the Node server does, and answer the ported writes. Refused while
                     another server has it. Without this nothing in the folder changes.
+  --pi-extension <file>
+                    The extension every Pi turn loads (server/drivers/pi-mcp-extension.ts in a checkout). Without
+                    it no turn runs.
   --help            Show this help.";
 
 struct Arguments {
@@ -62,10 +66,11 @@ struct Arguments {
     port: u16,
     pages: PathBuf,
     own: bool,
+    pi_extension: Option<PathBuf>,
 }
 
 fn arguments(mut words: impl Iterator<Item = String>) -> Result<Option<Arguments>, String> {
-    let (mut data, mut port, mut pages) = (None, None, None);
+    let (mut data, mut port, mut pages, mut pi_extension) = (None, None, None, None);
     let mut own = false;
     while let Some(word) = words.next() {
         if word == "--help" {
@@ -81,6 +86,7 @@ fn arguments(mut words: impl Iterator<Item = String>) -> Result<Option<Arguments
         match word.as_str() {
             "--data" => data = Some(PathBuf::from(value)),
             "--pages" => pages = Some(PathBuf::from(value)),
+            "--pi-extension" => pi_extension = Some(PathBuf::from(value)),
             "--port" => {
                 port = Some(
                     value
@@ -96,6 +102,7 @@ fn arguments(mut words: impl Iterator<Item = String>) -> Result<Option<Arguments
         port: port.ok_or("--port is required; see --help")?,
         pages: pages.ok_or("--pages is required; see --help")?,
         own,
+        pi_extension,
     }))
 }
 
@@ -110,7 +117,8 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
             cookie_name: cookie_name(arguments.port, environment.trim()),
         },
         events: Events::new(),
-        data: arguments.data.clone(),
+        data: std::path::absolute(&arguments.data).map_err(|error| error.to_string())?,
+        pi_extension: arguments.pi_extension.clone(),
         last_reaction: AtomicU64::new(0),
         pages: Pages(arguments.pages.clone()),
         roster: RwLock::new(Roster::read(&arguments.data)?),

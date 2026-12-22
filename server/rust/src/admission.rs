@@ -7,12 +7,12 @@ use serde_json::{Map, Value};
 
 use crate::engine::{self, Launch};
 use crate::held::Held;
-use crate::{prompt, sessions, stored};
+use crate::{limits, prompt, sessions, stored};
 
 const CONFIG: [&str; 3] = ["instances", "language", "profile"];
 const INSTANCE: [&str; 4] = ["driver", "displayName", "config", "environment"];
 const INSTANCE_CONFIG: [&str; 2] = ["cli", "fullAuto"];
-const BOT: [&str; 23] = [
+const BOT: [&str; 29] = [
     "id",
     "threadId",
     "name",
@@ -36,6 +36,12 @@ const BOT: [&str; 23] = [
     "mainThreadChoice",
     "mainThreadKept",
     "section",
+    "toolScope",
+    "toolGuardrails",
+    "toolsOff",
+    "pinned",
+    "pinnedInSection",
+    "lastProfileRequestId",
 ];
 const THREAD: [&str; 18] = [
     "threadId",
@@ -103,7 +109,13 @@ const HELD: [&str; 3] = [
 ];
 
 /// `bot` as bots.json has it; `spoken` whether someone already wrote in the conversation.
-pub fn plan(data: &Path, bot: &Value, thread: &str, spoken: bool) -> Result<Plan, String> {
+pub fn plan(
+    data: &Path,
+    extension: Option<&Path>,
+    bot: &Value,
+    thread: &str,
+    spoken: bool,
+) -> Result<Plan, String> {
     only(bot, &BOT, "the bot")?;
     let id = bot["id"].as_str().ok_or("the bot has no id")?;
     let task = bot["tasks"]
@@ -161,6 +173,17 @@ pub fn plan(data: &Path, bot: &Value, thread: &str, spoken: bool) -> Result<Plan
             .collect::<Result<_, String>>()?,
     };
 
+    let extension = extension
+        .filter(|extension| extension.is_file())
+        .ok_or("omb-server was not given the extension Pi turns load (--pi-extension)")?;
+    let switches = data.join("skill-state").join(id);
+    if ["native-skills.json", "imported-skills-removed.json"]
+        .iter()
+        .any(|name| switches.join(name).exists())
+    {
+        return Err("the bot has skills switched off, which omb-server does not apply yet".into());
+    }
+    let limits = limits::of(data, bot)?;
     let workspace = data.join("task-workspaces").join(id).join(thread);
     if task
         .get("cwd")
@@ -194,6 +217,7 @@ pub fn plan(data: &Path, bot: &Value, thread: &str, spoken: bool) -> Result<Plan
     system.push_str(&prompt::soul(bot["soul"].as_str().unwrap_or_default()));
     let about = config["profile"]["aboutMe"].as_str().unwrap_or_default();
     system.push_str(&prompt::about_the_user(about));
+    system.push_str(&prompt::tools_off(&bot["toolsOff"]));
     system.push_str(&prompt::notes(&folder, &sessions::today())?);
     Ok(Plan {
         instance: instance.to_owned(),
@@ -207,6 +231,8 @@ pub fn plan(data: &Path, bot: &Value, thread: &str, spoken: bool) -> Result<Plan
             provider: provider.to_owned(),
             model: model.to_owned(),
             system,
+            extension: extension.to_owned(),
+            limits,
             cwd: workspace,
         },
     })
@@ -235,7 +261,7 @@ mod tests {
 
     fn refusal(config: &Value, bot: &Value, spoken: bool) -> Option<String> {
         let data = folder(config);
-        let refused = plan(&data, bot, "t", spoken).err();
+        let refused = plan(&data, Some(Path::new(file!())), bot, "t", spoken).err();
         std::fs::remove_dir_all(data).unwrap();
         refused
     }
@@ -248,8 +274,6 @@ mod tests {
     #[test]
     fn a_limit_this_server_does_not_apply_stops_the_turn() {
         for (member, value) in [
-            ("toolScope", json!({ "deny": ["native:bash"] })),
-            ("toolsOff", json!(["x"])),
             ("guardrails", json!([])),
             ("approvalGrant", json!({})),
             ("approvalMode", json!("ask")),
@@ -279,7 +303,11 @@ mod tests {
         for name in HELD {
             let data = folder(&config());
             std::fs::write(data.join(name), "x").unwrap();
-            assert!(plan(&data, &bot(), "t", false).is_err(), "{name}");
+            let extension = Some(Path::new(file!()));
+            assert!(
+                plan(&data, extension, &bot(), "t", false).is_err(),
+                "{name}"
+            );
             std::fs::remove_dir_all(data).unwrap();
         }
     }

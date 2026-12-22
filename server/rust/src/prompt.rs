@@ -95,6 +95,31 @@ pub fn about_the_user(about: &str) -> String {
     )
 }
 
+/// `toolsOffPart` in server/tool-groups.ts.
+pub fn tools_off(off: &Value) -> String {
+    let off = |group: &str| {
+        off.as_array()
+            .is_some_and(|off| off.iter().any(|it| it == group))
+    };
+    let named: Vec<&str> = [
+        ("meetings", "Meetings"),
+        ("data", "Data"),
+        ("pages", "Pages and apps"),
+        ("images", "Images"),
+        ("email", "Email"),
+    ]
+    .into_iter()
+    .filter_map(|(group, label)| off(group).then_some(label))
+    .collect();
+    if named.is_empty() {
+        return String::new();
+    }
+    format!(
+        " The person turned off some of your tools to keep requests small: {}. When they ask for something those tools do, tell them in one line that it is turned off for you and that they can turn it back on in your Settings (Access, Tools), or ask you to.",
+        named.join(", ")
+    )
+}
+
 /// The file's text when it is there; a link is refused, since it can name a file that is not the bot's.
 fn own_file(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, String> {
     let Ok(found) = fs::symlink_metadata(path) else {

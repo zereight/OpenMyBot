@@ -1,0 +1,206 @@
+[
+ {
+  "scope": {},
+  "read": {},
+  "args": []
+ },
+ {
+  "scope": {
+   "deny": [
+    "native:bash"
+   ]
+  },
+  "read": {
+   "deny": [
+    "native:bash"
+   ]
+  },
+  "args": [
+   "--exclude-tools",
+   "bash"
+  ]
+ },
+ {
+  "scope": {
+   "deny": [
+    "native:*"
+   ]
+  },
+  "read": {
+   "deny": [
+    "native:*"
+   ]
+  },
+  "args": [
+   "--no-mcp",
+   "--exclude-tools",
+   "read,bash,powershell,edit,write,grep,find,ls,codemode,tool_search,list_mcp_resources,list_mcp_resource_templates,read_mcp_resource"
+  ]
+ },
+ {
+  "scope": {
+   "deny": [
+    "native:bash",
+    "native:bash",
+    "native:custom_tool",
+    "native:a,b",
+    "mcp:agents:*"
+   ]
+  },
+  "read": {
+   "deny": [
+    "native:bash",
+    "native:custom_tool",
+    "native:a,b",
+    "mcp:agents:*"
+   ]
+  },
+  "args": [
+   "--exclude-tools",
+   "bash,custom_tool"
+  ]
+ },
+ {
+  "scope": {
+   "allow": []
+  },
+  "read": {
+   "allow": []
+  },
+  "args": [
+   "--no-mcp",
+   "--exclude-tools",
+   "read,bash,powershell,edit,write,grep,find,ls,codemode,tool_search,list_mcp_resources,list_mcp_resource_templates,read_mcp_resource"
+  ]
+ },
+ {
+  "scope": {
+   "allow": [
+    "native:*"
+   ]
+  },
+  "read": {
+   "allow": [
+    "native:*"
+   ]
+  },
+  "args": []
+ },
+ {
+  "scope": {
+   "allow": [
+    "native:read",
+    "native:grep"
+   ]
+  },
+  "read": {
+   "allow": [
+    "native:read",
+    "native:grep"
+   ]
+  },
+  "args": [
+   "--no-mcp",
+   "--exclude-tools",
+   "bash,powershell,edit,write,find,ls,codemode,tool_search,list_mcp_resources,list_mcp_resource_templates,read_mcp_resource"
+  ]
+ },
+ {
+  "scope": {
+   "allow": [
+    "native:read",
+    "native:list_mcp_resources"
+   ]
+  },
+  "read": {
+   "allow": [
+    "native:read",
+    "native:list_mcp_resources"
+   ]
+  },
+  "args": [
+   "--exclude-tools",
+   "bash,powershell,edit,write,grep,find,ls,codemode,tool_search,list_mcp_resource_templates,read_mcp_resource"
+  ]
+ },
+ {
+  "scope": {
+   "allow": [
+    "native:mcp__thing"
+   ]
+  },
+  "read": {
+   "allow": [
+    "native:mcp__thing"
+   ]
+  },
+  "args": [
+   "--exclude-tools",
+   "read,bash,powershell,edit,write,grep,find,ls,codemode,tool_search,list_mcp_resources,list_mcp_resource_templates,read_mcp_resource"
+  ]
+ },
+ {
+  "scope": {
+   "allow": [
+    "native:mcp__thing"
+   ],
+   "deny": [
+    "native:mcp__thing"
+   ]
+  },
+  "read": {
+   "allow": [
+    "native:mcp__thing"
+   ],
+   "deny": [
+    "native:mcp__thing"
+   ]
+  },
+  "args": [
+   "--no-mcp",
+   "--exclude-tools",
+   "read,bash,powershell,edit,write,grep,find,ls,codemode,tool_search,list_mcp_resources,list_mcp_resource_templates,read_mcp_resource,mcp__thing"
+  ]
+ },
+ {
+  "scope": {
+   "allow": [
+    "mcp:browser:*"
+   ]
+  },
+  "read": {
+   "allow": [
+    "mcp:browser:*"
+   ]
+  },
+  "args": [
+   "--no-mcp",
+   "--exclude-tools",
+   "read,bash,powershell,edit,write,grep,find,ls,codemode,tool_search,list_mcp_resources,list_mcp_resource_templates,read_mcp_resource"
+  ]
+ },
+ {
+  "scope": {
+   "allow": [
+    "native:*"
+   ],
+   "deny": [
+    "native:edit",
+    "native:write"
+   ]
+  },
+  "read": {
+   "allow": [
+    "native:*"
+   ],
+   "deny": [
+    "native:edit",
+    "native:write"
+   ]
+  },
+  "args": [
+   "--exclude-tools",
+   "edit,write"
+  ]
+ }
+]
