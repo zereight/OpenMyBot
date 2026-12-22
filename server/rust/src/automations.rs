@@ -166,6 +166,7 @@ pub fn routines(
     data: &Path,
     asked: &Runs,
     history: Option<&str>,
+    left_alone: &dyn Fn(&serde_json::Value) -> Option<&'static str>,
 ) -> Result<Option<impl serde::Serialize + use<>>, Error> {
     let text = stored::read(data, "routines.json")?
         .unwrap_or_else(|| r#"{"routines":[],"runs":[]}"#.into());
@@ -186,7 +187,13 @@ pub fn routines(
             return Ok(None);
         }
         let own = own.get(routine.id.as_str()).map_or(&[][..], Vec::as_slice);
-        listed.push(with_health(json, &routine, own)?);
+        let mut shown = with_health(json, &routine, own)?;
+        if let Some(why) = left_alone(&stored::lossy(json.get())?) {
+            let mut warned: Fields = serde_json::from_str(shown.get())?;
+            warned.put("warning", &not_run(why));
+            shown = serde_json::value::to_raw_value(&warned)?;
+        }
+        listed.push(shown);
     }
     let mut newest: Vec<usize> = (0..runs.len()).collect();
     newest.sort_by(|a, b| runs[*b].scheduled_for.total_cmp(&runs[*a].scheduled_for));
@@ -249,6 +256,30 @@ fn window(runs: &[Run], mut newest: Vec<usize>, since: f64) -> Vec<usize> {
     newest
 }
 
+/// One automation as clients are told of it; `left_alone` says why this server does not run it.
+pub fn one(
+    routine: &serde_json::Value,
+    runs: &[serde_json::Value],
+    left_alone: Option<&str>,
+) -> Result<serde_json::Value, Error> {
+    let own = runs.iter().filter(|run| run["routineId"] == routine["id"]);
+    let own = own
+        .map(|run| serde_json::from_value(run.clone()))
+        .collect::<Result<Vec<Run>, _>>()?;
+    let json = serde_json::value::to_raw_value(routine)?;
+    let read: Routine = serde_json::from_str(json.get())?;
+    let shown = with_health(&json, &read, &own.iter().collect::<Vec<_>>())?;
+    let mut shown: serde_json::Value = serde_json::from_str(shown.get())?;
+    if let Some(why) = left_alone {
+        shown["warning"] = not_run(why).into();
+    }
+    Ok(shown)
+}
+
+pub fn not_run(why: &str) -> String {
+    format!("This app does not run this automation: {why}.")
+}
+
 /// `routineWithHealth` in server/routine-list.ts; `runs` are the routine's own, in the order they are held.
 fn with_health(json: &RawValue, routine: &Routine, runs: &[&Run]) -> Result<Box<RawValue>, Error> {
     let mut outcomes: Vec<&Run> = runs
@@ -307,6 +338,25 @@ fn with_health(json: &RawValue, routine: &Routine, runs: &[&Run]) -> Result<Box<
 /// Paths written for another operating system, which the computer that runs the routine cannot open
 /// (server/routine-execution.ts). A routine runs on this Mac or on a cloud computer, which is Linux.
 fn host_warning(routine: &Routine) -> Option<String> {
+    let attached = routine
+        .attachments
+        .iter()
+        .map(|attachment| attachment.path.0.as_str());
+    let texts = std::iter::once(routine.prompt.0.as_str()).chain(attached);
+    let cloud = routine.run_on == "cloud";
+    let found = foreign_paths(texts, cloud);
+    let host = if cloud { "Linux" } else { "macOS" };
+    let them = if found.len() > 1 { "them" } else { "it" };
+    (!found.is_empty()).then(|| {
+        format!(
+            "This routine names {}, which cannot exist on the {host} computer that runs it. Change {them} to a path on that computer, or attach the file to the routine.",
+            found.join(", ")
+        )
+    })
+}
+
+/// The first few paths in `texts` that the computer a run is on cannot have.
+pub fn foreign_paths<'a>(texts: impl Iterator<Item = &'a str>, linux_host: bool) -> Vec<&'a str> {
     static PATHS: LazyLock<[Regex; 3]> = LazyLock::new(|| {
         [
             r#"(?<![\w/\\:])(?:[A-Za-z]:[\\/](?![\\/])|\\\\[\w.$-]+\\)[^\s"'`<>|)\]]*"#,
@@ -316,17 +366,13 @@ fn host_warning(routine: &Routine) -> Option<String> {
         .map(|pattern| Regex::new(pattern).expect("the pattern is fixed"))
     });
     let [windows, linux, mac] = &*PATHS;
-    let (host, foreign) = if routine.run_on == "cloud" {
-        ("Linux", [windows, mac])
+    let foreign = if linux_host {
+        [windows, mac]
     } else {
-        ("macOS", [windows, linux])
+        [windows, linux]
     };
     let mut found: Vec<&str> = Vec::new();
-    let attached = routine
-        .attachments
-        .iter()
-        .map(|attachment| attachment.path.0.as_str());
-    for text in std::iter::once(routine.prompt.0.as_str()).chain(attached) {
+    for text in texts {
         for path in foreign.iter().flat_map(|pattern| pattern.find_iter(text)) {
             let path = text[path.range()].trim_end_matches(['.', ',', ';', ':']);
             if !found.contains(&path) {
@@ -335,13 +381,7 @@ fn host_warning(routine: &Routine) -> Option<String> {
         }
     }
     found.truncate(3);
-    let them = if found.len() > 1 { "them" } else { "it" };
-    (!found.is_empty()).then(|| {
-        format!(
-            "This routine names {}, which cannot exist on the {host} computer that runs it. Change {them} to a path on that computer, or attach the file to the routine.",
-            found.join(", ")
-        )
-    })
+    found
 }
 
 /// Security: a webhook's secret, even hashed or sealed, never leaves this function.

@@ -44,6 +44,7 @@ pub struct Notification {
 pub enum News {
     Done,
     Question,
+    RoutineFailed,
 }
 
 impl News {
@@ -52,6 +53,7 @@ impl News {
         match self {
             Self::Done => ("done", "server.notify.done"),
             Self::Question => ("question", "server.notify.question"),
+            Self::RoutineFailed => ("routine-failed", "server.notify.routineFailed"),
         }
     }
 }
@@ -172,13 +174,15 @@ pub fn summary(text: &str) -> String {
 }
 
 impl Server {
-    /// Tells every open window once, and keeps it in the feed. A bot the owner muted tells nothing.
+    /// Tells every open window once, and keeps it in the feed. A bot the owner muted tells nothing. `more` is for the
+    /// windows alone.
     pub(crate) fn notify(
         &self,
         news: News,
         bot: &Bot,
         thread: &str,
         detail: &str,
+        more: &[(&str, Value)],
     ) -> Result<(), Error> {
         let record = bot.record()?;
         let body = summary(detail);
@@ -200,6 +204,9 @@ impl Server {
         });
         if let Some(avatar) = avatar {
             told["avatarUrl"] = avatar.into();
+        }
+        for (name, value) in more {
+            told[*name] = value.clone();
         }
         for (key, value) in [
             ("id", Value::from(id.as_str())),

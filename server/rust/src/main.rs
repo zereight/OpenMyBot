@@ -31,6 +31,9 @@ mod replies;
 mod reply;
 mod roster;
 mod routes;
+mod routines;
+mod runner;
+mod schedule;
 mod sessions;
 mod settings;
 mod skills;
@@ -60,6 +63,7 @@ use crate::messages::Messages;
 use crate::pages::Pages;
 use crate::roster::Roster;
 use crate::routes::Server;
+use crate::runner::Runner;
 use crate::sessions::{Sessions, cookie_name};
 use crate::turns::Turns;
 
@@ -166,6 +170,7 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         roster: RwLock::new(Roster::read(&arguments.data)?),
         messages: Messages::open(&arguments.data, arguments.own)?,
         turns: Turns::default(),
+        runner: Runner::default(),
     });
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, arguments.port));
     let listener = TcpListener::bind(address)
@@ -174,7 +179,10 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
     eprintln!("omb-server on http://{address}");
     if arguments.own {
         let server = server.clone();
-        tokio::task::spawn_blocking(move || server.drain());
+        tokio::task::spawn_blocking(move || {
+            server.drain();
+            server.run_automations();
+        });
     }
     let mut ended = signal(SignalKind::terminate()).map_err(|error| error.to_string())?;
     let mut interrupted = signal(SignalKind::interrupt()).map_err(|error| error.to_string())?;
@@ -199,6 +207,7 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         });
     }
     server.turns.close();
+    server.runner.close();
     Ok(())
 }
 

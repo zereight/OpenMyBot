@@ -1,78 +1,230 @@
 {
  "de": {
   "server.notify.done": "{who} ist fertig",
-  "server.notify.question": "{who} hat eine Frage"
+  "server.notify.question": "{who} hat eine Frage",
+  "server.notify.routineFailed": "Routine von {who} ist fehlgeschlagen",
+  "server.runs.didNotFinish": "Diese Ausführung wurde nicht beendet.",
+  "server.runs.didNotFinishWhy": "Diese Ausführung wurde nicht beendet: {detail}",
+  "server.runs.partlyDoneWhy": "Diese Ausführung wurde teilweise erledigt: {detail}",
+  "server.runs.recovered": "Wieder in Ordnung: {name} wurde um {time} erfolgreich beendet",
+  "server.runs.card.line": "Routine „{name}“ {state}",
+  "server.runs.state.missed": "wurde verpasst",
+  "server.runs.state.failed": "ist fehlgeschlagen"
  },
  "en": {
   "server.notify.done": "{who} finished",
-  "server.notify.question": "{who} has a question"
+  "server.notify.question": "{who} has a question",
+  "server.notify.routineFailed": "{who}'s routine failed",
+  "server.runs.didNotFinish": "This run didn't finish.",
+  "server.runs.didNotFinishWhy": "This run didn't finish: {detail}",
+  "server.runs.partlyDoneWhy": "This run was partly done: {detail}",
+  "server.runs.recovered": "Recovered: {name} finished OK at {time}",
+  "server.runs.card.line": "Routine “{name}” {state}",
+  "server.runs.state.missed": "was missed",
+  "server.runs.state.failed": "failed"
  },
  "es": {
   "server.notify.done": "{who} terminó",
-  "server.notify.question": "{who} tiene una pregunta"
+  "server.notify.question": "{who} tiene una pregunta",
+  "server.notify.routineFailed": "La rutina de {who} falló",
+  "server.runs.didNotFinish": "Esta ejecución no terminó.",
+  "server.runs.didNotFinishWhy": "Esta ejecución no terminó: {detail}",
+  "server.runs.partlyDoneWhy": "Esta ejecución se completó en parte: {detail}",
+  "server.runs.recovered": "Resuelto: {name} terminó bien a las {time}",
+  "server.runs.card.line": "La rutina «{name}» {state}",
+  "server.runs.state.missed": "no se ejecutó a su hora",
+  "server.runs.state.failed": "falló"
  },
  "fa": {
   "server.notify.done": "{who} تمام شد",
-  "server.notify.question": "{who} سؤالی دارد"
+  "server.notify.question": "{who} سؤالی دارد",
+  "server.notify.routineFailed": "روتین {who} شکست خورد",
+  "server.runs.didNotFinish": "این اجرا تمام نشد.",
+  "server.runs.didNotFinishWhy": "این اجرا تمام نشد: {detail}",
+  "server.runs.partlyDoneWhy": "این اجرا تا حدی انجام شد: {detail}",
+  "server.runs.recovered": "بازیابی شد: {name} در {time} با موفقیت تمام شد",
+  "server.runs.card.line": "روتین «{name}» {state}",
+  "server.runs.state.missed": "از دست رفت",
+  "server.runs.state.failed": "شکست خورد"
  },
  "fr": {
   "server.notify.done": "{who} a terminé",
-  "server.notify.question": "{who} a une question"
+  "server.notify.question": "{who} a une question",
+  "server.notify.routineFailed": "La routine de {who} a échoué",
+  "server.runs.didNotFinish": "Cette exécution ne s'est pas terminée.",
+  "server.runs.didNotFinishWhy": "Cette exécution ne s'est pas terminée : {detail}",
+  "server.runs.partlyDoneWhy": "Cette exécution n'a été faite qu'en partie : {detail}",
+  "server.runs.recovered": "Rétabli : {name} s'est bien terminé à {time}",
+  "server.runs.card.line": "Routine « {name} » {state}",
+  "server.runs.state.missed": "n'a pas été lancée à l'heure",
+  "server.runs.state.failed": "a échoué"
  },
  "hi": {
   "server.notify.done": "{who} ने काम पूरा किया",
-  "server.notify.question": "{who} का एक सवाल है"
+  "server.notify.question": "{who} का एक सवाल है",
+  "server.notify.routineFailed": "{who} का रूटीन विफल रहा",
+  "server.runs.didNotFinish": "यह एक्ज़ीक्यूशन पूरा नहीं हुआ।",
+  "server.runs.didNotFinishWhy": "यह एक्ज़ीक्यूशन पूरा नहीं हुआ: {detail}",
+  "server.runs.partlyDoneWhy": "यह एक्ज़ीक्यूशन आंशिक रूप से पूरा हुआ: {detail}",
+  "server.runs.recovered": "फिर से ठीक है: {name} {time} पर ठीक से पूरा हुआ",
+  "server.runs.card.line": "रूटीन “{name}” {state}",
+  "server.runs.state.missed": "समय पर नहीं चला",
+  "server.runs.state.failed": "विफल रहा"
  },
  "id": {
   "server.notify.done": "{who} selesai",
-  "server.notify.question": "{who} punya pertanyaan"
+  "server.notify.question": "{who} punya pertanyaan",
+  "server.notify.routineFailed": "Rutinitas {who} gagal",
+  "server.runs.didNotFinish": "Eksekusi ini tidak selesai.",
+  "server.runs.didNotFinishWhy": "Eksekusi ini tidak selesai: {detail}",
+  "server.runs.partlyDoneWhy": "Eksekusi ini selesai sebagian: {detail}",
+  "server.runs.recovered": "Pulih: {name} selesai dengan baik pada {time}",
+  "server.runs.card.line": "Rutinitas “{name}” {state}",
+  "server.runs.state.missed": "terlewat",
+  "server.runs.state.failed": "gagal"
  },
  "it": {
   "server.notify.done": "{who} ha finito",
-  "server.notify.question": "{who} ha una domanda"
+  "server.notify.question": "{who} ha una domanda",
+  "server.notify.routineFailed": "La routine di {who} non è riuscita",
+  "server.runs.didNotFinish": "Questa esecuzione non è andata a termine.",
+  "server.runs.didNotFinishWhy": "Questa esecuzione non è andata a termine: {detail}",
+  "server.runs.partlyDoneWhy": "Questa esecuzione è stata completata in parte: {detail}",
+  "server.runs.recovered": "Risolto: {name} è terminata correttamente alle {time}",
+  "server.runs.card.line": "La routine «{name}» {state}",
+  "server.runs.state.missed": "non è partita all'orario previsto",
+  "server.runs.state.failed": "non è riuscita"
  },
  "ja": {
   "server.notify.done": "{who} が完了しました",
-  "server.notify.question": "{who} から質問があります"
+  "server.notify.question": "{who} から質問があります",
+  "server.notify.routineFailed": "{who} のルーティンが失敗しました",
+  "server.runs.didNotFinish": "この実行は完了しませんでした。",
+  "server.runs.didNotFinishWhy": "この実行は完了しませんでした：{detail}",
+  "server.runs.partlyDoneWhy": "この実行は一部だけ完了しました：{detail}",
+  "server.runs.recovered": "復旧しました：{name} は {time} に正常に完了しました",
+  "server.runs.card.line": "ルーティン「{name}」は{state}",
+  "server.runs.state.missed": "予定の時刻に実行されませんでした",
+  "server.runs.state.failed": "失敗しました"
  },
  "ko": {
   "server.notify.done": "{who}이(가) 작업을 마쳤어요",
-  "server.notify.question": "{who}에게 질문이 있어요"
+  "server.notify.question": "{who}에게 질문이 있어요",
+  "server.notify.routineFailed": "{who}의 루틴이 실패했어요",
+  "server.runs.didNotFinish": "이번 실행은 끝나지 않았어요.",
+  "server.runs.didNotFinishWhy": "이번 실행은 끝나지 않았어요: {detail}",
+  "server.runs.partlyDoneWhy": "이번 실행은 일부만 끝났어요: {detail}",
+  "server.runs.recovered": "복구됨: {name} 실행이 {time}에 정상적으로 끝났어요",
+  "server.runs.card.line": "루틴 “{name}”: {state}",
+  "server.runs.state.missed": "제시간에 실행되지 않았어요",
+  "server.runs.state.failed": "실패했어요"
  },
  "pl": {
   "server.notify.done": "{who} skończył",
-  "server.notify.question": "{who} ma pytanie"
+  "server.notify.question": "{who} ma pytanie",
+  "server.notify.routineFailed": "Rutyna bota {who} nie powiodła się",
+  "server.runs.didNotFinish": "To uruchomienie się nie zakończyło.",
+  "server.runs.didNotFinishWhy": "To uruchomienie się nie zakończyło: {detail}",
+  "server.runs.partlyDoneWhy": "To uruchomienie zostało wykonane częściowo: {detail}",
+  "server.runs.recovered": "Znowu działa: rutyna „{name}” zakończyła się poprawnie o {time}",
+  "server.runs.card.line": "Rutyna „{name}” {state}",
+  "server.runs.state.missed": "nie uruchomiła się o czasie",
+  "server.runs.state.failed": "nie powiodła się"
  },
  "pt-br": {
   "server.notify.done": "{who} terminou",
-  "server.notify.question": "{who} tem uma pergunta"
+  "server.notify.question": "{who} tem uma pergunta",
+  "server.notify.routineFailed": "A rotina de {who} falhou",
+  "server.runs.didNotFinish": "Esta execução não terminou.",
+  "server.runs.didNotFinishWhy": "Esta execução não terminou: {detail}",
+  "server.runs.partlyDoneWhy": "Esta execução ficou parcialmente concluída: {detail}",
+  "server.runs.recovered": "Voltou a funcionar: {name} terminou com sucesso às {time}",
+  "server.runs.card.line": "Rotina “{name}” {state}",
+  "server.runs.state.missed": "perdida",
+  "server.runs.state.failed": "falhou"
  },
  "ru": {
   "server.notify.done": "{who} закончил",
-  "server.notify.question": "У бота {who} есть вопрос"
+  "server.notify.question": "У бота {who} есть вопрос",
+  "server.notify.routineFailed": "Процедура бота {who} завершилась ошибкой",
+  "server.runs.didNotFinish": "Этот запуск не завершился.",
+  "server.runs.didNotFinishWhy": "Этот запуск не завершился: {detail}",
+  "server.runs.partlyDoneWhy": "Этот запуск выполнен частично: {detail}",
+  "server.runs.recovered": "Снова в порядке: процедура «{name}» успешно завершилась в {time}",
+  "server.runs.card.line": "Процедура «{name}» {state}",
+  "server.runs.state.missed": "не запустилась вовремя",
+  "server.runs.state.failed": "завершилась ошибкой"
  },
  "th": {
   "server.notify.done": "{who} ทำงานเสร็จแล้ว",
-  "server.notify.question": "{who} มีคำถาม"
+  "server.notify.question": "{who} มีคำถาม",
+  "server.notify.routineFailed": "routine ของ {who} ล้มเหลว",
+  "server.runs.didNotFinish": "รอบการทำงานนี้ไม่เสร็จสิ้น",
+  "server.runs.didNotFinishWhy": "รอบการทำงานนี้ไม่เสร็จสิ้น: {detail}",
+  "server.runs.partlyDoneWhy": "รอบการทำงานนี้เสร็จไปบางส่วน: {detail}",
+  "server.runs.recovered": "กู้คืนแล้ว: {name} ทำงานเสร็จเรียบร้อยเมื่อ {time}",
+  "server.runs.card.line": "routine “{name}” {state}",
+  "server.runs.state.missed": "พลาดรอบแล้ว",
+  "server.runs.state.failed": "ล้มเหลว"
  },
  "tr": {
   "server.notify.done": "{who} işini bitirdi",
-  "server.notify.question": "{who} bir soru soruyor"
+  "server.notify.question": "{who} bir soru soruyor",
+  "server.notify.routineFailed": "{who} botunun rutini başarısız oldu",
+  "server.runs.didNotFinish": "Bu çalıştırma tamamlanmadı.",
+  "server.runs.didNotFinishWhy": "Bu çalıştırma tamamlanmadı: {detail}",
+  "server.runs.partlyDoneWhy": "Bu çalıştırma kısmen tamamlandı: {detail}",
+  "server.runs.recovered": "Düzeldi: {name} sorunsuz tamamlandı (saat {time})",
+  "server.runs.card.line": "“{name}” rutini {state}",
+  "server.runs.state.missed": "zamanında çalışmadı",
+  "server.runs.state.failed": "başarısız oldu"
  },
  "uk": {
   "server.notify.done": "{who} завершив",
-  "server.notify.question": "У бота {who} є запитання"
+  "server.notify.question": "У бота {who} є запитання",
+  "server.notify.routineFailed": "Рутина бота {who} завершилася помилкою",
+  "server.runs.didNotFinish": "Цей запуск не завершився.",
+  "server.runs.didNotFinishWhy": "Цей запуск не завершився: {detail}",
+  "server.runs.partlyDoneWhy": "Цей запуск виконано частково: {detail}",
+  "server.runs.recovered": "Знову все гаразд: рутина «{name}» успішно завершилася о {time}",
+  "server.runs.card.line": "Рутина «{name}» {state}",
+  "server.runs.state.missed": "не запустилася вчасно",
+  "server.runs.state.failed": "завершилася помилкою"
  },
  "vi": {
   "server.notify.done": "{who} đã xong",
-  "server.notify.question": "{who} có một câu hỏi"
+  "server.notify.question": "{who} có một câu hỏi",
+  "server.notify.routineFailed": "Tác vụ định kỳ của {who} đã thất bại",
+  "server.runs.didNotFinish": "Lượt chạy này chưa hoàn tất.",
+  "server.runs.didNotFinishWhy": "Lượt chạy này chưa hoàn tất: {detail}",
+  "server.runs.partlyDoneWhy": "Lần chạy này chỉ xong một phần: {detail}",
+  "server.runs.recovered": "Đã ổn trở lại: {name} đã chạy xong bình thường lúc {time}",
+  "server.runs.card.line": "Tác vụ định kỳ “{name}” {state}",
+  "server.runs.state.missed": "đã không chạy đúng giờ",
+  "server.runs.state.failed": "đã thất bại"
  },
  "zh-tw": {
   "server.notify.done": "{who} 已完成",
-  "server.notify.question": "{who} 有一個問題"
+  "server.notify.question": "{who} 有一個問題",
+  "server.notify.routineFailed": "{who} 的例行工作失敗了",
+  "server.runs.didNotFinish": "這次執行沒有完成。",
+  "server.runs.didNotFinishWhy": "這次執行沒有完成：{detail}",
+  "server.runs.partlyDoneWhy": "這次執行只完成了一部分：{detail}",
+  "server.runs.recovered": "已恢復：{name} 已於 {time} 正常完成",
+  "server.runs.card.line": "例行工作「{name}」{state}",
+  "server.runs.state.missed": "沒有準時執行",
+  "server.runs.state.failed": "失敗了"
  },
  "zh": {
   "server.notify.done": "{who} 已完成",
-  "server.notify.question": "{who} 有一个问题"
+  "server.notify.question": "{who} 有一个问题",
+  "server.notify.routineFailed": "{who} 的例行任务失败了",
+  "server.runs.didNotFinish": "这次执行没有完成。",
+  "server.runs.didNotFinishWhy": "这次执行没有完成：{detail}",
+  "server.runs.partlyDoneWhy": "这次运行只完成了一部分：{detail}",
+  "server.runs.recovered": "已恢复：{name} 已于 {time} 正常完成",
+  "server.runs.card.line": "例行任务「{name}」{state}",
+  "server.runs.state.missed": "没有按时运行",
+  "server.runs.state.failed": "失败了"
  }
 }

@@ -33,6 +33,8 @@ use crate::pi_app;
 use crate::reactions;
 use crate::reply::{self, Reply};
 use crate::roster::{Bot, ModelPick, Roster, Selection, ThreadEdit, UNTITLED};
+use crate::routines::unported;
+use crate::runner::{Automation, Runner};
 use crate::sessions::now;
 use crate::settings;
 use crate::startup;
@@ -55,6 +57,7 @@ pub struct Server {
     pub roster: RwLock<Roster>,
     pub messages: Messages,
     pub turns: Turns,
+    pub runner: Runner,
 }
 
 impl Server {
@@ -166,6 +169,7 @@ impl Server {
             Route::ReadOne(id) => self.read_one(id),
             Route::Clear => self.clear(&asked),
             Route::Routines => self.routines(&asked),
+            Route::WakeHold => self.wake_hold(),
             Route::Session => unreachable!("answered before the data is read"),
             Route::Brand => Ok(startup::brand(&self.data)),
             Route::LiveCall => Ok(startup::live_call()),
@@ -295,9 +299,20 @@ impl Server {
             }
             _ => {}
         }
+        if let Change::Automation(_) = change
+            && pinned
+        {
+            let why = "a signed-in device's automations are not ported to omb-server";
+            return Err(Refused::Asked(StatusCode::NOT_IMPLEMENTED, why.into()));
+        }
+        if let Change::Automation(change) = change {
+            let view = self.view_of(&self.roster());
+            return self.change_automation(&view, change, body);
+        }
         let mut roster = self.roster.write().unwrap_or_else(PoisonError::into_inner);
         match change {
-            Change::Send(_)
+            Change::Automation(_)
+            | Change::Send(_)
             | Change::SteerQueued(..)
             | Change::Respond(_)
             | Change::RespondIn(_) => unreachable!("answered above"),
@@ -450,7 +465,7 @@ impl Server {
         Ok(self.with_thread(status, bot, &thread)?)
     }
 
-    fn tell_bot(&self, bot: &Bot) -> Result<(), Error> {
+    pub(crate) fn tell_bot(&self, bot: &Bot) -> Result<(), Error> {
         let page = self.newest(bot.thread(), Some(DEFAULT_PAGE))?;
         self.events.tell(&Whole {
             kind: "bot",
@@ -834,7 +849,7 @@ impl Server {
         let rooms = roster.delete_bot(&self.data, id, &self.messages)?;
         self.events
             .tell(&json!({ "kind": "bot.deleted", "botId": id }));
-        match automations::forget_bot(&self.data, id) {
+        match self.alone_with_book(|| automations::forget_bot(&self.data, id)) {
             Ok((routines, webhooks)) => {
                 for routine in routines {
                     self.events
@@ -974,6 +989,11 @@ impl Server {
             )));
         }
         Ok(())
+    }
+
+    /// A Pi model named by itself, for an automation.
+    pub(crate) fn pi_model(&self, body: &Value) -> Result<(), Refused> {
+        self.runs(&Self::named_model(body)?, false)
     }
 
     /// The model a conversation is to run on (`checkedTaskModelSwitch` in server/index.ts): one of a Pi engine, from
@@ -1406,7 +1426,10 @@ impl Server {
             (None, Some(since)) => Runs::Window(since),
             (None, None) => Runs::Between(time("from"), time("to")),
         };
-        let listing = automations::routines(&self.data, &runs, asked.raw("history").as_deref())?;
+        let view = self.view_of(&self.roster());
+        let left_alone = |routine: &Value| unported(routine, &view);
+        let history = asked.raw("history");
+        let listing = automations::routines(&self.data, &runs, history.as_deref(), &left_alone)?;
         let listing = listing.ok_or(Refused::Asked(
             StatusCode::NOT_IMPLEMENTED,
             "a routine's history is not ported to omb-server".into(),
@@ -1453,6 +1476,7 @@ enum Change {
     EditBot(String),
     NewBot,
     SaveSettings,
+    Automation(Automation),
 }
 
 impl Change {
@@ -1490,6 +1514,19 @@ impl Change {
             && let ["bots", bot, "tasks", thread] = parts[..]
         {
             return Some(Self::DeleteThread(word(bot)?, word(thread)?));
+        }
+        let automation = match (method.as_str(), &parts[..]) {
+            ("POST", ["routines"]) => Some(Automation::New),
+            ("PATCH", ["routines", id]) => Some(Automation::Edit(word(id)?)),
+            ("DELETE", ["routines", id]) => Some(Automation::Delete(word(id)?)),
+            ("POST", ["routines", id, "run"]) => Some(Automation::RunNow(word(id)?)),
+            ("POST", ["routine-runs", "seen-all"]) => Some(Automation::AllSeen),
+            ("POST", ["routine-runs", id, "cancel"]) => Some(Automation::Cancel(word(id)?)),
+            ("POST", ["routine-runs", id, "seen"]) => Some(Automation::Seen(word(id)?)),
+            _ => None,
+        };
+        if automation.is_some() {
+            return automation.map(Self::Automation);
         }
         if method != Method::POST {
             return None;
@@ -1637,7 +1674,7 @@ fn creation_key(bot: &str, send: &str) -> String {
     URL_SAFE_NO_PAD.encode(Sha256::digest(named))
 }
 
-fn missing(why: &str) -> Refused {
+pub(crate) fn missing(why: &str) -> Refused {
     Refused::Asked(StatusCode::NOT_FOUND, why.into())
 }
 
@@ -1679,6 +1716,7 @@ enum Route {
     Output(String, String),
     Notifications,
     Routines,
+    WakeHold,
     Webhooks,
     Session,
     Brand,
@@ -1730,6 +1768,7 @@ impl Route {
             "/api/bots" => return Some(Self::Bots),
             "/api/notifications" => return Some(Self::Notifications),
             "/api/routines" => return Some(Self::Routines),
+            "/api/routines/wake" => return Some(Self::WakeHold),
             "/api/webhooks" => return Some(Self::Webhooks),
             "/api/auth/session" => return Some(Self::Session),
             "/api/brand" => return Some(Self::Brand),

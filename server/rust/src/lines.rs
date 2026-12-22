@@ -45,15 +45,20 @@ pub fn line(language: &str, key: &str, filled: &[(&str, &str)]) -> String {
         }
     };
     let words = pack.get(key).or_else(|| PACKS["en"].get(key));
-    let mut rest = words.expect("every line is in the English pack").as_str();
-    let mut said = String::new();
+    let filled = |name: &str| {
+        let (_, value) = filled.iter().find(|(filled, _)| *filled == name)?;
+        Some((*value).to_owned())
+    };
+    fill(words.expect("every line is in the English pack"), filled)
+}
+
+/// `template` with each `{name}` that `filled` knows.
+pub fn fill(template: &str, filled: impl Fn(&str) -> Option<String>) -> String {
+    let (mut rest, mut said) = (template, String::new());
     while let Some((before, after)) = rest.split_once('{') {
         let (name, after) = after.split_once('}').unwrap_or((after, ""));
         said.push_str(before);
-        match filled.iter().find(|(filled, _)| *filled == name) {
-            Some((_, value)) => said.push_str(value),
-            None => said.push_str(&format!("{{{name}}}")),
-        }
+        said.push_str(&filled(name).unwrap_or_else(|| format!("{{{name}}}")));
         rest = after;
     }
     said + rest

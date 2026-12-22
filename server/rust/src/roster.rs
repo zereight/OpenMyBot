@@ -16,6 +16,7 @@ use crate::inbox;
 use crate::main_thread::{Candidate, main_thread};
 use crate::messages::{Error, Messages, Page, delete_memory_rows, delete_rows};
 use crate::new_bot::{self, Profile};
+use crate::routines::{BotView, View};
 use crate::sessions::now;
 use crate::stored::{self, Text};
 
@@ -112,6 +113,7 @@ pub struct Thread {
     archived_at: Option<f64>,
     routine_run_id: Option<String>,
     opened_by: Option<IgnoredAny>,
+    closed_by: Option<IgnoredAny>,
     pub last_read_message_id: Option<String>,
     pub held_unread: Option<String>,
     #[serde(default)]
@@ -249,6 +251,111 @@ impl Roster {
         self.save(data, at, added)?;
         self.threads.insert(thread.clone());
         Ok(thread)
+    }
+
+    /// A conversation the server opens by itself, on `model` where that is not the bot's own; the owner's stays open.
+    pub fn add_titled(
+        &mut self,
+        data: &Path,
+        bot: &str,
+        title: &str,
+        model: Option<&Value>,
+    ) -> Result<String, Error> {
+        let thread = self.add_thread(data, bot, None, false)?;
+        self.change(data, bot, &thread, |bot, task| {
+            task.put("title", &title);
+            let own = bot.get("modelSelection").map(serde_json::from_str::<Value>);
+            if let Some(model) = model
+                && own.is_none_or(|own| own.ok().as_ref() != Some(model))
+            {
+                task.put("modelSelection", model);
+            } else {
+                task.remove("modelSelection");
+            }
+        })?;
+        Ok(thread)
+    }
+
+    /// What automations are told of every bot.
+    pub fn view(
+        &self,
+        runs_here: impl Fn(&Value) -> bool,
+        at_limit: impl Fn(&str) -> bool,
+    ) -> View {
+        let shown = |bot: &Bot| {
+            let takes = |task: &Thread| {
+                let run = task
+                    .routine_run_id
+                    .as_ref()
+                    .is_some_and(|run| !run.is_empty());
+                let open = task.archived_at.is_none() && task.closed_by.is_none();
+                (task.thread_id.clone(), !run && open && !bot.about.hidden)
+            };
+            let selection: Fields = serde_json::from_str(bot.json.get()).ok()?;
+            let selection: Value = serde_json::from_str(selection.get("modelSelection")?).ok()?;
+            let view = BotView {
+                runs_here: runs_here(&selection["instanceId"]),
+                at_limit: at_limit(bot.id()),
+                main: bot
+                    .main_thread()
+                    .filter(|_| !bot.about.hidden)
+                    .map(str::to_owned),
+                threads: bot.about.tasks.iter().map(takes).collect(),
+            };
+            Some((bot.id().to_owned(), view))
+        };
+        self.bots.iter().filter_map(shown).collect()
+    }
+
+    /// An automation's words reached the conversation; `run` marks it as that run's own.
+    pub fn start_run(
+        &mut self,
+        data: &Path,
+        bot: &str,
+        thread: &str,
+        (cwd, moved, summary): (&str, bool, Option<&str>),
+        run: Option<&str>,
+        at: u64,
+    ) -> Result<(), Error> {
+        self.change(data, bot, thread, |_, task| {
+            if moved || summary.is_some() {
+                task.remove("resumeCursors");
+            }
+            if let Some(summary) = summary {
+                task.put("appliedCompactionId", &summary);
+                task.remove("contextFloor");
+            }
+            for name in ["updatedAt", "lastThreadOrderAt"] {
+                task.put(name, &at);
+            }
+            task.put("unread", &false);
+            task.put("cwd", &cwd);
+            if let Some(run) = run {
+                task.put("routineRunId", &run);
+            }
+        })
+    }
+
+    pub fn mark_unread(&mut self, data: &Path, bot: &str, thread: &str) -> Result<(), Error> {
+        self.change(data, bot, thread, |_, task| task.put("unread", &true))
+    }
+
+    /// The server wrote a line the conversation's own session has not read, so the next answer starts from the record.
+    pub fn told_from_outside(
+        &mut self,
+        data: &Path,
+        bot: &str,
+        thread: &str,
+        unread: bool,
+    ) -> Result<(), Error> {
+        self.change(data, bot, thread, |_, task| {
+            task.put("resumeCursors", &Map::new());
+            let marker = format!("__openmaus_external_context__:{}", uuid());
+            task.put("lastInstanceId", &marker);
+            if unread {
+                task.put("unread", &true);
+            }
+        })
     }
 
     /// The owner opened another of the bot's conversations.

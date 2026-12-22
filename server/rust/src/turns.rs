@@ -26,6 +26,7 @@ use crate::replies;
 use crate::reply::{self, Reply};
 use crate::roster::{Ended, Roster};
 use crate::routes::{Refused, Server, asked_thread};
+use crate::runner::{RunEnd, RunOf};
 use crate::sessions::now;
 use crate::skills;
 use crate::stored;
@@ -73,6 +74,8 @@ struct Running {
     /// The questions it waits for the owner's answer to, by what pi calls each.
     asks: HashMap<String, Ask>,
     stopped: bool,
+    /// The automation's run it is for.
+    run: Option<RunOf>,
 }
 
 impl Turns {
@@ -91,7 +94,7 @@ impl Turns {
         Some(running.steering.clone().filter(|_| !running.stopped))
     }
 
-    fn gate(&self, thread: &str) -> Arc<Mutex<()>> {
+    pub(crate) fn gate(&self, thread: &str) -> Arc<Mutex<()>> {
         self.state()
             .gates
             .entry(thread.to_owned())
@@ -101,6 +104,19 @@ impl Turns {
 
     pub fn any(&self) -> bool {
         !self.state().running.is_empty()
+    }
+
+    /// An automation's own turn runs there.
+    pub fn is_run(&self, thread: &str) -> bool {
+        let state = self.state();
+        state
+            .running
+            .get(thread)
+            .is_some_and(|running| running.run.is_some())
+    }
+
+    pub fn closing(&self) -> bool {
+        self.state().closing
     }
 
     fn answering(&self, bot: &str) -> u64 {
@@ -134,6 +150,7 @@ struct Turn {
     /// What Pi reads for it.
     words: String,
     plan: Plan,
+    run: Option<RunOf>,
 }
 
 /// What a run has said that is not yet settled.
@@ -149,7 +166,7 @@ struct Heard {
     calls: HashMap<String, (String, Map<String, Value>)>,
 }
 
-fn row(role: &str, kind: &str, parent: Option<&str>) -> Map<String, Value> {
+pub(crate) fn row(role: &str, kind: &str, parent: Option<&str>) -> Map<String, Value> {
     let mut message = Map::new();
     message.insert("id".into(), engine::uuid().into());
     message.insert("at".into(), (now() as u64).into());
@@ -268,19 +285,35 @@ impl Waiting {
 }
 
 /// The owner's line that starts a turn.
-struct Line<'a> {
-    text: &'a str,
+pub(crate) struct Line<'a> {
+    pub text: &'a str,
     /// What Pi reads for it, where that was settled when it was queued.
-    words: Option<&'a str>,
-    send_id: Option<&'a str>,
-    answers: Option<&'a Value>,
-    mentions: Option<&'a Value>,
-    waited: Option<&'a str>,
+    pub words: Option<&'a str>,
+    pub send_id: Option<&'a str>,
+    pub answers: Option<&'a Value>,
+    pub mentions: Option<&'a Value>,
+    pub waited: Option<&'a str>,
+    /// The automation whose words these are.
+    pub run: Option<&'a RunOf>,
+}
+
+impl<'a> Line<'a> {
+    pub(crate) fn of(text: &'a str) -> Self {
+        Self {
+            text,
+            words: None,
+            send_id: None,
+            answers: None,
+            mentions: None,
+            waited: None,
+            run: None,
+        }
+    }
 }
 
 /// A conversation as it stands.
-struct Earlier {
-    messages: Vec<Value>,
+pub(crate) struct Earlier {
+    pub messages: Vec<Value>,
     leaf: Option<String>,
 }
 
@@ -373,12 +406,10 @@ impl Server {
                     return Ok(reply);
                 }
                 let line = Line {
-                    text: &sent.text,
-                    words: None,
                     send_id: sent.send_id.as_deref(),
                     answers: sent.answers.as_ref(),
                     mentions: sent.mentions.as_ref(),
-                    waited: None,
+                    ..Line::of(&sent.text)
                 };
                 let stored = self.start(&mut roster, id, thread, &line, earlier)?;
                 return Ok(accepted(thread, &stored));
@@ -437,7 +468,7 @@ impl Server {
         }
     }
 
-    fn held_roster(&self) -> RwLockWriteGuard<'_, Roster> {
+    pub(crate) fn held_roster(&self) -> RwLockWriteGuard<'_, Roster> {
         self.roster.write().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -446,7 +477,7 @@ impl Server {
         Ok(admission::person_of(&stored::lossy(&config)?))
     }
 
-    fn earlier(&self, thread: &str) -> Result<Earlier, Error> {
+    pub(crate) fn earlier(&self, thread: &str) -> Result<Earlier, Error> {
         let page = self.messages.whole(thread)?;
         let messages = page.messages.iter().map(|row| stored::lossy(row.get()));
         Ok(Earlier {
@@ -526,7 +557,7 @@ impl Server {
         Ok(())
     }
 
-    fn at_limit(&self, bot: &str) -> Result<bool, Error> {
+    pub(crate) fn at_limit(&self, bot: &str) -> Result<bool, Error> {
         let config = stored::read(&self.data, "config.json")?.unwrap_or_else(|| "{}".into());
         let config: Value = stored::lossy(&config)?;
         let most = config["threads"]["maxConcurrentPerBot"].as_u64();
@@ -569,7 +600,7 @@ impl Server {
     }
 
     /// Stores a line where the conversation stands and tells the clients.
-    fn tell_line(
+    pub(crate) fn tell_line(
         &self,
         thread: &str,
         row: Map<String, Value>,
@@ -696,12 +727,12 @@ impl Server {
             return self.tell_queues();
         }
         let line = Line {
-            text: one.text(),
             words: Some(one.words()),
             send_id: one.send_id(),
             answers: one.answers(),
             mentions: one.mentions(),
             waited: Some(&one.id),
+            ..Line::of(one.text())
         };
         let earlier = self.earlier(thread)?;
         match self.start(&mut roster, bot, thread, &line, earlier) {
@@ -720,7 +751,7 @@ impl Server {
     }
 
     /// Called with the roster held, so nothing else changes the conversation between the checks and the first write.
-    fn start(
+    pub(crate) fn start(
         self: &Arc<Self>,
         roster: &mut Roster,
         id: &str,
@@ -740,7 +771,8 @@ impl Server {
             leaf,
         )
         .map_err(|why| refused(StatusCode::NOT_IMPLEMENTED, why))?;
-        let called = commands::called(line.text);
+        let outside = line.run.is_some_and(|run| run.trigger == "webhook");
+        let called = commands::called(if outside { "" } else { line.text });
         let files = if called.is_empty() {
             HashMap::new()
         } else {
@@ -754,6 +786,7 @@ impl Server {
             skills::files(&self.data, &record, plan.library, home.as_deref(), &called)
         };
         let read = commands::expand(line.text, &files);
+        let read = line.run.map_or_else(String::new, Self::run_note) + &read;
         let words = match line.words {
             Some(words) if read == line.text => words.to_owned(),
             _ => match named(&earlier.messages, line.answers) {
@@ -767,6 +800,10 @@ impl Server {
         let named = roster.named(id, line.text, line.mentions);
         plan.launch.system.push_str(&prompt::out_of_reach(&named));
         let mut message = owners_row(line.text, line.answers, line.send_id);
+        if let Some(run) = line.run {
+            plan.launch.system.push_str(&Self::run_prompt(run));
+            message.insert("automated".into(), true.into());
+        }
         if let Some(waited) = line.waited {
             message.insert("queueId".into(), waited.into());
         }
@@ -777,11 +814,18 @@ impl Server {
             asked: message["id"].as_str().expect("a row has an id").to_owned(),
             words,
             plan,
+            run: line.run.cloned(),
         };
         let at = message["at"].as_u64().expect("a row has a time");
         let cwd = turn.plan.launch.cwd.to_string_lossy().into_owned();
         let from = (&*cwd, turn.plan.moved, turn.plan.summary.as_deref());
-        roster.start_turn(&self.data, id, thread, from, line.text, at)?;
+        match line.run {
+            None => roster.start_turn(&self.data, id, thread, from, line.text, at)?,
+            Some(run) => {
+                let own = run.reports_to.as_ref().map(|_| run.id.as_str());
+                roster.start_run(&self.data, id, thread, from, own, at)?;
+            }
+        }
         self.tell_line(thread, message, line.waited)?;
         self.mark(thread, &turn.asked, &[("requestPending", true.into())])?;
         let answer = self.messages.message(thread, &turn.asked)?;
@@ -792,6 +836,7 @@ impl Server {
             bot: turn.bot.clone(),
             turn: turn.id.clone(),
             instance: turn.plan.instance.clone(),
+            run: turn.run.clone(),
             ..Running::default()
         };
         self.turns
@@ -891,12 +936,25 @@ impl Server {
             .running
             .get(&turn.thread)
             .is_none_or(|running| running.stopped);
-        if let Err(error) = self.settle(&turn, heard, session.as_deref(), outcome, stopped) {
+        let error = outcome.as_ref().err().cloned();
+        let settled = self.settle(&turn, heard, session.as_deref(), outcome, stopped);
+        let said = settled.unwrap_or_else(|error| {
             eprintln!("omb-server: storing the turn of {}: {error}", turn.thread);
             let mut roster = self.roster.write().unwrap_or_else(PoisonError::into_inner);
             roster.work(&turn.bot, &turn.thread, false);
             self.turns.state().running.remove(&turn.thread);
+            None
+        });
+        if let Some(run) = &turn.run {
+            let error = error.map(|error| turn.plan.held.redact(&error));
+            let ended = RunEnd {
+                said: said.as_deref().unwrap_or_default(),
+                stopped,
+                error: error.as_deref(),
+            };
+            self.run_ended(run, &ended);
         }
+        self.report_automations();
         self.drain();
     }
 
@@ -1057,13 +1115,14 @@ impl Server {
         }
         let mut message = row("bot", "options", None);
         message.insert("card".into(), card);
+        let card = message["id"].as_str().expect("a row has an id").to_owned();
         let mut roster = self.held_roster();
         {
             let mut state = self.turns.state();
             let running = state.running.get_mut(&turn.thread);
             let running = running.expect("a turn stays listed until it settles");
             let ask = Ask {
-                card: message["id"].as_str().expect("a row has an id").to_owned(),
+                card: card.clone(),
                 at: message["at"].as_u64().expect("a row has a time"),
                 question,
             };
@@ -1074,7 +1133,10 @@ impl Server {
         roster.ask(&turn.bot, &turn.thread, true);
         let bot = roster.bot(&turn.bot).expect("a bot at work is not deleted");
         self.tell_thread(bot, &turn.thread)?;
-        self.notify(News::Question, bot, &turn.thread, &asked)
+        if let Some(run) = &turn.run {
+            self.run_asks(run, &turn.thread, &card, Some(&asked))?;
+        }
+        self.notify(News::Question, bot, &turn.thread, &asked, &[])
     }
 
     /// The one question the turn waits on, when the owner's words answer it as a tap on the card would (`typed` in
@@ -1103,7 +1165,7 @@ impl Server {
         behavior: &str,
         words: &str,
     ) -> Result<bool, Error> {
-        let (ask, steering, bot, instance, turn, more) = {
+        let (ask, steering, bot, instance, turn, more, run) = {
             let mut state = self.turns.state();
             let Some(running) = state.running.get_mut(thread) else {
                 return Ok(false);
@@ -1114,7 +1176,15 @@ impl Server {
             };
             let of = (running.bot.clone(), running.instance.clone());
             let more = !running.asks.is_empty();
-            (ask, steering, of.0, of.1, running.turn.clone(), more)
+            (
+                ask,
+                steering,
+                of.0,
+                of.1,
+                running.turn.clone(),
+                more,
+                running.run.clone(),
+            )
         };
         let told = if behavior == "deny" {
             None
@@ -1134,6 +1204,9 @@ impl Server {
         );
         let said = Some(words).filter(|words| behavior == "answer" && !words.is_empty());
         self.settle_card(thread, &ask.card, behavior, said)?;
+        if let Some(run) = &run {
+            self.run_asks(run, thread, &ask.card, None)?;
+        }
         roster.ask(&bot, thread, more);
         self.tell_thread(
             roster.bot(&bot).expect("a bot at work is not deleted"),
@@ -1403,7 +1476,7 @@ impl Server {
         session: Option<&str>,
         outcome: Result<Usage, String>,
         stopped: bool,
-    ) -> Result<(), Error> {
+    ) -> Result<Option<String>, Error> {
         let thread = turn.thread.as_str();
         let mut roster = self.roster.write().unwrap_or_else(PoisonError::into_inner);
         let succeeded = outcome.is_ok() && !stopped;
@@ -1443,11 +1516,15 @@ impl Server {
             .as_ref()
             .ok()
             .map(|usage| (usage.input, usage.output));
+        let reports = turn
+            .run
+            .as_ref()
+            .is_some_and(|run| run.reports_to.is_some());
         let ended = Ended {
             instance: &turn.plan.instance,
             session,
             usage,
-            unread: !stopped,
+            unread: !stopped && !reports,
             rewind_over: turn.plan.rewound && succeeded,
         };
         let saved = roster.end_turn(&self.data, &turn.bot, thread, &ended);
@@ -1472,10 +1549,10 @@ impl Server {
             .waiting()?
             .iter()
             .any(|one| one.thread == thread && one.is_owners());
-        match heard.said {
-            Some(said) if !goes_on => self.notify(News::Done, bot, thread, &said),
-            _ => Ok(()),
+        if let Some(said) = heard.said.as_ref().filter(|_| !goes_on && !reports) {
+            self.notify(News::Done, bot, thread, said, &[])?;
         }
+        Ok(heard.said)
     }
 }
 

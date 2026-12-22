@@ -1,0 +1,873 @@
+{
+ "zone": "Asia/Seoul",
+ "cases": [
+  {
+   "schedule": {
+    "type": "once",
+    "at": 1798761600000
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": false,
+   "kept": {
+    "type": "once",
+    "at": 1798761600000
+   },
+   "runs": [
+    1798761600000
+   ],
+   "passed": [
+    1798761600000,
+    1
+   ]
+  },
+  {
+   "schedule": {
+    "type": "once",
+    "at": "x"
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": false,
+   "refused": "Choose a valid date and time"
+  },
+  {
+   "schedule": {
+    "type": "daily",
+    "time": "11:30",
+    "weekdays": [
+     1,
+     2,
+     3,
+     4,
+     5
+    ]
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": true,
+   "kept": {
+    "type": "daily",
+    "time": "11:30",
+    "weekdays": [
+     1,
+     2,
+     3,
+     4,
+     5
+    ]
+   },
+   "runs": [
+    1797993000000,
+    1798079400000,
+    1798165800000,
+    1798425000000,
+    1798511400000,
+    1798597800000
+   ],
+   "passed": [
+    1798684200000,
+    7
+   ]
+  },
+  {
+   "schedule": {
+    "type": "daily",
+    "time": "02:00",
+    "weekdays": []
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": true,
+   "kept": {
+    "type": "daily",
+    "time": "02:00",
+    "weekdays": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   },
+   "runs": [
+    1798045200000,
+    1798131600000,
+    1798218000000,
+    1798304400000,
+    1798390800000,
+    1798477200000
+   ],
+   "passed": [
+    1798736400000,
+    9
+   ]
+  },
+  {
+   "schedule": {
+    "type": "daily",
+    "time": "9:00"
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": true,
+   "refused": "Time must use HH:MM"
+  },
+  {
+   "schedule": {
+    "type": "interval",
+    "everyMinutes": 30,
+    "anchorAt": 1796087825436
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": true,
+   "kept": {
+    "type": "interval",
+    "everyMinutes": 30,
+    "anchorAt": 1796087825436
+   },
+   "runs": [
+    1797981425436,
+    1797983225436,
+    1797985025436,
+    1797986825436,
+    1797988625436,
+    1797990425436
+   ],
+   "latest": 1798757225436,
+   "passed": [
+    1798757225436,
+    432
+   ]
+  },
+  {
+   "schedule": {
+    "type": "interval",
+    "everyMinutes": 30,
+    "anchorAt": 1796087825436,
+    "window": {
+     "start": "10:30",
+     "end": "19:00"
+    }
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": true,
+   "kept": {
+    "type": "interval",
+    "everyMinutes": 30,
+    "anchorAt": 1796087825436,
+    "window": {
+     "start": "10:30",
+     "end": "19:00"
+    }
+   },
+   "runs": [
+    1797990425436,
+    1797992225436,
+    1797994025436,
+    1797995825436,
+    1797997625436,
+    1797999425436
+   ],
+   "latest": 1798710425436,
+   "passed": [
+    1798710425436,
+    153
+   ]
+  },
+  {
+   "schedule": {
+    "type": "interval",
+    "everyMinutes": 10,
+    "anchorAt": 1796087825436,
+    "weekdays": [
+     5,
+     1
+    ],
+    "window": {
+     "start": "10:30",
+     "end": "19:00"
+    }
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": true,
+   "kept": {
+    "type": "interval",
+    "everyMinutes": 10,
+    "anchorAt": 1796087825436,
+    "weekdays": [
+     1,
+     5
+    ],
+    "window": {
+     "start": "10:30",
+     "end": "19:00"
+    }
+   },
+   "runs": [
+    1798162625436,
+    1798163225436,
+    1798163825436,
+    1798164425436,
+    1798165025436,
+    1798165625436
+   ],
+   "latest": 1798451825436,
+   "passed": [
+    1798451825436,
+    102
+   ]
+  },
+  {
+   "schedule": {
+    "type": "interval",
+    "everyMinutes": 5,
+    "anchorAt": 1796087825436,
+    "endsAt": 1797981720000
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": true,
+   "kept": {
+    "type": "interval",
+    "everyMinutes": 5,
+    "anchorAt": 1796087825436,
+    "endsAt": 1797981720000
+   },
+   "runs": [
+    1797981125436,
+    1797981425436
+   ],
+   "latest": 1797981425436,
+   "passed": [
+    1797981425436,
+    2
+   ]
+  },
+  {
+   "schedule": {
+    "type": "interval",
+    "everyMinutes": 1440,
+    "anchorAt": 1801440000000
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": true,
+   "kept": {
+    "type": "interval",
+    "everyMinutes": 1440,
+    "anchorAt": 1801440000000
+   },
+   "runs": [
+    1801440000000,
+    1801526400000,
+    1801612800000,
+    1801699200000,
+    1801785600000,
+    1801872000000
+   ],
+   "latest": null,
+   "passed": [
+    1801440000000,
+    1
+   ]
+  },
+  {
+   "schedule": {
+    "type": "interval",
+    "everyMinutes": 4,
+    "anchorAt": 0
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": true,
+   "refused": "Interval must be a whole number from 5 to 1440 minutes"
+  },
+  {
+   "schedule": {
+    "type": "interval",
+    "everyMinutes": 60,
+    "anchorAt": 0,
+    "window": {
+     "start": "10:00",
+     "end": "10:30"
+    }
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": true,
+   "refused": "Interval window must be at least as long as the interval"
+  },
+  {
+   "schedule": {
+    "type": "interval",
+    "everyMinutes": 60,
+    "anchorAt": 0,
+    "weekdays": [
+     1,
+     1
+    ]
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": true,
+   "refused": "Choose each interval day only once"
+  },
+  {
+   "schedule": {
+    "type": "interval",
+    "everyMinutes": 60,
+    "anchorAt": 0,
+    "weekdays": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": true,
+   "kept": {
+    "type": "interval",
+    "everyMinutes": 60,
+    "anchorAt": 0
+   },
+   "runs": [
+    1797984000000,
+    1797987600000,
+    1797991200000,
+    1797994800000,
+    1797998400000,
+    1798002000000
+   ],
+   "latest": 1798758000000,
+   "passed": [
+    1798758000000,
+    216
+   ]
+  },
+  {
+   "schedule": {
+    "type": "cron",
+    "expression": "0 11 * * 1-5",
+    "timeZone": "Asia/Seoul"
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": false,
+   "kept": {
+    "type": "cron",
+    "expression": "0 11 * * 1-5",
+    "timeZone": "Asia/Seoul"
+   },
+   "runs": [
+    1797991200000,
+    1798077600000,
+    1798164000000,
+    1798423200000,
+    1798509600000,
+    1798596000000
+   ],
+   "passed": [
+    1798682400000,
+    7
+   ]
+  },
+  {
+   "schedule": {
+    "type": "cron",
+    "expression": "*/7 9-17 * * *",
+    "timeZone": "Asia/Seoul"
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": false,
+   "kept": {
+    "type": "cron",
+    "expression": "*/7 9-17 * * *",
+    "timeZone": "Asia/Seoul"
+   },
+   "runs": [
+    1797984000000,
+    1797984420000,
+    1797984840000,
+    1797985260000,
+    1797985680000,
+    1797986100000
+   ],
+   "passed": [
+    1798707360000,
+    729
+   ]
+  },
+  {
+   "schedule": {
+    "type": "cron",
+    "expression": "0 9 L * *",
+    "timeZone": "Asia/Seoul"
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": false,
+   "kept": {
+    "type": "cron",
+    "expression": "0 9 L * *",
+    "timeZone": "Asia/Seoul"
+   },
+   "runs": [
+    1798675200000,
+    1801353600000,
+    1803772800000,
+    1806451200000,
+    1809043200000,
+    1811721600000
+   ],
+   "passed": [
+    1798675200000,
+    1
+   ]
+  },
+  {
+   "schedule": {
+    "type": "cron",
+    "expression": "0 9 * * MON#2",
+    "timeZone": "Asia/Seoul"
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": false,
+   "kept": {
+    "type": "cron",
+    "expression": "0 9 * * MON#2",
+    "timeZone": "Asia/Seoul"
+   },
+   "runs": [
+    1799625600000,
+    1802044800000,
+    1804464000000,
+    1807488000000,
+    1809907200000,
+    1812931200000
+   ],
+   "passed": [
+    1799625600000,
+    1
+   ]
+  },
+  {
+   "schedule": {
+    "type": "cron",
+    "expression": "0 9 * * 5L",
+    "timeZone": "Asia/Seoul"
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": false,
+   "kept": {
+    "type": "cron",
+    "expression": "0 9 * * 5L",
+    "timeZone": "Asia/Seoul"
+   },
+   "runs": [
+    1798156800000,
+    1801180800000,
+    1803600000000,
+    1806019200000,
+    1809043200000,
+    1811462400000
+   ],
+   "passed": [
+    1798156800000,
+    1
+   ]
+  },
+  {
+   "schedule": {
+    "type": "cron",
+    "expression": "0 9 1,15 * MON",
+    "timeZone": "Asia/Seoul"
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": false,
+   "kept": {
+    "type": "cron",
+    "expression": "0 9 1,15 * MON",
+    "timeZone": "Asia/Seoul"
+   },
+   "runs": [
+    1798416000000,
+    1798761600000,
+    1799020800000,
+    1799625600000,
+    1799971200000,
+    1800230400000
+   ],
+   "passed": [
+    1798416000000,
+    1
+   ]
+  },
+  {
+   "schedule": {
+    "type": "cron",
+    "expression": "0 9 15W * *",
+    "timeZone": "Asia/Seoul"
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": false,
+   "kept": {
+    "type": "cron",
+    "expression": "0 9 15W * *",
+    "timeZone": "Asia/Seoul"
+   },
+   "runs": [
+    1799971200000,
+    1802649600000,
+    1805068800000,
+    1807747200000,
+    1810252800000,
+    1813017600000
+   ],
+   "passed": [
+    1799971200000,
+    1
+   ]
+  },
+  {
+   "schedule": {
+    "type": "cron",
+    "expression": "0 0 29 2 *",
+    "timeZone": "Asia/Seoul"
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": false,
+   "kept": {
+    "type": "cron",
+    "expression": "0 0 29 2 *",
+    "timeZone": "Asia/Seoul"
+   },
+   "runs": [
+    1835362800000,
+    1961593200000,
+    2087823600000,
+    2214054000000,
+    2340284400000,
+    2466514800000
+   ],
+   "passed": [
+    1835362800000,
+    1
+   ]
+  },
+  {
+   "schedule": {
+    "type": "cron",
+    "expression": "0 9 ? JAN-MAR sun",
+    "timeZone": "Asia/Seoul"
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": false,
+   "kept": {
+    "type": "cron",
+    "expression": "0 9 ? JAN-MAR sun",
+    "timeZone": "Asia/Seoul"
+   },
+   "runs": [
+    1798761600000,
+    1798848000000,
+    1798934400000,
+    1799020800000,
+    1799107200000,
+    1799193600000
+   ],
+   "passed": [
+    1798761600000,
+    1
+   ]
+  },
+  {
+   "schedule": {
+    "type": "cron",
+    "expression": "30 6 * * 7",
+    "timeZone": "Asia/Seoul"
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": false,
+   "kept": {
+    "type": "cron",
+    "expression": "30 6 * * 7",
+    "timeZone": "Asia/Seoul"
+   },
+   "runs": [
+    1798320600000,
+    1798925400000,
+    1799530200000,
+    1800135000000,
+    1800739800000,
+    1801344600000
+   ],
+   "passed": [
+    1798320600000,
+    1
+   ]
+  },
+  {
+   "schedule": {
+    "type": "cron",
+    "expression": "5,35 */6 1-7/2 * *",
+    "timeZone": "Asia/Seoul"
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": false,
+   "kept": {
+    "type": "cron",
+    "expression": "5,35 */6 1-7/2 * *",
+    "timeZone": "Asia/Seoul"
+   },
+   "runs": [
+    1798729500000,
+    1798731300000,
+    1798751100000,
+    1798752900000,
+    1798772700000,
+    1798774500000
+   ],
+   "passed": [
+    1798752900000,
+    4
+   ]
+  },
+  {
+   "schedule": {
+    "type": "cron",
+    "expression": "0 9 30 2 *",
+    "timeZone": "Asia/Seoul"
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": false,
+   "refused": "This cron expression has no future runs. Choose dates that exist."
+  },
+  {
+   "schedule": {
+    "type": "cron",
+    "expression": "61 * * * *",
+    "timeZone": "Asia/Seoul"
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": false,
+   "refused": "Invalid cron expression: CronPattern: Invalid value for minute: 61"
+  },
+  {
+   "schedule": {
+    "type": "cron",
+    "expression": "5/10 * * * *",
+    "timeZone": "Asia/Seoul"
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": false,
+   "refused": "Invalid cron expression: CronPattern: Syntax error, stepping with numeric prefix ('5/10') is not allowed. Use wildcard (*/step) or range (min-max/step) instead."
+  },
+  {
+   "schedule": {
+    "type": "cron",
+    "expression": "0 9 * *",
+    "timeZone": "Asia/Seoul"
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": false,
+   "refused": "Cron must have five fields: minute hour day-of-month month weekday (no seconds, year, or macros)"
+  },
+  {
+   "schedule": {
+    "type": "cron",
+    "expression": "@daily",
+    "timeZone": "Asia/Seoul"
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": false,
+   "refused": "Cron must have five fields: minute hour day-of-month month weekday (no seconds, year, or macros)"
+  },
+  {
+   "schedule": {
+    "type": "cron",
+    "expression": "0 9 * * 5-1",
+    "timeZone": "Asia/Seoul"
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": false,
+   "refused": "Invalid cron expression: CronPattern: From value is larger than to value: '5-1'"
+  },
+  {
+   "schedule": {
+    "type": "cron",
+    "expression": "0 9 1 * +MON",
+    "timeZone": "Asia/Seoul"
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": false,
+   "kept": {
+    "type": "cron",
+    "expression": "0 9 1 * +MON",
+    "timeZone": "Asia/Seoul"
+   },
+   "runs": [
+    1801440000000,
+    1803859200000,
+    1825027200000,
+    1840752000000,
+    1861920000000,
+    1885507200000
+   ],
+   "passed": [
+    1801440000000,
+    1
+   ]
+  },
+  {
+   "schedule": {
+    "type": "cron",
+    "expression": "30 2 * * *",
+    "timeZone": "America/New_York"
+   },
+   "after": 1772884800000,
+   "now": 1773662400000,
+   "local": false,
+   "kept": {
+    "type": "cron",
+    "expression": "30 2 * * *",
+    "timeZone": "America/New_York"
+   },
+   "runs": [
+    1772955000000,
+    1773037800000,
+    1773124200000,
+    1773210600000,
+    1773297000000,
+    1773383400000
+   ],
+   "passed": [
+    1773642600000,
+    9
+   ]
+  },
+  {
+   "schedule": {
+    "type": "cron",
+    "expression": "30 1 * * *",
+    "timeZone": "America/New_York"
+   },
+   "after": 1793448000000,
+   "now": 1794225600000,
+   "local": false,
+   "kept": {
+    "type": "cron",
+    "expression": "30 1 * * *",
+    "timeZone": "America/New_York"
+   },
+   "runs": [
+    1793511000000,
+    1793601000000,
+    1793687400000,
+    1793773800000,
+    1793860200000,
+    1793946600000
+   ],
+   "passed": [
+    1794205800000,
+    9
+   ]
+  },
+  {
+   "schedule": {
+    "type": "cron",
+    "expression": "*/30 1-3 * * *",
+    "timeZone": "Europe/Berlin"
+   },
+   "after": 1792843200000,
+   "now": 1793620800000,
+   "local": false,
+   "kept": {
+    "type": "cron",
+    "expression": "*/30 1-3 * * *",
+    "timeZone": "Europe/Berlin"
+   },
+   "runs": [
+    1792882800000,
+    1792884600000,
+    1792886400000,
+    1792888200000,
+    1792893600000,
+    1792895400000
+   ],
+   "passed": [
+    1793586600000,
+    54
+   ]
+  },
+  {
+   "schedule": {
+    "type": "cron",
+    "expression": "0 9 * * *",
+    "timeZone": "Mars/Base"
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": false,
+   "refused": "Choose a valid IANA timezone such as America/New_York, Asia/Kolkata, or UTC"
+  },
+  {
+   "schedule": {
+    "type": "cron",
+    "expression": "0 9 * * *",
+    "timeZone": "+09:00"
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": false,
+   "refused": "Choose an IANA timezone such as America/New_York, Asia/Kolkata, or UTC"
+  },
+  {
+   "schedule": {
+    "type": "cron",
+    "expression": "0 9 * * *",
+    "timeZone": "Asia/Seoul",
+    "endsAt": 1
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": false,
+   "refused": "Cron schedules accept only type, expression and timeZone; start/end dates and other restrictions are not supported"
+  },
+  {
+   "schedule": {
+    "type": "sometimes"
+   },
+   "after": 1797981000000,
+   "now": 1798758600000,
+   "local": false,
+   "refused": "Choose a supported schedule"
+  }
+ ]
+}
