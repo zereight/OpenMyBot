@@ -99,7 +99,7 @@ const BOT: [&str; 48] = [
     "managedSections",
     "rewound",
 ];
-const THREAD: [&str; 35] = [
+const THREAD: [&str; 36] = [
     "threadId",
     "title",
     "createdAt",
@@ -135,6 +135,7 @@ const THREAD: [&str; 35] = [
     "handedMessages",
     "appliedCompactionId",
     "rewound",
+    "pinned",
 ];
 
 pub struct Plan {

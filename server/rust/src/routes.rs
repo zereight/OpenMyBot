@@ -8,6 +8,7 @@ use http_body_util::{BodyExt, LengthLimitError, Limited};
 use hyper::body::Incoming;
 use hyper::header::{SET_COOKIE, UPGRADE};
 use hyper::{Method, Request, StatusCode};
+use omb_gate::json::{cut_at, is_js_space};
 use rusqlite::Connection;
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
@@ -26,7 +27,7 @@ use crate::pages::Pages;
 use crate::pi_app;
 use crate::reactions;
 use crate::reply::{self, Reply};
-use crate::roster::{Bot, Roster};
+use crate::roster::{Bot, Roster, ThreadEdit, UNTITLED};
 use crate::sessions::now;
 use crate::startup;
 use crate::stored::Text;
@@ -116,7 +117,7 @@ impl Server {
 
     async fn route(self: Arc<Self>, request: Request<Incoming>, url: Url, session: bool) -> Reply {
         let method = request.method().clone();
-        if let Some(change) = Change::of(&method, url.path()) {
+        if let Some(change) = Change::of(&method, &url) {
             let companion = request.headers().get("x-openmausbot-companion");
             let pinned = session || companion.is_some_and(|mark| mark == "1");
             let body = match body(request).await {
@@ -287,6 +288,13 @@ impl Server {
                 "a signed-in device's new conversation is not ported to omb-server".into(),
             )),
             Change::NewThread(bot) => self.new_thread(&mut roster, bot, body),
+            Change::OpenThread {
+                bot,
+                thread,
+                messages,
+                seen,
+            } => self.open_thread(&mut roster, (bot, thread), messages.as_deref(), *seen),
+            Change::EditThread(bot, thread) => self.edit_thread(&mut roster, bot, thread, body),
             Change::React(thread, message) => self.react(&roster, thread, message, body),
             Change::Send(bot) => {
                 let thread = asked_thread(&roster, bot, body, pinned)?;
@@ -373,22 +381,126 @@ impl Server {
             }
         };
         let bot = roster.bot(id).expect("a change keeps the bot");
-        let answer = || {
-            if status == StatusCode::CREATED {
-                self.events.tell(&Whole {
-                    kind: "bot",
-                    bot: bot.wire(None)?,
-                });
+        if status == StatusCode::CREATED {
+            self.tell_bot(bot)?;
+        }
+        Ok(self.with_thread(status, bot, &thread)?)
+    }
+
+    fn tell_bot(&self, bot: &Bot) -> Result<(), Error> {
+        let page = self.newest(bot.thread(), Some(DEFAULT_PAGE))?;
+        self.events.tell(&Whole {
+            kind: "bot",
+            bot: bot.with_page(&page)?,
+        });
+        Ok(())
+    }
+
+    /// The bot with its open conversation's newest page, and the conversation the change was about.
+    fn with_thread(&self, status: StatusCode, bot: &Bot, thread: &str) -> Result<Reply, Error> {
+        let page = self.newest(bot.thread(), Some(DEFAULT_PAGE))?;
+        let task = bot.wire(Some(thread))?;
+        let task: Vec<&RawValue> = serde_json::from_str(task.get("tasks").unwrap_or("[]"))?;
+        Ok(reply::json(
+            status,
+            &json!({ "bot": bot.with_page(&page)?, "task": task[0] }),
+        ))
+    }
+
+    /// The owner opens another conversation of the bot; `seen` false when the page showed it by itself.
+    fn open_thread(
+        &self,
+        roster: &mut Roster,
+        (id, thread): (&str, &str),
+        messages: Option<&str>,
+        seen: bool,
+    ) -> Result<Reply, Refused> {
+        let bot = roster.bot(id).ok_or(missing("no such bot"))?;
+        let limit = messages
+            .map(|raw| {
+                page_size(raw).ok_or(Refused::Asked(
+                    StatusCode::BAD_REQUEST,
+                    "messages must be a non-negative whole number".into(),
+                ))
+            })
+            .transpose()?;
+        bot.has(thread).ok_or(missing("no such task"))?;
+        roster.open_thread(&self.data, id, thread)?;
+        let bot = roster.bot(id).expect("a change keeps the bot");
+        self.tell_bot(bot)?;
+        if seen {
+            self.read_notices(thread)?;
+        }
+        if messages == Some("0") {
+            let bot = bot.wire(None)?;
+            return Ok(reply::json(StatusCode::OK, &One { bot }));
+        }
+        let page = self.newest(thread, limit)?;
+        let bot = bot.with_page(&page)?;
+        Ok(reply::json(StatusCode::OK, &One { bot }))
+    }
+
+    fn edit_thread(
+        &self,
+        roster: &mut Roster,
+        id: &str,
+        thread: &str,
+        body: &Value,
+    ) -> Result<Reply, Refused> {
+        let refused = |status, why: &str| Refused::Asked(status, why.to_owned());
+        let wrong = |why| refused(StatusCode::BAD_REQUEST, why);
+        let asked = body
+            .as_object()
+            .ok_or(wrong("body must be a JSON object"))?;
+        let found = roster.bot(id).and_then(|bot| bot.has(thread));
+        found.ok_or(missing("no such task"))?;
+        let mut edit = ThreadEdit::default();
+        for (name, value) in asked {
+            match name.as_str() {
+                "title" => {
+                    let title = value.as_str().ok_or(wrong("title must be a string"))?;
+                    let title = cut_at(title.trim_matches(is_js_space), 80).to_string();
+                    let title = Some(title).filter(|title| !title.is_empty());
+                    edit.title = Some(title.unwrap_or_else(|| UNTITLED[0].into()));
+                }
+                "archivedAt" => {
+                    edit.archived = Some(match value {
+                        Value::Null => None,
+                        Value::Number(at) if at.as_f64().is_some_and(|at| at >= 0.0) => {
+                            Some(at.clone())
+                        }
+                        _ => {
+                            let why = "archivedAt must be a timestamp, or null to unarchive";
+                            return Err(wrong(why));
+                        }
+                    });
+                }
+                "pinned" => {
+                    let pinned = value.as_bool().ok_or(wrong("pinned must be a boolean"))?;
+                    edit.pinned = Some(pinned);
+                }
+                other => {
+                    let why =
+                        format!("changing a conversation's {other} is not ported to omb-server");
+                    return Err(refused(StatusCode::NOT_IMPLEMENTED, &why));
+                }
             }
-            let page = self.newest(bot.thread(), Some(DEFAULT_PAGE))?;
-            let task = bot.wire(Some(&thread))?;
-            let task: Vec<&RawValue> = serde_json::from_str(task.get("tasks").unwrap_or("[]"))?;
-            Ok(reply::json(
-                status,
-                &json!({ "bot": bot.with_page(&page)?, "task": task[0] }),
-            ))
-        };
-        answer().map_err(Refused::Failed)
+        }
+        roster.edit_thread(&self.data, id, thread, &edit)?;
+        let bot = roster.bot(id).expect("a change keeps the bot");
+        self.tell_thread(bot, thread)?;
+        Ok(self.with_thread(StatusCode::OK, bot, thread)?)
+    }
+
+    fn read_notices(&self, thread: &str) -> Result<(), Error> {
+        let ids = self
+            .messages
+            .write(|database| notifications::read_thread(database, thread))?;
+        if !ids.is_empty() {
+            let read = json!({ "kind": "notifications.read", "threadId": thread, "ids": ids });
+            self.events.tell(&read);
+        }
+        Ok(())
     }
 
     /// The owner chose another version of the conversation (server/routes/bot-messages.ts).
@@ -550,13 +662,7 @@ impl Server {
             let bot = roster.bot(id).expect("a change keeps the bot");
             self.tell_thread(bot, thread)?;
         }
-        let ids = self
-            .messages
-            .write(|database| notifications::read_thread(database, thread))?;
-        if !ids.is_empty() {
-            let read = json!({ "kind": "notifications.read", "threadId": thread, "ids": ids });
-            self.events.tell(&read);
-        }
+        self.read_notices(thread)?;
         let bot = roster.bot(id).expect("a change keeps the bot").wire(None)?;
         if changed {
             self.events.tell(&Whole {
@@ -741,20 +847,42 @@ enum Change {
     Send(String),
     Interrupt(String),
     NewThread(String),
+    OpenThread {
+        bot: String,
+        thread: String,
+        messages: Option<String>,
+        seen: bool,
+    },
+    EditThread(String, String),
 }
 
 impl Change {
-    fn of(method: &Method, path: &str) -> Option<Self> {
+    fn of(method: &Method, url: &Url) -> Option<Self> {
+        let parts: Vec<&str> = url.path().strip_prefix("/api/")?.split('/').collect();
+        if method == Method::PATCH
+            && let ["bots", bot, "tasks", thread] = parts[..]
+        {
+            return Some(Self::EditThread(word(bot)?, word(thread)?));
+        }
         if method != Method::POST {
             return None;
         }
-        let parts: Vec<&str> = path.strip_prefix("/api/")?.split('/').collect();
         match parts[..] {
             ["bots", bot, "read"] => word(bot).map(Self::Read),
             ["bots", bot, "active-branch"] => word(bot).map(Self::Branch),
             ["bots", bot, "messages"] => word(bot).map(Self::Send),
             ["bots", bot, "interrupt"] => word(bot).map(Self::Interrupt),
             ["bots", bot, "tasks"] => word(bot).map(Self::NewThread),
+            ["bots", _, "tasks", "delete"] => None,
+            ["bots", bot, "tasks", thread] => {
+                let asked = Asked(url);
+                Some(Self::OpenThread {
+                    bot: word(bot)?,
+                    thread: word(thread)?,
+                    messages: asked.raw("messages"),
+                    seen: asked.raw("seen").as_deref() != Some("0"),
+                })
+            }
             ["threads", thread, "messages", id, "reactions"] => {
                 Some(Self::React(word(thread)?, word(id)?))
             }

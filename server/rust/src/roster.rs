@@ -39,7 +39,7 @@ const THREAD_PRIVATE: [&str; 9] = [
     "askedAt",
     "snoozedUntil",
 ];
-const UNTITLED: [&str; 2] = ["New thread", "New task"];
+pub const UNTITLED: [&str; 2] = ["New thread", "New task"];
 
 pub struct Roster {
     pub bots: Vec<Bot>,
@@ -234,6 +234,48 @@ impl Roster {
         self.save(data, at, added)?;
         self.threads.insert(thread.clone());
         Ok(thread)
+    }
+
+    /// The owner opened another of the bot's conversations.
+    pub fn open_thread(&mut self, data: &Path, bot: &str, thread: &str) -> Result<(), Error> {
+        self.change(data, bot, thread, |bot, task| {
+            bot.put("threadId", &thread);
+            mirror(bot, task);
+        })
+    }
+
+    /// The owner named, put away or pinned a conversation (`patchTask` in server/store.ts).
+    pub fn edit_thread(
+        &mut self,
+        data: &Path,
+        bot: &str,
+        thread: &str,
+        edit: &ThreadEdit,
+    ) -> Result<(), Error> {
+        self.change(data, bot, thread, |bot, task| {
+            if let Some(title) = &edit.title {
+                task.put("title", title);
+                task.put("titleMode", &"manual");
+            }
+            if let Some(archived) = &edit.archived {
+                match archived {
+                    Some(at) => task.put("archivedAt", at),
+                    None if task.remove("archivedAt").is_some() => {
+                        task.put("restoredAt", &(now() as u64));
+                    }
+                    None => {}
+                }
+                task.remove("archivedBy");
+            }
+            match edit.pinned {
+                Some(true) => task.put("pinned", &true),
+                Some(false) => drop(task.remove("pinned")),
+                None => {}
+            }
+            if bot.get("threadId") == task.get("threadId") {
+                mirror(bot, task);
+            }
+        })
     }
 
     /// The owner read a conversation up to `cursor`.
@@ -499,6 +541,7 @@ impl Bot {
             .tasks
             .iter()
             .position(|task| task.thread_id == thread);
+        self.keep_main(&mut bot);
         let task = &mut tasks[at.expect("the caller found the conversation")];
         edit(&mut bot, task);
         if task.truthy("routineRunId") {
@@ -511,12 +554,7 @@ impl Bot {
         let tasks = to_raw_value(&tasks)?;
         bot.set("tasks", tasks);
         bot.put("unread", &unread);
-        let json = to_raw_value(&bot)?;
-        Ok(Self {
-            about: serde_json::from_str(json.get())?,
-            json,
-            working: self.working.clone(),
-        })
+        self.with(bot)
     }
 
     fn with_thread(&self, thread: &str, key: Option<&str>, open: bool) -> Result<Self, Error> {
@@ -534,12 +572,6 @@ impl Bot {
             auto_approve: bool,
             always_allow: &'a RawValue,
             unread: bool,
-        }
-        #[derive(Serialize)]
-        struct Keeps<'a> {
-            id: &'a str,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            under: Option<&'a str>,
         }
         let mut bot: Fields = serde_json::from_str(self.json.get())?;
         let at = now() as u64;
@@ -559,32 +591,14 @@ impl Bot {
         let mut tasks: Vec<&RawValue> = serde_json::from_str(&tasks)?;
         tasks.insert(0, &new);
         bot.put("tasks", &tasks);
-        // Its main conversation stays the one it was, whatever the new one would change in the choice.
-        let choice = self.about.main_thread_choice.as_deref();
-        let kept = self.about.main_thread_kept.as_ref();
-        if let Some(main) = self.main_thread()
-            && kept.is_none_or(|kept| kept.under.as_deref() != choice)
-        {
-            bot.put(
-                "mainThreadKept",
-                &Keeps {
-                    id: main,
-                    under: choice,
-                },
-            );
-        }
+        self.keep_main(&mut bot);
         if open {
             bot.put("threadId", &thread);
             bot.put("resumeCursors", &Map::new());
             bot.remove("rewound");
             bot.remove("pinnedMessageId");
         }
-        let json = to_raw_value(&bot)?;
-        Ok(Self {
-            about: serde_json::from_str(json.get())?,
-            json,
-            working: self.working.clone(),
-        })
+        self.with(bot)
     }
 
     /// The conversation a request with this key made before.
@@ -657,6 +671,54 @@ impl Bot {
         Ok(bot)
     }
 
+    /// This bot as `bot` now says it is, with a main conversation that was put away handed on to the next.
+    fn with(&self, mut bot: Fields) -> Result<Self, Error> {
+        let read = |bot: &Fields| {
+            let json = to_raw_value(bot)?;
+            Ok::<_, Error>(Self {
+                about: serde_json::from_str(json.get())?,
+                json,
+                working: self.working.clone(),
+            })
+        };
+        let next = read(&bot)?;
+        next.keep_main(&mut bot);
+        read(&bot)
+    }
+
+    /// Saves the conversation that is main now, so that a later one never takes its place (`mainThreadToKeep` in
+    /// server/main-thread.ts).
+    fn keep_main(&self, bot: &mut Fields) {
+        #[derive(Serialize)]
+        struct Keeps<'a> {
+            id: &'a str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            under: Option<&'a str>,
+        }
+        let choice = self.about.main_thread_choice.as_deref();
+        let Some(id) = self
+            .main_thread()
+            .filter(|main| self.saved_main() != Some(*main))
+        else {
+            return;
+        };
+        let open = self.about.tasks.iter().any(|task| {
+            let run = task.routine_run_id.as_ref();
+            task.thread_id == id && task.archived_at.is_none() && run.is_none_or(String::is_empty)
+        });
+        if open {
+            bot.put("mainThreadKept", &Keeps { id, under: choice });
+        }
+    }
+
+    fn saved_main(&self) -> Option<&str> {
+        let choice = self.about.main_thread_choice.as_deref();
+        let kept = self.about.main_thread_kept.as_ref();
+        kept.filter(|kept| kept.under.as_deref() == choice)
+            .map(|kept| kept.id.as_str())
+            .or(choice)
+    }
+
     fn main_thread(&self) -> Option<&str> {
         let about = &self.about;
         let threads: Vec<_> = about
@@ -674,13 +736,7 @@ impl Bot {
                 opened_by_bot: task.opened_by.is_some(),
             })
             .collect();
-        let choice = about.main_thread_choice.as_deref();
-        let kept = about.main_thread_kept.as_ref();
-        let saved = kept
-            .filter(|kept| kept.under.as_deref() == choice)
-            .map(|kept| kept.id.as_str())
-            .or(choice);
-        let main = main_thread(&threads, saved, &about.thread_id)?.to_owned();
+        let main = main_thread(&threads, self.saved_main(), &about.thread_id)?.to_owned();
         let task = about.tasks.iter().find(|task| task.thread_id == main)?;
         Some(&task.thread_id)
     }
@@ -733,6 +789,27 @@ fn name_from(task: &mut Fields, text: &str) {
     task.put("title", &title);
     task.put("titleFromFirstMessage", &true);
     task.put("titleMode", &"automatic");
+}
+
+/// What `edit_thread` changes; `archived` is `Some(None)` to bring the conversation back.
+#[derive(Default)]
+pub struct ThreadEdit {
+    pub title: Option<String>,
+    pub archived: Option<Option<serde_json::Number>>,
+    pub pinned: Option<bool>,
+}
+
+/// The bot repeats what its open conversation says of these.
+fn mirror(bot: &mut Fields, task: &Fields) {
+    for name in ["resumeCursors", "rewound", "pinnedMessageId"] {
+        match task.get(name) {
+            Some(value) => {
+                let value = RawValue::from_string(value.to_owned());
+                bot.set(name, value.expect("a member is JSON"));
+            }
+            None => drop(bot.remove(name)),
+        }
+    }
 }
 
 fn tell_activity(shown: &mut Fields, working: bool) {
@@ -837,6 +914,25 @@ impl Room {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_main_conversation_put_away_hands_on_and_does_not_take_it_back() {
+        let json = r#"{"id":"b","threadId":"old","name":"B","tasks":[{"threadId":"old","title":"x","createdAt":1},{"threadId":"next","title":"y","createdAt":2}]}"#;
+        let bot = Bot {
+            about: serde_json::from_str(json).unwrap(),
+            json: RawValue::from_string(json.into()).unwrap(),
+            working: Vec::new(),
+        };
+        assert_eq!(bot.main_thread(), Some("old"));
+        let away = bot
+            .changed("old", |_, task| task.put("archivedAt", &5))
+            .unwrap();
+        assert_eq!(away.main_thread(), Some("next"));
+        let back = away
+            .changed("old", |_, task| drop(task.remove("archivedAt")))
+            .unwrap();
+        assert_eq!(back.main_thread(), Some("next"));
+    }
 
     #[test]
     fn a_new_conversation_opens_clean_and_leaves_the_main_one_in_place() {
