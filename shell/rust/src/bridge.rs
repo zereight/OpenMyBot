@@ -10,7 +10,7 @@ use tao::{platform::macos::WindowExtMacOS, window::Window};
 
 use crate::{
     bundle, computer, desktop::Desktop, links, microphone, notifications,
-    notifications::Notifications, phone_link::PhoneLink, speech::Speech, talk,
+    notifications::Notifications, phone_link::PhoneLink, point, speech::Speech, talk,
 };
 
 const CONFIRM_LIMIT: usize = 4096;
@@ -242,12 +242,23 @@ pub fn script(
             &page_settings.unwrap_or(&Value::Null).to_string(),
         )
         .replace("__TALK__", &talk::script())
+        .replace("__POINT__", &point::script())
         .replace("__DICTATES__", &dictates.to_string())
         .replace("__PHONES__", &phones.to_string())
         .replace(
             "__SPEECH_TRANSCRIPT__",
             &transcript.replace("export function", "function"),
         )
+}
+
+/// The desktop app's modules as one script a page can run: their code without what ties a file to other files.
+pub fn page_code(modules: &[&str]) -> String {
+    modules
+        .iter()
+        .flat_map(|module| module.lines())
+        .filter(|line| !line.starts_with("import "))
+        .map(|line| format!("{}\n", line.strip_prefix("export ").unwrap_or(line)))
+        .collect()
 }
 
 pub fn notification_opened((bot, thread): &(String, String)) -> String {

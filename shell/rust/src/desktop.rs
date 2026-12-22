@@ -77,17 +77,21 @@ process.stdout.write(buildDiagnosticsReport({
 "#;
 
 impl Desktop {
-    /// What the page needs to talk to MausBot from anywhere: the box's words in the person's language, and the
-    /// conversation asks go to. None where the app was packaged without them.
-    pub fn talk(&self, data_dir: &Path, key: &Value) -> Option<Value> {
+    /// What the shell's own small windows say, in the person's language. None where the app was packaged without it.
+    pub fn words(&self) -> Option<Value> {
         let texts: Value =
             serde_json::from_slice(&std::fs::read(self.tools.join("texts.json")).ok()?).ok()?;
         let language = self.prefs.language().unwrap_or_else(bundle::locale);
+        Some(in_language(&texts, &language).clone())
+    }
+
+    /// What the page needs to talk to MausBot from anywhere: the box's words and the conversation asks go to.
+    pub fn talk(&self, data_dir: &Path, words: &Value, key: &Value) -> Value {
         let data_dir = data_dir.to_string_lossy();
-        Some(json!({
-            "texts": in_language(&texts, &language), "labels": { "reply": "MausBot", "error": "" },
+        json!({
+            "texts": words, "labels": { "reply": "MausBot", "error": "" },
             "quickAsks": self.prefs.quick_asks(&data_dir), "dataDir": data_dir, "release": key["release"],
-        }))
+        })
     }
 
     /// None when the call is not one of these.

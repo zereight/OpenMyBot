@@ -110,6 +110,7 @@
     getPathForFile: (file) => dropping.find((path) => path.split("/").pop() === file.name.normalize("NFC") || path.endsWith(`/${file.name}`)) ?? "",
   };
   const talk = dictates && app?.talk ? (__TALK__)({ ask, on, tell, listen }, app.talk) : null;
+  const point = app?.point ? (__POINT__)({ ask, on, tell }, app.point) : null;
   const previews = () => typeof navigator.mediaDevices?.getDisplayMedia === "function";
   const capabilities = async () => {
     const told = await ask("capabilities");
@@ -151,6 +152,7 @@
     ...desktop,
     ...beside,
     ...talk?.bridge,
+    ...point?.bridge,
     beginScreenPreviewIntent: previews,
     platform: "darwin",
     confirm: (message) => ask("confirm", message),

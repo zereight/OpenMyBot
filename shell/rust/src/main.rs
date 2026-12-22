@@ -18,6 +18,7 @@ mod own_window;
 mod page_settings;
 mod phone_link;
 mod phone_settings;
+mod point;
 mod prefs;
 mod relay_token;
 mod safe_storage;
@@ -51,6 +52,7 @@ use channel::Arrivals;
 use desktop::Desktop;
 use notifications::Notifications;
 use own_window::OwnWindow;
+use point::Point;
 use prefs::Prefs;
 use server::Server;
 use speech::Speech;
@@ -69,6 +71,7 @@ enum Wake {
     TalkLoaded(u64),
     TalkDrawn(u64, f64),
     TalkFaded,
+    Pointer(point::Heard),
     AppTitled(String, String),
     LeftApp,
     Loaded,
@@ -340,13 +343,23 @@ fn main() {
     let page_settings = resources
         .as_deref()
         .and_then(|_| page_settings::to_bring(&args.user_data));
+    let mut point = resources
+        .as_deref()
+        .and_then(|resources| Point::of_app(resources, &origin, event_loop.create_proxy()));
     let told_of_app = desktop.as_ref().map(|desktop| {
         let mut told = desktop.prefs.for_the_page();
         told["version"] = serde_json::json!(bundle::version());
         told["updates"] = updater.is_some().into();
+        let words = desktop.words();
         told["talk"] = talk_key
             .as_ref()
-            .and_then(|key| desktop.talk(&data_dir, &key.state()))
+            .zip(words.as_ref())
+            .map(|(key, words)| desktop.talk(&data_dir, words, &key.state()))
+            .into();
+        told["point"] = point
+            .as_ref()
+            .zip(words.as_ref())
+            .map(|(point, words)| point.told(words))
             .into();
         told
     });
@@ -490,6 +503,9 @@ fn main() {
                     Ok(told) => return told.iter().for_each(|script| run(script)),
                     Err(call) => call,
                 };
+                if let Some(told) = point.as_mut().and_then(|point| point.answer(&call)) {
+                    return run(&told);
+                }
                 let answers = answers.clone();
                 let answered = move |script| {
                     let _ = answers.send_event(Wake::Answered(script));
@@ -599,6 +615,11 @@ fn main() {
                 }
             }
             Event::UserEvent(Wake::TalkFaded) => talk::faded(),
+            Event::UserEvent(Wake::Pointer(heard)) => {
+                if let Some(script) = point.as_ref().and_then(|point| point.heard(heard)) {
+                    run(&script);
+                }
+            }
             Event::UserEvent(Wake::AppTitled(id, title)) => views.titled(&id, &title),
             Event::UserEvent(Wake::View(event)) => {
                 let (told, chat) = views.heard(event, &window);
@@ -654,6 +675,7 @@ fn main() {
             Event::LoopDestroyed => {
                 window_place::keep(&window, &args.user_data);
                 server.stop();
+                drop(point.take());
                 if opens_again
                     && let Some(app) = resources.as_deref().and_then(bundle::app)
                     && let Err(error) = desktop::open_again(app)

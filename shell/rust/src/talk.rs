@@ -20,7 +20,7 @@ use tao::{
 };
 use wry::{PageLoadEvent, WebView, WebViewBuilder};
 
-use crate::{Wake, prefs::Prefs};
+use crate::{Wake, bridge, prefs::Prefs};
 
 const WIDTH: f64 = 400.0;
 const MARGIN: f64 = 24.0;
@@ -330,7 +330,7 @@ fn open(
                 "out" => ("talkHover", json!(false)),
                 _ => return,
             };
-            let _ = heard.send_event(Wake::Answered(crate::bridge::tell(told.0, &told.1)));
+            let _ = heard.send_event(Wake::Answered(bridge::tell(told.0, &told.1)));
         })
         .with_navigation_handler(|to| to.starts_with("about:"))
         .with_on_page_load_handler(move |event, _| {
@@ -359,19 +359,14 @@ pub fn over_everything(window: &Window) {
     }
 }
 
-/// electron/talk-*.mjs as the page runs them: their code without what ties a file to other files.
+/// electron/talk-*.mjs as the page runs them.
 pub fn script() -> String {
     let modules = [
         include_str!("../../../electron/talk-reply.mjs"),
         include_str!("../../../electron/talk-server.mjs"),
         include_str!("../../../electron/talk-session.mjs"),
     ];
-    let code: String = modules
-        .iter()
-        .flat_map(|module| module.lines())
-        .filter(|line| !line.starts_with("import "))
-        .map(|line| format!("{}\n", line.strip_prefix("export ").unwrap_or(line)))
-        .collect();
+    let code = bridge::page_code(&modules);
     let modules = format!(
         "(randomUUID) => {{\n{code}return {{ createTalkServer, createTalkSession, replyPreview }};\n}}"
     );

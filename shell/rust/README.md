@@ -58,6 +58,10 @@ it says why in a dialog. The app is not notarized, so it is for the Mac that bui
 - `openmausbot:` links to chats, bots, apps and GitHub packages open here when macOS picks this app for them.
 - The talk shortcut (⌃⌥Space unless chosen otherwise) works from any app: hold it, speak, let go. The box and the asking
   are the desktop app's own code (`electron/talk-*.mjs`), run by the main window's page, which goes on while hidden.
+- Show and tell (`features.pointAndAsk`, off unless turned on) runs the app's pointer helper: hold ⌃⌥ and point, let go,
+  and an input opens there, in a panel that takes typing without bringing this app forward. What it does is the desktop
+  app's own code (`electron/point-*.mjs`), run by the main window's page. The helper has this app's Accessibility and
+  Screen Recording permissions, which macOS asks about anew: the desktop app's do not carry over.
 - With "Use this computer as an always-on home" turned on in the desktop app, the computer stays awake on power.
 
 ## The port is the shell's
@@ -213,7 +217,7 @@ computer hears.
 
 ## What it does not do yet
 
-- The rest of the desktop bridge (`window.ogb`): no Point and ask; nothing of a MausBot account, a
+- The rest of the desktop bridge (`window.ogb`): nothing of a MausBot account, a
   Cloud, an organization or another server. A notification has no picture of its bot.
 - Allowing the browser extension to sign in, which the server takes only from the desktop app's main process. The window
   sees the requests and can deny them.

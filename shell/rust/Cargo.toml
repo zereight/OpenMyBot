@@ -17,7 +17,8 @@ libc = "0.2"
 muda = { version = "0.17", default-features = false }
 native-tls = "0.2"
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSError", "NSLocale", "NSString"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSColor", "NSGraphics", "NSPanel", "NSResponder", "NSScreen", "NSView", "NSWindow"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSError", "NSGeometry", "NSLocale", "NSString"] }
 objc2-user-notifications = "0.3"
 pbkdf2 = "0.12"
 rusty-leveldb = "4"

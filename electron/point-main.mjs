@@ -67,6 +67,23 @@ export function sweepPictureFolders(tmpdir, { alive = running, list = readdirSyn
   }
 }
 
+/** Where the helper writes its pictures: a folder only this user reads, made when the helper first starts and removed when
+ * Show and tell stops. */
+export function createPictureFolder({ ownerPid, tmpdir }) {
+  let folder = null, swept = false;
+  return {
+    directory() {
+      if (!swept) { swept = true; sweepPictureFolders(tmpdir, { own: ownerPid }); }
+      return (folder ??= mkdtempSync(path.join(tmpdir, `omb-point-${ownerPid}-`)));
+    },
+    take: (file) => (folder ? takePicture(file, folder) : null),
+    drop() {
+      if (folder) rmSync(folder, { recursive: true, force: true });
+      folder = null;
+    },
+  };
+}
+
 export const POINT_AND_ASK_UNAVAILABLE = Object.freeze({ available: false, enabled: false, accessibility: false });
 
 /** The helper is built for macOS 14 and later. `version`: Electron's process.getSystemVersion(), such as "14.6.1". */
@@ -94,22 +111,12 @@ export function pointerHelperPath({ packaged, resourcesPath, build }) {
  * reply, in the person's browser.
  */
 export function createPointAndAsk({ BrowserWindow, screen, request, origin, available, helperPath, isTrusted, openAccessibility, openScreenRecording = () => false, openExternal = () => {}, openLink = () => {}, spawn = spawnProcess, ownerPid = process.pid,
-  t = nativeText.englishText.t, log = () => {}, setTimer = setTimeout, clearTimer = clearTimeout, now = Date.now, env = process.env, packaged = true, tmpdir = os.tmpdir() }) {
+  t = nativeText.englishText.t, log = () => {}, setTimer = setTimeout, clearTimer = clearTimeout, now = Date.now, env = process.env, packaged = true, tmpdir = os.tmpdir(), pictures = createPictureFolder({ ownerPid, tmpdir }) }) {
   let flag = false, known = false, accessibility = false, screenRecording = false, askedScreen = false, flagTimer = null, flagTries = 0, accessWatch = null, closed = false;
-  let look = { accent: "#1084fe", dark: false, bot: "" }, pictures = null, swept = false, captures = 0, cardWindow = null;
+  let look = { accent: "#1084fe", dark: false, bot: "" }, captures = 0, cardWindow = null;
   /** This side's own number for each capture: the helper counts again from 1 each time it starts. */
   const numbers = new Map();
   const devArgs = pointerDevArgs(env, packaged);
-
-  /** A folder only this user reads, made when the helper first starts and removed when Show and tell stops. */
-  const pictureDir = () => {
-    if (!swept) { swept = true; sweepPictureFolders(tmpdir, { own: ownerPid }); }
-    return (pictures ??= mkdtempSync(path.join(tmpdir, `omb-point-${ownerPid}-`)));
-  };
-  const dropPictures = () => {
-    if (pictures) rmSync(pictures, { recursive: true, force: true });
-    pictures = null;
-  };
 
   const card = createPointCard({
     BrowserWindow, screen, url: () => `${origin()}${POINT_PAGE}`, onClose: () => helper.send("clear"), capturable: devArgs.includes("--dev-capturable"), takesFocus: !devArgs.includes("--dev-simulated"), log, openExternal, setTimer, clearTimer, now,
@@ -142,7 +149,7 @@ export function createPointAndAsk({ BrowserWindow, screen, request, origin, avai
       numbers.clear();
       if (cardWindow) helper.send("exclude", { windows: [cardWindow] });
       try {
-        helper.send("pictures", { directory: pictureDir() });
+        helper.send("pictures", { directory: pictures.directory() });
       } catch (error) {
         log(`point pictures have no folder: ${error?.message ?? error}`);
       }
@@ -176,7 +183,7 @@ export function createPointAndAsk({ BrowserWindow, screen, request, origin, avai
         case "picture": {
           const id = numbers.get(event.id);
           numbers.delete(event.id);
-          const bytes = event.file && pictures ? takePicture(event.file, pictures) : null;
+          const bytes = event.file ? pictures.take(event.file) : null;
           if (id === undefined) break;
           route.picture(bytes ? { id, bytes, width: event.width, height: event.height } : { id, error: event.error ?? "failed", asked: askedScreen });
           break;
@@ -215,7 +222,7 @@ export function createPointAndAsk({ BrowserWindow, screen, request, origin, avai
       card.close();
       helper.stop();
       route.clear();
-      dropPictures();
+      pictures.drop();
     }
   }
 
@@ -286,7 +293,7 @@ export function createPointAndAsk({ BrowserWindow, screen, request, origin, avai
       helper.stop();
       route.clear();
       card.destroy();
-      dropPictures();
+      pictures.drop();
     },
   };
 }
