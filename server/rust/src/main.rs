@@ -19,6 +19,7 @@ mod notifications;
 mod pages;
 mod peer;
 mod pi_app;
+mod programs;
 mod prompt;
 mod reactions;
 mod reply;
@@ -136,6 +137,7 @@ fn window_token() -> Result<String, String> {
 }
 
 async fn serve(arguments: &Arguments) -> Result<(), String> {
+    programs::ask_login_shell();
     stored::check_format(&arguments.data)?;
     let environment = arguments.data.join("environment-id");
     let environment = std::fs::read_to_string(&environment)

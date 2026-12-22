@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use hyper::StatusCode;
 use serde_json::{Map, Value, json};
 
+use crate::programs;
 use crate::reply::{self, Reply};
 use crate::stored;
 
@@ -137,8 +138,7 @@ pub fn config(data: &Path) -> Reply {
 }
 
 fn on_path(name: &str) -> Vec<String> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path)
+    std::env::split_paths(&programs::path())
         .map(|folder| folder.join(name))
         .filter(|file| file.exists())
         .map(|file| file.to_string_lossy().into_owned())
@@ -149,6 +149,7 @@ fn version(cli: &str, environment: Option<&Map<String, Value>>) -> Option<String
     let mut command = Command::new(cli);
     command
         .arg("--version")
+        .env("PATH", programs::path())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());

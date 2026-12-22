@@ -104,7 +104,9 @@ fn args(resources: Option<&Path>) -> Result<Args, String> {
     let mut node = bundled("node").unwrap_or_else(|| PathBuf::from("node"));
     let mut port = 8799;
     let mut user_data = None;
-    let (mut ported, mut extension) = (None, None);
+    // An app packaged for Pi alone ships no Node server (scripts/package-rust-shell.mjs --rust-server).
+    let mut ported = bundled("omb-server").filter(|program| program.exists());
+    let mut extension = bundled("pi-extension.ts");
     let mut given = std::env::args().skip(1);
     while let Some(flag) = given.next() {
         let value = given

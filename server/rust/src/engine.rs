@@ -11,6 +11,7 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::limits::Limits;
+use crate::programs;
 
 /// What a server's child is given of its own environment. Security: an allow-list, so no key in the server's
 /// environment reaches pi's shell.
@@ -162,6 +163,9 @@ impl Launch {
             )
             .envs(self.environment.iter().map(|(name, value)| (name, value)))
             .env("OMB_MCP_CONFIG", &servers);
+        if !self.environment.iter().any(|(name, _)| name == "PATH") {
+            command.env("PATH", programs::path());
+        }
         if let Some(dir) = &self.agent_dir {
             command.env("PI_CODING_AGENT_DIR", dir);
         }

@@ -21,6 +21,10 @@ cargo run --release --manifest-path shell/rust/Cargo.toml -- --server dist-serve
 an app that runs Pi alone. It is a trial: most writes answer 501, approvals, phones and saved keys are not handed to it,
 and every program on this computer is let in, where the Node server under this shell lets in only its window.
 
+`node scripts/package-rust-shell.mjs --rust-server --out <folder>` packages such an app: the Rust server and Pi's
+extension in place of Node, the Node server and the tools only they use. It needs `pi` installed, and a data folder the
+Node server has opened before.
+
 The server reads its data folder from `OMB_DATA_DIR` as always, so the shell opens the same data the app does.
 
 ## As an app
