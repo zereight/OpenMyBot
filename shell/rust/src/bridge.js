@@ -1,5 +1,6 @@
 (() => {
   if (window.top !== window || location.origin !== "__ORIGIN__") return;
+  const brought = __PAGE_SETTINGS__;
   const waiting = new Map();
   let last = 0;
   const ask = (name, ...args) => new Promise((resolve, reject) => {
@@ -14,6 +15,11 @@
       else asked?.reject(new Error(value));
     },
   });
+  if (brought && !localStorage.getItem("omb-shell-settings-brought")) {
+    for (const [name, value] of Object.entries(brought)) if (localStorage.getItem(name) === null) localStorage.setItem(name, value);
+    localStorage.setItem("omb-shell-settings-brought", "1");
+  }
+  if (brought) void ask("pageSettingsBrought");
   const absent = (what) => () => Promise.reject(new Error(`${what} is not available in this shell`));
   const never = () => () => {};
   const events = new Map();
@@ -76,6 +82,14 @@
     pickSkillFolder: () => ask("pickSkillFolder"),
     exportDiagnostics: () => ask("exportDiagnostics"),
     relaunch: () => ask("relaunch"),
+    ...(app.updates && { updater: {
+      check: () => ask("checkForUpdate"),
+      install: () => ask("installUpdate"),
+      onState: (listener) => {
+        void ask("updateState").then(listener);
+        return on("updater")(listener);
+      },
+    } }),
     desktopNotices: { state: () => ask("notices"), seen: (id) => ask("noticeSeen", String(id)), shown: () => Promise.resolve(false) },
     desktopAnalytics: {
       enabled: () => analytics,

@@ -232,7 +232,7 @@ impl Views {
         );
         let (asked_by, left_by) = (id.to_owned(), id.to_owned());
         let builder = WebViewBuilder::new()
-            .with_initialization_script(bridge::script(&origin, None, false, false))
+            .with_initialization_script(bridge::script(&origin, None, false, false, None))
             .with_ipc_handler(move |request| {
                 if !links::within(&origin, &request.uri().to_string()) {
                     return;

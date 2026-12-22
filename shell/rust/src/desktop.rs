@@ -8,7 +8,8 @@ use std::{
 use serde_json::{Value, json};
 
 use crate::{
-    approvals::Approvals, awake::Awake, bundle, folders, login_item, prefs::Prefs, server::Server,
+    approvals::Approvals, awake::Awake, bundle, folders, login_item, page_settings, prefs::Prefs,
+    server::Server, updater::Updater,
 };
 
 /// What the page asks of the app it runs in, beyond its window: each call is answered off the main thread.
@@ -21,6 +22,7 @@ pub struct Desktop {
     pub node: PathBuf,
     /// The desktop app's own scripts this shell runs with that Node, one run per call.
     pub tools: PathBuf,
+    pub updater: Option<Updater>,
     pub user_data: PathBuf,
     pub logs: PathBuf,
 }
@@ -118,6 +120,14 @@ impl Desktop {
                 ) => self.launchers(op, arg(1)),
                 _ => return None,
             },
+            "pageSettingsBrought" => done(page_settings::brought(&self.user_data)),
+            "updateState" => Ok(self.updater.as_ref().map_or(Value::Null, Updater::state)),
+            "checkForUpdate" => {
+                if let Some(updater) = &self.updater {
+                    updater.check();
+                }
+                Ok(Value::Null)
+            }
             "chooseUsageData" => done(self.prefs.choose_usage_data(arg(0) == true)),
             "chooseLanguage" => self
                 .prefs

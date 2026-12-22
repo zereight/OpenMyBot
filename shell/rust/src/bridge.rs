@@ -225,12 +225,22 @@ fn not_available(name: &str) -> String {
 
 /// The page's side of the bridge. `as_app`: what the page is told of the app this shell runs as, which macOS gives
 /// notifications and a microphone; None outside one.
-pub fn script(origin: &str, as_app: Option<&Value>, dictates: bool, phones: bool) -> String {
+pub fn script(
+    origin: &str,
+    as_app: Option<&Value>,
+    dictates: bool,
+    phones: bool,
+    page_settings: Option<&Value>,
+) -> String {
     let transcript = include_str!("../../../electron/speech-transcript.mjs");
     include_str!("bridge.js")
         .replace("__ORIGIN__", origin)
         .replace("__NOTIFICATIONS__", &as_app.is_some().to_string())
         .replace("__DESKTOP__", &as_app.unwrap_or(&Value::Null).to_string())
+        .replace(
+            "__PAGE_SETTINGS__",
+            &page_settings.unwrap_or(&Value::Null).to_string(),
+        )
         .replace("__DICTATES__", &dictates.to_string())
         .replace("__PHONES__", &phones.to_string())
         .replace(
@@ -417,7 +427,7 @@ mod tests {
     #[test]
     fn the_page_script_names_only_the_servers_origin() {
         assert!(
-            script("http://127.0.0.1:8799", Some(&json!({})), true, true)
+            script("http://127.0.0.1:8799", Some(&json!({})), true, true, None)
                 .contains(r#"location.origin !== "http://127.0.0.1:8799""#)
         );
     }

@@ -19,6 +19,7 @@ objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSError", "NSLocale", "NSString"] }
 objc2-user-notifications = "0.3"
 pbkdf2 = "0.12"
+rusty-leveldb = "4"
 rfd = { version = "0.15", default-features = false }
 security-framework = "3"
 serde = { version = "1", features = ["derive"] }

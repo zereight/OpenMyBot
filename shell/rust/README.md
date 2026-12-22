@@ -22,9 +22,8 @@ The server reads its data folder from `OMB_DATA_DIR` as always, so the shell ope
 ## As an app
 
 ```sh
-pnpm package:prepare && pnpm build:speech && pnpm build:pointer && pnpm build:cua && pnpm build:gate
-cargo build --release --manifest-path shell/rust/Cargo.toml
-node scripts/package-rust-shell.mjs --identity "<code-signing identity>"
+node scripts/local-release.mjs build --rust --no-pull   # this checkout as it is, into release/local-stage/
+node scripts/local-release.mjs install --rust           # from Terminal, with the app quit
 ```
 
 `release/rust-shell/OpenMyBot Rust.app` opens from Finder. Its program is the shell; in `Contents/Resources` are the
@@ -46,6 +45,11 @@ it says why in a dialog. The app is not notarized, so it is for the Mac that bui
 - What you chose for the desktop app itself is read and kept in its files: sharing usage data, the language, notices
   seen, the window's place, waking for routines. A bug report and a skill folder are read by the desktop app's own
   scripts (`Resources/shell-tools`), run with the app's Node.
+- The first start brings over what the desktop app's page kept for itself: the sidebar's order, sizes, unsent drafts.
+  Its files are read from a copy. What you change afterwards here stays here.
+- Check for updates (Settings) looks for commits on `main` that this build does not have, builds them in the checkout the
+  app was built from with `node scripts/local-release.mjs build --rust`, and swaps the new app in when you restart it.
+  The checkout must be on `main` with nothing uncommitted. Nothing is looked for or built until you ask.
 - Saved apps open in windows of their own, and as launchers in `~/Applications/MausBot Apps`. A live desktop has a window
   whose cookies go with it; up to two Local VM desktops lie over the page, looked at until one is taken over.
 - A sign-in is imported from your own browser into a bot's only when the window asks, over the private channel. A bot's
@@ -207,7 +211,7 @@ computer hears.
 
 ## What it does not do yet
 
-- The rest of the desktop bridge (`window.ogb`): no updater, talk shortcut, Point and ask; nothing of a MausBot account, a
+- The rest of the desktop bridge (`window.ogb`): no talk shortcut, Point and ask; nothing of a MausBot account, a
   Cloud, an organization or another server. A notification has no picture of its bot.
 - Allowing the browser extension to sign in, which the server takes only from the desktop app's main process. The window
   sees the requests and can deny them.

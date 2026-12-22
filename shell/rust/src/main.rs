@@ -15,6 +15,7 @@ mod menu;
 mod microphone;
 mod notifications;
 mod own_window;
+mod page_settings;
 mod phone_link;
 mod phone_settings;
 mod prefs;
@@ -24,6 +25,7 @@ mod saved_keys;
 mod server;
 mod speech;
 mod tailnet;
+mod updater;
 mod views;
 mod window_place;
 
@@ -263,11 +265,19 @@ fn main() {
         )
     });
     let speech = resources.as_deref().and_then(Speech::of_app);
+    let updating = std::sync::Mutex::new(event_loop.create_proxy());
+    let updater = resources.as_deref().and_then(|resources| {
+        updater::Updater::of_app(resources, move |state| {
+            let updating = updating.lock().unwrap_or_else(|held| held.into_inner());
+            let _ = updating.send_event(Wake::Answered(bridge::tell("updater", &state)));
+        })
+    });
     let desktop = resources.as_deref().map(|resources| Desktop {
         approvals: server.approvals.clone(),
         awake: Awake::start(&args.user_data, server.origin()),
         prefs: Prefs::of(&args.user_data),
         server: server.clone(),
+        updater: updater.clone(),
         node: args.node.clone(),
         tools: resources.join("shell-tools"),
         user_data: args.user_data.clone(),
@@ -311,9 +321,13 @@ fn main() {
         }
         NewWindowResponse::Deny
     });
+    let page_settings = resources
+        .as_deref()
+        .and_then(|_| page_settings::to_bring(&args.user_data));
     let told_of_app = desktop.as_ref().map(|desktop| {
         let mut told = desktop.prefs.for_the_page();
         told["version"] = serde_json::json!(bundle::version());
+        told["updates"] = updater.is_some().into();
         told
     });
     let wake = event_loop.create_proxy();
@@ -325,6 +339,7 @@ fn main() {
             told_of_app.as_ref(),
             speech.is_some(),
             phone_link.is_some(),
+            page_settings.as_ref(),
         ))
         .with_ipc_handler(move |request| {
             let from = request.uri().to_string();
@@ -459,6 +474,22 @@ fn main() {
                     let _ = answers.send_event(Wake::Answered(script));
                 };
                 match (call.name(), &desktop) {
+                    ("installUpdate", Some(_)) => {
+                        let app = resources.as_deref().and_then(bundle::app);
+                        let handed = updater
+                            .as_ref()
+                            .zip(app)
+                            .map(|(updater, app)| updater.install(app));
+                        match handed.unwrap_or(Ok(false)) {
+                            Ok(quits) => {
+                                run(&call.answered(&serde_json::Value::Null));
+                                if quits {
+                                    *control_flow = ControlFlow::Exit;
+                                }
+                            }
+                            Err(why) => run(&call.failed(&why)),
+                        }
+                    }
                     ("relaunch", Some(_)) => {
                         answered(call.answered(&true.into()));
                         opens_again = true;

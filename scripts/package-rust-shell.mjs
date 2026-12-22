@@ -1,26 +1,27 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { parse } from "yaml";
 
-const HELP = `Usage: node scripts/package-rust-shell.mjs [--identity <name>] [--dry-run]
+const HELP = `Usage: node scripts/package-rust-shell.mjs [--identity <name>] [--out <folder>] [--dry-run]
 
-Assembles "release/rust-shell/OpenMyBot Rust.app": the Rust shell as the app's program, with the resources
+Assembles "OpenMyBot Rust.app" in release/rust-shell: the Rust shell as the app's program, with the resources
 electron-builder.yml ships and the Node that runs this script, which the app runs its server with. It packages
 what is built and builds nothing. Apple silicon Macs only.
 
   --identity <name>  Code-signing identity, as 'security find-identity -v -p codesigning' names it. With the same
                      one every time macOS keeps what you allowed the app. Default: ad-hoc signing.
+  --out <folder>     Where to put the app instead, within the checkout: an app that is there is replaced.
   --dry-run          Print what would be copied and change nothing.
   --help, -h         Show this help.
 
 Prints one JSON object.`;
 
 const { values } = parseArgs({ options: {
-  identity: { type: "string", default: "-" }, "dry-run": { type: "boolean", default: false },
+  identity: { type: "string", default: "-" }, out: { type: "string", default: join("release", "rust-shell") }, "dry-run": { type: "boolean", default: false },
   help: { type: "boolean", short: "h", default: false },
 } });
 if (values.help) {
@@ -33,10 +34,10 @@ const fail = (error) => {
 };
 if (process.platform !== "darwin" || process.arch !== "arm64") fail("The Rust shell runs on Apple silicon Macs only.");
 
-const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
+const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const builder = parse(readFileSync(join(repo, "electron-builder.yml"), "utf8"));
 const { version } = JSON.parse(readFileSync(join(repo, "package.json"), "utf8"));
-const app = join(repo, "release", "rust-shell", "OpenMyBot Rust.app");
+const app = join(repo, values.out, "OpenMyBot Rust.app");
 const contents = join(app, "Contents");
 const resources = join(contents, "Resources");
 const shell = join(repo, "shell/rust/target/release/omb-shell");
@@ -92,6 +93,8 @@ for (const { from, to } of copies) {
   cpSync(from, to, { recursive: true, verbatimSymlinks: true });
 }
 chmodSync(join(contents, "MacOS", "omb-shell"), 0o755);
+const commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
+writeFileSync(join(resources, "build.json"), JSON.stringify({ checkout: repo, commit }));
 writeFileSync(join(contents, "Info.plist"), `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">${plistDict(info)}</plist>
