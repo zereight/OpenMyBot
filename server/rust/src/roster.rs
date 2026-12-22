@@ -249,8 +249,7 @@ impl Roster {
         data: &Path,
         bot: &str,
         thread: &str,
-        cwd: &str,
-        moved: bool,
+        (cwd, moved): (&str, bool),
         text: &str,
         at: u64,
     ) -> Result<(), Error> {

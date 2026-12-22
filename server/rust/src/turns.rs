@@ -208,7 +208,7 @@ impl Server {
         };
         let at = message["at"].as_u64().expect("a row has a time");
         let cwd = turn.plan.launch.cwd.to_string_lossy().into_owned();
-        roster.start_turn(&self.data, id, thread, &cwd, turn.plan.moved, text, at)?;
+        roster.start_turn(&self.data, id, thread, (&cwd, turn.plan.moved), text, at)?;
         let stored = self.messages.append(thread, &message)?;
         self.said(thread, &stored);
         self.mark(thread, &turn.asked, &[("requestPending", true.into())])?;
