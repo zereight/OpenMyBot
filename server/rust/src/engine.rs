@@ -424,9 +424,10 @@ impl Pi {
     pub fn prompt(
         &mut self,
         text: &str,
+        pictures: &[Value],
         said: impl FnMut(Said<'_>) -> Result<(), String>,
     ) -> Result<Usage, String> {
-        let done = self.run(text, said);
+        let done = self.run(text, pictures, said);
         self.steering.close();
         done
     }
@@ -434,9 +435,14 @@ impl Pi {
     fn run(
         &mut self,
         text: &str,
+        pictures: &[Value],
         mut said: impl FnMut(Said<'_>) -> Result<(), String>,
     ) -> Result<Usage, String> {
-        self.send(&json!({ "type": "prompt", "message": text }))?;
+        let mut asked = json!({ "type": "prompt", "message": text });
+        if !pictures.is_empty() {
+            asked["images"] = pictures.into();
+        }
+        self.send(&asked)?;
         let mut usage = Usage::default();
         let mut failure = None;
         loop {

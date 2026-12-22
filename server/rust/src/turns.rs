@@ -78,6 +78,7 @@ struct Running {
     /// Who its bot is to the app's tools, and the secret that proves it.
     asker: Option<Asker>,
     token: String,
+    attached: usize,
 }
 
 impl Turns {
@@ -122,6 +123,16 @@ impl Turns {
     pub fn work_in(&self, thread: &str) -> Option<String> {
         let state = self.state();
         state.running.get(thread)?.asker.as_ref()?.work.clone()
+    }
+
+    /// Counts a file its turn attaches; false once it attached `most`.
+    pub fn attaches(&self, thread: &str, most: usize) -> bool {
+        let mut state = self.state();
+        let running = state.running.get_mut(thread);
+        running.is_some_and(|running| {
+            running.attached += 1;
+            running.attached <= most
+        })
     }
 
     pub fn works(&self, bot: &str) -> bool {
@@ -173,6 +184,9 @@ struct Turn {
     plan: Plan,
     run: Option<RunOf>,
     work: Option<WorkOf>,
+    pictures: Vec<Value>,
+    /// Its message is in the conversation, and waits for the answer there.
+    waits: bool,
 }
 
 impl Turn {
@@ -331,6 +345,8 @@ pub(crate) struct Line<'a> {
     pub run: Option<&'a RunOf>,
     /// The handed work it is, or whose results it goes on with.
     pub work: Option<&'a WorkOf>,
+    /// The app's own words, which the conversation does not show.
+    pub unseen: bool,
 }
 
 impl<'a> Line<'a> {
@@ -344,6 +360,7 @@ impl<'a> Line<'a> {
             waited: None,
             run: None,
             work: None,
+            unseen: false,
         }
     }
 }
@@ -809,7 +826,7 @@ impl Server {
         )
         .map_err(|why| refused(StatusCode::NOT_IMPLEMENTED, why))?;
         let outside = line.run.is_some_and(|run| run.trigger == "webhook");
-        let outside = outside || line.work.is_some();
+        let outside = outside || line.work.is_some() || line.unseen;
         let called = commands::called(if outside { "" } else { line.text });
         let files = if called.is_empty() {
             HashMap::new()
@@ -833,6 +850,12 @@ impl Server {
                 None => read,
             },
         };
+        let (words, pictures) = match line.work.is_some() || line.unseen {
+            true => (words, Vec::new()),
+            false => self
+                .pictures(&words)
+                .map_err(|(status, why)| refused(status, why))?,
+        };
         plan.launch
             .system
             .push_str(&prompt::playbooks(line.text, &record));
@@ -841,8 +864,8 @@ impl Server {
         plan.launch.system.push_str(&prompt::tagged(&named));
         plan.launch.agents = (self.port, format!("{}{}", engine::uuid(), engine::uuid()));
         let mut message = match line.work {
-            None => owners_row(line.text, line.answers, line.send_id),
-            Some(work) => work.shown.clone().unwrap_or_else(|| {
+            None if !line.unseen => owners_row(line.text, line.answers, line.send_id),
+            work => work.and_then(|work| work.shown.clone()).unwrap_or_else(|| {
                 let mut unseen = row("user", "text", None);
                 let asked = earlier.messages.iter().rfind(|one| one["role"] == "user");
                 if let Some(asked) = asked.and_then(|asked| asked["id"].as_str()) {
@@ -851,7 +874,7 @@ impl Server {
                 unseen
             }),
         };
-        let shown = line.work.is_none_or(|work| work.shown.is_some());
+        let shown = !line.unseen && line.work.is_none_or(|work| work.shown.is_some());
         if let Some(run) = line.run {
             plan.launch.system.push_str(&Self::run_prompt(run));
             if line.work.is_none() {
@@ -870,11 +893,13 @@ impl Server {
             plan,
             run: line.run.cloned(),
             work: line.work.cloned(),
+            pictures,
+            waits: shown && line.work.is_none(),
         };
         let at = message["at"].as_u64().expect("a row has a time");
         let cwd = turn.plan.launch.cwd.to_string_lossy().into_owned();
         let from = (&*cwd, turn.plan.moved, turn.plan.summary.as_deref());
-        if line.run.is_none() && line.work.is_none() {
+        if line.run.is_none() && line.work.is_none() && !line.unseen {
             roster.start_turn(&self.data, id, thread, from, line.text, at)?;
         } else {
             let own = line.run.filter(|run| run.reports_to.is_some());
@@ -883,7 +908,7 @@ impl Server {
         }
         if shown {
             self.tell_line(thread, message, line.waited)?;
-            if line.work.is_none() {
+            if turn.waits {
                 self.mark(thread, &turn.asked, &[("requestPending", true.into())])?;
             }
         }
@@ -1075,7 +1100,7 @@ impl Server {
                 None => turn.words.clone(),
             };
             let text = format!("{}\n\n{text}", turn.plan.clock);
-            pi.prompt(&text, |said| {
+            pi.prompt(&text, &turn.pictures, |said| {
                 self.hear(turn, heard, said)
                     .map_err(|error| format!("the turn could not be stored: {error}"))
             })
@@ -1601,7 +1626,7 @@ impl Server {
             message.insert("turnId".into(), turn.id.as_str().into());
             self.tell_line(thread, message, None)?;
         }
-        if turn.work.is_none() {
+        if turn.waits {
             self.mark(thread, &turn.asked, &[("requestPending", false.into())])?;
         }
         let usage = outcome

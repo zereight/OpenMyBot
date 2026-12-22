@@ -161,6 +161,15 @@ impl Server {
 
     async fn route(self: Arc<Self>, request: Request<Incoming>, url: Url, session: bool) -> Reply {
         let method = request.method().clone();
+        if method == Method::POST && ["/api/attachments", "/api/files"].contains(&url.path()) {
+            if !self.messages.owned() {
+                return Refused::Failed(Error::NotOwned).reply(url.path());
+            }
+            let asked = Asked(&url);
+            let (name, id) = (asked.raw("name"), asked.raw("uploadId"));
+            let picture = url.path() == "/api/attachments";
+            return self.upload(request, name, id, picture).await;
+        }
         if let Some(change) = Change::of(&method, &url) {
             let companion = request.headers().get("x-openmausbot-companion");
             let pinned = session || companion.is_some_and(|mark| mark == "1");
@@ -235,6 +244,14 @@ impl Server {
                 &serde_json::json!({ "app": "openmausbot", "static": true }),
             )),
             Route::WebhookAddress(id) => self.webhook_address(id),
+            Route::Attachment(name) => self.attachment(name),
+            Route::ShownPicture(thread, id) => {
+                let at = asked.raw("ref").and_then(|at| at.parse().ok());
+                match at {
+                    Some(at) => self.message_picture(thread, id, at),
+                    None => Err(missing("the linked image is unavailable")),
+                }
+            }
             Route::Webhooks => automations::webhooks(&self.data, self.ingress())
                 .map(|listing| reply::json(StatusCode::OK, &listing))
                 .map_err(Refused::Failed),
@@ -352,6 +369,18 @@ impl Server {
             let view = self.view_of(&self.roster());
             return self.change_automation(&view, change, body);
         }
+        match change {
+            Change::DropAttachment(name) => return self.drop_attachment(name),
+            Change::OpenFile(thread, id) => return self.message_file(thread, id, body),
+            Change::CancelCheckBack(id) => {
+                let gone = missing("That check-back already ran or was cancelled.");
+                return match self.cancel_check_back(id)? {
+                    true => Ok(reply::json(StatusCode::OK, &json!({ "ok": true }))),
+                    false => Err(gone),
+                };
+            }
+            _ => {}
+        }
         if let Change::Interrupt(bot) = change {
             let thread = asked_thread(&self.roster(), bot, body, pinned)?;
             let stopped = self.interrupt(&thread, body.get("turnId").and_then(Value::as_str));
@@ -366,7 +395,10 @@ impl Server {
         }
         let mut roster = self.roster.write().unwrap_or_else(PoisonError::into_inner);
         match change {
-            Change::Interrupt(_)
+            Change::DropAttachment(_)
+            | Change::OpenFile(..)
+            | Change::CancelCheckBack(_)
+            | Change::Interrupt(_)
             | Change::Webhook(_)
             | Change::Automation(_)
             | Change::Send(_)
@@ -1535,6 +1567,10 @@ enum Change {
     SaveSettings,
     Automation(Automation),
     Webhook(Webhook),
+    DropAttachment(String),
+    /// A file a message shows or links to: the path is in the body, so it never is in an address.
+    OpenFile(String, String),
+    CancelCheckBack(String),
 }
 
 impl Change {
@@ -1572,6 +1608,16 @@ impl Change {
             && let ["bots", bot, "tasks", thread] = parts[..]
         {
             return Some(Self::DeleteThread(word(bot)?, word(thread)?));
+        }
+        match (method.as_str(), &parts[..]) {
+            ("DELETE", ["attachments", name]) => {
+                return Some(Self::DropAttachment((*name).to_owned()));
+            }
+            ("POST", ["threads", thread, "messages", id, "file"]) => {
+                return Some(Self::OpenFile(word(thread)?, word(id)?));
+            }
+            ("POST", ["check-backs", id, "cancel"]) => return word(id).map(Self::CancelCheckBack),
+            _ => {}
         }
         let automation = match (method.as_str(), &parts[..]) {
             ("POST", ["routines"]) => Some(Automation::New),
@@ -1787,6 +1833,8 @@ enum Route {
     Routines,
     WakeHold,
     WebhookAddress(String),
+    Attachment(String),
+    ShownPicture(String, String),
     Webhooks,
     Session,
     Brand,
@@ -1858,6 +1906,9 @@ impl Route {
         if let Some(id) = path.strip_prefix("/api/bots/") {
             return word(id).map(Self::Bot);
         }
+        if let Some(name) = path.strip_prefix("/api/attachments/") {
+            return Some(Self::Attachment(name.to_owned()));
+        }
         if let Some(rest) = path.strip_prefix("/api/webhooks/") {
             return word(rest.strip_suffix("/address")?).map(Self::WebhookAddress);
         }
@@ -1865,6 +1916,7 @@ impl Route {
         match parts[..] {
             [thread, "messages"] => word(thread).map(Self::Messages),
             [thread, "messages", id, "image"] => Some(Self::Picture(word(thread)?, word(id)?)),
+            [thread, "messages", id, "file"] => Some(Self::ShownPicture(word(thread)?, word(id)?)),
             [thread, "messages", id, "tool"] => Some(Self::Output(word(thread)?, word(id)?)),
             _ => None,
         }

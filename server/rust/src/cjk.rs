@@ -27,6 +27,11 @@ pub fn search_text(text: &str) -> Option<String> {
     Some(marked)
 }
 
+/// One word as a search takes it.
+pub fn phrase(word: &str) -> String {
+    format!("\"{}\"", search_text(word).as_deref().unwrap_or(word))
+}
+
 fn pattern(source: &str) -> Regex {
     Regex::with_flags(source, "u").expect("the pattern is fixed")
 }

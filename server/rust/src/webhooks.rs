@@ -292,6 +292,10 @@ fn unmatched(filter: &Value, payload: &Value) -> Option<String> {
     differs.map(|(field, _)| field.clone())
 }
 
+fn new_secret() -> String {
+    format!("whsec_{}", URL_SAFE_NO_PAD.encode(random::<32>()))
+}
+
 fn random<const N: usize>() -> [u8; N] {
     let mut bytes = [0; N];
     rand::fill(&mut bytes).expect("the system gives random bytes");
@@ -836,6 +840,26 @@ impl Server {
         json!({ "webhook": public(webhook), "ingress": ingress, "credential": credential })
     }
 
+    pub(crate) fn webhook_of(&self, id: &str) -> Result<Option<Value>, Error> {
+        self.hooks(|kept| kept.find("id", id).map(|webhook| public(webhook)))
+    }
+
+    pub(crate) fn webhooks_of(&self, bot: &str) -> Result<Vec<Value>, Error> {
+        self.hooks(|kept| {
+            let own = kept.rows("webhooks").iter();
+            own.filter(|one| one["botId"] == *bot).map(public).collect()
+        })
+    }
+
+    /// The whole address, for the bot whose webhook it is, in a turn the owner's own words started.
+    pub(crate) fn address_of(&self, id: &str) -> Result<Option<Value>, Error> {
+        let Some(webhook) = self.hooks(|kept| kept.find("id", id).cloned())? else {
+            return Ok(None);
+        };
+        let secret = self.unsealed(&webhook)?;
+        Ok(secret.map(|secret| self.with_address(&webhook, &secret)["credential"].clone()))
+    }
+
     /// Security: the only answer that carries a kept secret, for the owner on this computer alone.
     pub(crate) fn webhook_address(&self, id: &str) -> Result<Reply, Refused> {
         let webhook = self.hooks(|kept| kept.find("id", id).cloned())?;
@@ -849,6 +873,27 @@ impl Server {
         })
     }
 
+    /// Returns the new webhook's id.
+    pub(crate) fn new_webhook(&self, body: &Value) -> Result<String, Refused> {
+        let view = self.view_of(&self.roster());
+        let (id, secret) = (uuid(), new_secret());
+        let endpoint = format!("wh_{}", URL_SAFE_NO_PAD.encode(random::<12>()));
+        let mut webhook = json!({ "id": id, "endpointId": endpoint });
+        let made = webhook.as_object_mut().expect("it is one");
+        made.extend(clean(body, None, &view)?);
+        let at = now() as i64;
+        made.insert("secretHash".into(), digest(&secret).into());
+        made.insert("sealedSecret".into(), self.sealed(&secret)?.into());
+        made.insert("createdAt".into(), at.into());
+        made.insert("updatedAt".into(), at.into());
+        made.insert("deliveryCount".into(), 0.into());
+        self.hooks(|kept| {
+            kept.rows("webhooks").insert(0, webhook.clone());
+            kept.tell(&webhook);
+        })?;
+        Ok(id)
+    }
+
     pub(crate) fn change_webhook(
         self: &Arc<Self>,
         change: &Webhook,
@@ -857,7 +902,6 @@ impl Server {
         let view = self.view_of(&self.roster());
         let gone = || missing("no such webhook");
         let known = |id: &str| self.hooks(|kept| kept.find("id", id).cloned());
-        let secret = || format!("whsec_{}", URL_SAFE_NO_PAD.encode(random::<32>()));
         let let_go = |id: &str, why: &str| {
             self.book(&view, |book| {
                 let waiting = book
@@ -872,20 +916,9 @@ impl Server {
         };
         Ok(match change {
             Webhook::New => {
-                let secret = secret();
-                let mut webhook = json!({ "id": uuid(), "endpointId": format!("wh_{}", URL_SAFE_NO_PAD.encode(random::<12>())) });
-                let made = webhook.as_object_mut().expect("it is one");
-                made.extend(clean(body, None, &view)?);
-                let at = now() as i64;
-                made.insert("secretHash".into(), digest(&secret).into());
-                made.insert("sealedSecret".into(), self.sealed(&secret)?.into());
-                made.insert("createdAt".into(), at.into());
-                made.insert("updatedAt".into(), at.into());
-                made.insert("deliveryCount".into(), 0.into());
-                self.hooks(|kept| {
-                    kept.rows("webhooks").insert(0, webhook.clone());
-                    kept.tell(&webhook);
-                })?;
+                let id = self.new_webhook(body)?;
+                let webhook = known(&id)?.ok_or(gone())?;
+                let secret = self.unsealed(&webhook)?.ok_or(gone())?;
                 reply::json(StatusCode::CREATED, &self.with_address(&webhook, &secret))
             }
             Webhook::Edit(id) => {
@@ -963,7 +996,7 @@ impl Server {
             }
             Webhook::Rotate(id) => {
                 let mut webhook = known(id)?.ok_or(gone())?;
-                let secret = secret();
+                let secret = new_secret();
                 webhook["secretHash"] = digest(&secret).into();
                 webhook["sealedSecret"] = self.sealed(&secret)?.into();
                 webhook["updatedAt"] = (now() as i64).into();
@@ -1146,7 +1179,7 @@ fn shown_secret(in_path: &str, headers: &HeaderMap) -> String {
         .unwrap_or_default()
 }
 
-fn percent(part: &str) -> Option<String> {
+pub fn percent(part: &str) -> Option<String> {
     let (mut read, mut rest) = (Vec::new(), part.as_bytes());
     while let [first, after @ ..] = rest {
         rest = after;

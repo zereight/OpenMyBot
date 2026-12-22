@@ -44,6 +44,8 @@ pub struct Runner {
     /// Some run's words have not reached their chat.
     owes: AtomicBool,
     cards: Mutex<Vec<Copy>>,
+    /// Held by whoever changes the later looks bots set.
+    later: Mutex<()>,
 }
 
 #[derive(Default)]
@@ -93,6 +95,10 @@ impl Runner {
     pub fn close(&self) {
         lock(&self.asked).over = true;
         self.wake.notify_all();
+    }
+
+    pub fn later(&self) -> MutexGuard<'_, ()> {
+        lock(&self.later)
     }
 
     pub fn look(&self) {
@@ -344,8 +350,10 @@ impl Server {
             self.start_automation(&view, &run)?;
         }
         self.report_automations();
+        let later = self.look_back()?;
         let view = self.view_of(&self.roster());
-        self.book(&view, |book| book.next_look(&view))
+        let next = self.book(&view, |book| book.next_look(&view))?;
+        Ok(next.min(later))
     }
 
     /// Ends the run's turn. One the owner started there since is theirs, and goes on.

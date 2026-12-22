@@ -107,6 +107,12 @@ impl Server {
             "list_bots" => self.list_bots(&asker),
             "coordinate_bots" => self.coordinate(&asker, asked),
             "assignment_status" => self.assignment_status(&asker, asked),
+            "attach_file" => self.attach_file(&asker, asked),
+            "session_search" => self.session_search(&asker, asked),
+            "trigger" => self.trigger(&asker, asked),
+            "trigger_info" => self.trigger_info(&asker, asked),
+            "delete_trigger" => self.delete_trigger(&asker, asked),
+            "check_back" => self.check_back(&asker, asked),
             other => Err(format!("Unknown tool: {other}")),
         };
         Some(match done {

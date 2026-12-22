@@ -10,7 +10,11 @@
   "server.runs.card.line": "Routine „{name}“ {state}",
   "server.runs.state.missed": "wurde verpasst",
   "server.runs.state.failed": "ist fehlgeschlagen",
-  "server.teammates.sent": "An {bot} gesendet"
+  "server.teammates.sent": "An {bot} gesendet",
+  "server.checkBack.pending": "Schaut {when} wieder nach",
+  "server.checkBack.started": "Hat {when} wieder nachgeschaut",
+  "server.checkBack.cancelled": "Nachschauen abgebrochen",
+  "server.checkBack.failed": "Konnte {when} nicht wieder nachschauen"
  },
  "en": {
   "server.notify.done": "{who} finished",
@@ -23,7 +27,11 @@
   "server.runs.card.line": "Routine “{name}” {state}",
   "server.runs.state.missed": "was missed",
   "server.runs.state.failed": "failed",
-  "server.teammates.sent": "Sent to {bot}"
+  "server.teammates.sent": "Sent to {bot}",
+  "server.checkBack.pending": "Will check back {when}",
+  "server.checkBack.started": "Checked back {when}",
+  "server.checkBack.cancelled": "Check-back cancelled",
+  "server.checkBack.failed": "Couldn't check back {when}"
  },
  "es": {
   "server.notify.done": "{who} terminó",
@@ -49,7 +57,11 @@
   "server.runs.card.line": "روتین «{name}» {state}",
   "server.runs.state.missed": "از دست رفت",
   "server.runs.state.failed": "شکست خورد",
-  "server.teammates.sent": "به {bot} ارسال شد"
+  "server.teammates.sent": "به {bot} ارسال شد",
+  "server.checkBack.pending": "{when} بررسی می‌شود",
+  "server.checkBack.started": "{when} بررسی شد",
+  "server.checkBack.cancelled": "بررسی مجدد لغو شد",
+  "server.checkBack.failed": "{when} بررسی مجدد ممکن نشد"
  },
  "fr": {
   "server.notify.done": "{who} a terminé",
@@ -88,7 +100,11 @@
   "server.runs.card.line": "Rutinitas “{name}” {state}",
   "server.runs.state.missed": "terlewat",
   "server.runs.state.failed": "gagal",
-  "server.teammates.sent": "Dikirim ke {bot}"
+  "server.teammates.sent": "Dikirim ke {bot}",
+  "server.checkBack.pending": "Akan memeriksa kembali {when}",
+  "server.checkBack.started": "Sudah memeriksa kembali {when}",
+  "server.checkBack.cancelled": "Pemeriksaan ulang dibatalkan",
+  "server.checkBack.failed": "Tidak dapat memeriksa kembali {when}"
  },
  "it": {
   "server.notify.done": "{who} ha finito",
@@ -101,7 +117,11 @@
   "server.runs.card.line": "La routine «{name}» {state}",
   "server.runs.state.missed": "non è partita all'orario previsto",
   "server.runs.state.failed": "non è riuscita",
-  "server.teammates.sent": "Inviato a {bot}"
+  "server.teammates.sent": "Inviato a {bot}",
+  "server.checkBack.pending": "Ricontrollerò {when}",
+  "server.checkBack.started": "Ricontrollato {when}",
+  "server.checkBack.cancelled": "Ricontrollo annullato",
+  "server.checkBack.failed": "Impossibile ricontrollare {when}"
  },
  "ja": {
   "server.notify.done": "{who} が完了しました",
@@ -114,7 +134,11 @@
   "server.runs.card.line": "ルーティン「{name}」は{state}",
   "server.runs.state.missed": "予定の時刻に実行されませんでした",
   "server.runs.state.failed": "失敗しました",
-  "server.teammates.sent": "{bot} に送信しました"
+  "server.teammates.sent": "{bot} に送信しました",
+  "server.checkBack.pending": "{when} に再確認します",
+  "server.checkBack.started": "{when} に再確認しました",
+  "server.checkBack.cancelled": "再確認をキャンセルしました",
+  "server.checkBack.failed": "{when} に再確認できませんでした"
  },
  "ko": {
   "server.notify.done": "{who}이(가) 작업을 마쳤어요",
@@ -153,7 +177,11 @@
   "server.runs.card.line": "Rotina “{name}” {state}",
   "server.runs.state.missed": "perdida",
   "server.runs.state.failed": "falhou",
-  "server.teammates.sent": "Enviado para {bot}"
+  "server.teammates.sent": "Enviado para {bot}",
+  "server.checkBack.pending": "Vai verificar de novo: {when}",
+  "server.checkBack.started": "Verificou de novo: {when}",
+  "server.checkBack.cancelled": "Verificação cancelada",
+  "server.checkBack.failed": "Não foi possível verificar de novo: {when}"
  },
  "ru": {
   "server.notify.done": "{who} закончил",
@@ -179,7 +207,11 @@
   "server.runs.card.line": "routine “{name}” {state}",
   "server.runs.state.missed": "พลาดรอบแล้ว",
   "server.runs.state.failed": "ล้มเหลว",
-  "server.teammates.sent": "ส่งถึง {bot} แล้ว"
+  "server.teammates.sent": "ส่งถึง {bot} แล้ว",
+  "server.checkBack.pending": "จะกลับมาตรวจอีกครั้ง {when}",
+  "server.checkBack.started": "กลับมาตรวจแล้ว {when}",
+  "server.checkBack.cancelled": "ยกเลิกการกลับมาตรวจแล้ว",
+  "server.checkBack.failed": "กลับมาตรวจ {when} ไม่ได้"
  },
  "tr": {
   "server.notify.done": "{who} işini bitirdi",
@@ -231,7 +263,11 @@
   "server.runs.card.line": "例行工作「{name}」{state}",
   "server.runs.state.missed": "沒有準時執行",
   "server.runs.state.failed": "失敗了",
-  "server.teammates.sent": "已傳送給 {bot}"
+  "server.teammates.sent": "已傳送給 {bot}",
+  "server.checkBack.pending": "將於 {when} 再次確認",
+  "server.checkBack.started": "已於 {when} 再次確認",
+  "server.checkBack.cancelled": "已取消再次確認",
+  "server.checkBack.failed": "無法於 {when} 再次確認"
  },
  "zh": {
   "server.notify.done": "{who} 已完成",
@@ -244,6 +280,10 @@
   "server.runs.card.line": "例行任务「{name}」{state}",
   "server.runs.state.missed": "没有按时运行",
   "server.runs.state.failed": "失败了",
-  "server.teammates.sent": "已发送给 {bot}"
+  "server.teammates.sent": "已发送给 {bot}",
+  "server.checkBack.pending": "将于 {when} 再次确认",
+  "server.checkBack.started": "已在 {when} 再次确认",
+  "server.checkBack.cancelled": "已取消再次确认",
+  "server.checkBack.failed": "未能在 {when} 再次确认"
  }
 }
