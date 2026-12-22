@@ -1,0 +1,102 @@
+#!/usr/bin/env node
+import http from "node:http";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { parseArgs } from "node:util";
+
+const HELP = `Usage: node scripts/server-parity.mjs --data <folder> --node <port> --rust <port> [--threads <count>]
+
+Sends the same requests to the Node server and to omb-server (server/rust), both already running on one copy of a data
+folder, and compares status, content type and body byte for byte. It only sends GET requests and changes nothing.
+
+  --data <folder>    The copy both servers run on.
+  --node <port>      The Node server's port on 127.0.0.1.
+  --rust <port>      omb-server's port on 127.0.0.1.
+  --threads <count>  Only this many conversations. Default: all.
+  --help, -h         Show this help.
+
+Prints one JSON object and exits 1 when an answer differs.`;
+
+const { values } = parseArgs({ options: {
+  data: { type: "string" }, node: { type: "string" }, rust: { type: "string" }, threads: { type: "string" },
+  help: { type: "boolean", short: "h", default: false },
+} });
+if (values.help) {
+  console.log(HELP);
+  process.exit(0);
+}
+if (!values.data || !values.node || !values.rust) {
+  console.error("--data, --node and --rust are required; see --help");
+  process.exit(2);
+}
+
+const agent = new http.Agent({ keepAlive: true });
+const get = (port, { path, headers }) => new Promise((resolve, reject) => {
+  http.get({ host: "127.0.0.1", port, path, agent, headers }, (res) => {
+    const chunks = [];
+    res.on("data", (chunk) => chunks.push(chunk));
+    res.on("end", () => resolve({ status: res.statusCode, type: res.headers["content-type"], body: Buffer.concat(chunks) }));
+  }).on("error", reject);
+});
+
+const database = new DatabaseSync(join(values.data, "messages.db"), { readOnly: true });
+const idAt = database.prepare("SELECT id FROM messages WHERE thread_id = ? ORDER BY rowid LIMIT 1 OFFSET ?");
+const countOf = database.prepare("SELECT count(*) AS count FROM messages WHERE thread_id = ?");
+const owners = ["bots.json", "groups.json"].flatMap((name) => JSON.parse(readFileSync(join(values.data, name), "utf8")));
+const threads = [...new Set(owners.flatMap((owner) => [owner.threadId, ...(owner.tasks ?? []).map((task) => task.threadId)]))]
+  .filter(Boolean).slice(0, values.threads ? Number(values.threads) : undefined);
+
+function* requests() {
+  for (const thread of threads) {
+    const base = `/api/threads/${thread}/messages`;
+    yield { path: base };
+    yield { path: `${base}?limit=200` };
+    const { count } = countOf.get(thread);
+    for (const at of new Set([0, Math.floor(count / 2), count - 1])) {
+      const id = idAt.get(thread, Math.max(at, 0))?.id;
+      if (!id) continue;
+      yield { path: `${base}?limit=7&before=${id}` };
+      yield { path: `${base}?limit=8&around=${id}` };
+    }
+  }
+  const base = `/api/threads/${threads[0]}/messages`;
+  const first = idAt.get(threads[0], 0)?.id;
+  for (const limit of ["", "0", "-0", "-1", "1.5", "x", "1e1", "0x10", "%205%20", "+5", "%2B5", "999", "Infinity", "1_0"]) yield { path: `${base}?limit=${limit}` };
+  for (const query of [`before=${first}&around=${first}`, "before=gone", "around=gone", "before=", "around=", `limit=0&around=${first}`, `limit=0&before=${first}`, `limit=1&around=${first}`, "limit=3&limit=x"]) yield { path: `${base}?${query}` };
+  yield { path: "/api/threads/gone/messages" };
+  for (const headers of [
+    { host: "evil.test" }, { host: "localhost:1" }, { host: "[::1]:9" }, { host: "localhost:x" }, { host: "10.0.0.1" },
+    { origin: "https://evil.test" }, { origin: "http://localhost:5173" }, { origin: "null" },
+    { "sec-fetch-site": "same-origin" }, { "sec-fetch-dest": "empty" }, { "sec-fetch-mode": "cors" },
+    { "x-forwarded-for": "127.0.0.1" }, { "x-real-ip": "1.1.1.1" }, { forwarded: "for=x" },
+  ]) yield { path: base, headers };
+}
+
+const differences = [];
+const statuses = {};
+const ms = { node: 0, rust: 0 };
+let compared = 0, bytes = 0;
+const timed = async (name, request) => {
+  const from = performance.now();
+  const reply = await get(values[name], request);
+  ms[name] += performance.now() - from;
+  return reply;
+};
+for (const request of requests()) {
+  const node = await timed("node", request), rust = await timed("rust", request);
+  compared++;
+  bytes += node.body.length;
+  statuses[node.status] = (statuses[node.status] ?? 0) + 1;
+  if (node.status === rust.status && node.type === rust.type && node.body.equals(rust.body)) continue;
+  let at = 0;
+  while (at < node.body.length && node.body[at] === rust.body[at]) at++;
+  const near = (reply) => ({ status: reply.status, type: reply.type, length: reply.body.length, near: reply.body.subarray(Math.max(0, at - 60), at + 60).toString() });
+  differences.push({ ...request, at, node: near(node), rust: near(rust) });
+}
+agent.destroy();
+console.log(JSON.stringify({
+  threads: threads.length, compared, bytes, statuses, ms: { node: Math.round(ms.node), rust: Math.round(ms.rust) },
+  different: differences.length, differences: differences.slice(0, 5),
+}, null, 2));
+process.exitCode = differences.length ? 1 : 0;
