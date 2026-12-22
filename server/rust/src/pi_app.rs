@@ -274,6 +274,21 @@ pub fn instances(data: &Path) -> Reply {
     )
 }
 
+pub fn published_apps() -> Reply {
+    reply::json(StatusCode::OK, &json!({ "apps": [] }))
+}
+
+pub fn connected_apps() -> Reply {
+    reply::json(
+        StatusCode::OK,
+        &json!({ "configured": false, "credentialStore": "ok", "services": {} }),
+    )
+}
+
+pub fn announcements() -> Reply {
+    reply::json(StatusCode::OK, &json!({ "cards": [], "disabled": true }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

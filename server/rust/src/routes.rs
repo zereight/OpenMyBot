@@ -163,6 +163,9 @@ impl Server {
             Route::Theme => Ok(startup::theme(&self.data)),
             Route::Config => Ok(pi_app::config(&self.data)),
             Route::Instances => Ok(pi_app::instances(&self.data)),
+            Route::PublishedApps => Ok(pi_app::published_apps()),
+            Route::ConnectedApps => Ok(pi_app::connected_apps()),
+            Route::Announcements => Ok(pi_app::announcements()),
             Route::Webhooks => automations::webhooks(&self.data)
                 .map(|listing| reply::json(StatusCode::OK, &listing))
                 .map_err(Refused::Failed),
@@ -822,6 +825,9 @@ enum Route {
     Theme,
     Config,
     Instances,
+    PublishedApps,
+    ConnectedApps,
+    Announcements,
     ReadAll,
     ReadOne(String),
     Clear,
@@ -856,6 +862,9 @@ impl Route {
             "/api/themes/active" => return Some(Self::Theme),
             "/api/config" => return Some(Self::Config),
             "/api/instances" => return Some(Self::Instances),
+            "/api/published-apps" => return Some(Self::PublishedApps),
+            "/api/connectors/connected" => return Some(Self::ConnectedApps),
+            "/api/announcements" => return Some(Self::Announcements),
             _ => {}
         }
         if let Some(id) = path.strip_prefix("/api/bots/") {
@@ -905,6 +914,18 @@ pub fn number(raw: &str) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_the_app_asks_of_a_dropped_feature_is_answered() {
+        for path in [
+            "/api/published-apps",
+            "/api/connectors/connected",
+            "/api/announcements",
+        ] {
+            assert!(Route::of(&Method::GET, path).is_some(), "{path}");
+            assert!(Route::of(&Method::POST, path).is_none(), "{path}");
+        }
+    }
 
     #[test]
     fn a_page_size_reads_as_javascript_reads_a_number() {
