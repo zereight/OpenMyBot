@@ -39,6 +39,8 @@ it says why in a dialog. The app is not notarized, so it is for the Mac that bui
   outside an app bundle the shell shows none: only an app has a notification center.
 - Dictation runs the app's speech helper, which has a microphone and speech recognition permission of its own; calls
   use the page's microphone, which macOS asks about for this app. Hiding the window stops dictation.
+- Phones connect as they do to the desktop app: the shell runs the same sidecar (`companion/index.js`) with the same
+  settings and paired phones, and starts it at launch when a way in is on and something is paired.
 - With "Use this computer as an always-on home" turned on in the desktop app, the computer stays awake on power.
 
 ## The port is the shell's
@@ -194,18 +196,22 @@ computer hears.
 
 ## What it does not do yet
 
-- The rest of the desktop bridge (`window.ogb`): no updater, companion, screen preview. A
+- The rest of the desktop bridge (`window.ogb`): no updater, screen preview. A
   notification has no picture of its bot.
 - Allowing the browser extension to sign in, which the server takes only from the desktop app's main process. The window
   sees the requests and can deny them.
 - What the server asks its desktop parent for is named on standard error and left unanswered, apart from the cloud
   computer sign-in store and a phone's secret: the browser pane, the sign-in import from your own browsers.
 - No keychain item, and so no store, is made where the desktop app left none.
-- What the desktop app tells its server about your MausBot account, your phones and your other places (published pages,
+- What the desktop app tells its server about your MausBot account and your other places (published pages,
   X research, phone alerts, older phone apps, commands from your other places, the app's own listening ports) is not
   told: the shell has none of those, and the server's answer without them is the same as theirs with nothing to offer.
 - No registration with the managed connected-apps service, and no phone secret key, is made here: each comes from
   the desktop app's store.
+- Phones: no HTTPS address, and no sign-in to a MausBot account. Anywhere, through MausBot works with the key and the
+  sign-in the desktop app saved, and is not turned on for the first time here. The person's other computers open this one
+  over Tailscale at `http://<name>:<port>`; `tailscale serve` is not put in front of it. Settings from before the desktop
+  app had a switch for each way in read as all off.
 - A keychain that is busy at launch is not retried, as the desktop app does.
 - `mailto:` and `obsidian:` links are refused.
 

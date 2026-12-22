@@ -140,6 +140,64 @@ pub fn settings_patch(name: &str, secret: &str, options: &Value) -> Option<Value
     Some(json!({ *section: entry }))
 }
 
+const PHONES_KEYS: [(&str, &str); 13] = [
+    ("openai", "openaiApiKey"),
+    ("anthropic", "anthropicApiKey"),
+    ("openrouter", "openrouterApiKey"),
+    ("mistral", "mistralApiKey"),
+    ("cerebras", "cerebrasApiKey"),
+    ("groq", "groqApiKey"),
+    ("greenference", "greenferenceApiKey"),
+    ("modelgo", "modelgoApiKey"),
+    ("meta", "metaApiKey"),
+    ("xai", "xaiApiKey"),
+    ("deepseek", "deepseekApiKey"),
+    ("opencodeGo", "opencodeGoApiKey"),
+    ("openaiCompat", "openaiCompatApiKey"),
+];
+
+/// https only, so this computer reaches no plain service on its own network on a phone's word.
+fn is_phones_address(address: &str) -> bool {
+    address.len() <= 2048
+        && address
+            .get(..8)
+            .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
+        && !address[8..].is_empty()
+        && !address[8..].starts_with('/')
+        && !address.contains(|odd: char| odd.is_whitespace() || matches!(odd, '?' | '#'))
+        && !address[8..]
+            .split('/')
+            .next()
+            .unwrap_or_default()
+            .contains('@')
+}
+
+/// A phone's settings change as the one key it saves, with its options; None for anything but one provider's key, as
+/// electron/credential-patch.mjs reads it. An address comes only with the key that goes there.
+pub fn phones_key(patch: &Value) -> Option<(&'static str, String, Value)> {
+    let patch = patch.as_object().filter(|patch| patch.len() == 1)?;
+    let (provider, entry) = patch.iter().next()?;
+    let (_, name) = PHONES_KEYS.iter().find(|(known, _)| known == provider)?;
+    let mut options = entry.as_object()?.clone();
+    let key_field = if provider == "opencodeGo" {
+        "apiKey"
+    } else {
+        "key"
+    };
+    let key = options.remove(key_field)?.as_str()?.to_owned();
+    let allowed = options
+        .iter()
+        .all(|(field, value)| match (provider.as_str(), field.as_str()) {
+            ("anthropic", "everyClaudeBot") => value.is_boolean(),
+            ("openaiCompat", "model") => value.is_string(),
+            ("openaiCompat", "url") => {
+                !key.trim().is_empty() && value.as_str().is_some_and(is_phones_address)
+            }
+            _ => false,
+        });
+    allowed.then_some((*name, key, Value::Object(options)))
+}
+
 pub enum Store {
     Empty,
     Read(Map<String, Value>),
@@ -314,7 +372,7 @@ impl Store {
         Keys::open(user_data, password).store
     }
 
-    fn saved(&self, name: &str) -> Option<&str> {
+    pub fn saved(&self, name: &str) -> Option<&str> {
         let Self::Read(saved) = self else { return None };
         saved.get(name)?.as_str().filter(|value| !value.is_empty())
     }
@@ -370,6 +428,25 @@ impl Store {
         })
     }
 
+    /// The public half of that key, for a phone to seal to.
+    pub fn phone_secret_public_key(&self) -> Option<String> {
+        let key = self.phone_secret_key()?;
+        let part = |name: &str| {
+            URL_SAFE_NO_PAD
+                .decode(key["privateKey"][name].as_str()?)
+                .ok()
+        };
+        Some(URL_SAFE_NO_PAD.encode([vec![4], part("x")?, part("y")?].concat()))
+    }
+
+    /// The private scalar of this computer's key for the encrypted phone connection, which the desktop app made.
+    pub fn connection_key(&self) -> Option<&str> {
+        let Self::Read(saved) = self else { return None };
+        let held = &saved.get("e2eTransportKey")?;
+        (held["version"] == 1 && is_32_bytes(held.get("privateKey")))
+            .then(|| held["privateKey"].as_str())?
+    }
+
     pub fn boat_sign_in(&self) -> Option<String> {
         self.saved("boatSignIn").map(str::to_owned)
     }
@@ -419,6 +496,45 @@ mod tests {
         env.iter()
             .find(|(variable, _)| *variable == name)
             .map(|(_, value)| value.clone())
+    }
+
+    #[test]
+    fn a_phone_changes_one_providers_key_and_nothing_else() {
+        use super::phones_key;
+        assert_eq!(
+            phones_key(&json!({ "opencodeGo": { "apiKey": "k" } })),
+            Some(("opencodeGoApiKey", "k".into(), json!({})))
+        );
+        let compatible =
+            json!({ "openaiCompat": { "key": "k", "url": "https://a.test/v1", "model": "m" } });
+        assert_eq!(
+            phones_key(&compatible),
+            Some((
+                "openaiCompatApiKey",
+                "k".into(),
+                json!({ "url": "https://a.test/v1", "model": "m" })
+            ))
+        );
+        assert!(
+            phones_key(&json!({ "anthropic": { "key": "k", "everyClaudeBot": false } })).is_some()
+        );
+        for odd in [
+            json!({}),
+            json!(null),
+            json!({ "openai": { "key": "k" }, "groq": { "key": "k" } }),
+            json!({ "openai": { "key": 5 } }),
+            json!({ "openai": { "apiKey": "k" } }),
+            json!({ "openai": { "key": "k", "url": "https://a.test" } }),
+            json!({ "decider": { "key": "k" } }),
+            json!({ "anthropic": { "key": "k", "everyClaudeBot": "no" } }),
+            json!({ "openaiCompat": { "key": " ", "url": "https://a.test" } }),
+            json!({ "openaiCompat": { "key": "k", "url": "http://a.test" } }),
+            json!({ "openaiCompat": { "key": "k", "url": "https://u@a.test/" } }),
+            json!({ "openaiCompat": { "key": "k", "url": "https:///x" } }),
+            json!({ "openaiCompat": { "key": "k", "url": "https://a.test/?q" } }),
+        ] {
+            assert_eq!(phones_key(&odd), None, "{odd}");
+        }
     }
 
     #[test]

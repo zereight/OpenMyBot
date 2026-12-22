@@ -9,10 +9,14 @@ mod menu;
 mod microphone;
 mod notifications;
 mod own_window;
+mod phone_link;
+mod phone_settings;
+mod relay_token;
 mod safe_storage;
 mod saved_keys;
 mod server;
 mod speech;
+mod tailnet;
 
 use std::path::{Path, PathBuf};
 
@@ -207,6 +211,13 @@ fn main() {
             let _ = clicked.send_event(Wake::NotificationClicked(about));
         }))
     });
+    let phone_link = resources.as_deref().and_then(|resources| {
+        server.open_phone_link(
+            &args.node,
+            &resources.join("companion/index.js"),
+            &args.home,
+        )
+    });
     let speech = resources.as_deref().and_then(Speech::of_app);
     let menu = menu::install().unwrap_or_else(|error| stop_and_fail(error.to_string()));
     let window = WindowBuilder::new()
@@ -243,6 +254,7 @@ fn main() {
             &origin,
             notifications.is_some(),
             speech.is_some(),
+            phone_link.is_some(),
         ))
         .with_ipc_handler(move |request| {
             let from = request.uri().to_string();
@@ -322,6 +334,13 @@ fn main() {
                 if notifications.as_ref().is_some_and(|notifications| {
                     let answers = answers.clone();
                     call.asks_notifications(notifications, move |script| {
+                        let _ = answers.send_event(Wake::Answered(script));
+                    })
+                }) => {}
+            Event::UserEvent(Wake::Asked(call))
+                if phone_link.as_ref().is_some_and(|phone_link| {
+                    let answers = answers.clone();
+                    call.asks_phone_link(phone_link, move |script| {
                         let _ = answers.send_event(Wake::Answered(script));
                     })
                 }) => {}

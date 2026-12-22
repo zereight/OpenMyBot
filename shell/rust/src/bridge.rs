@@ -5,7 +5,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tao::{platform::macos::WindowExtMacOS, window::Window};
 
-use crate::{links, microphone, notifications, notifications::Notifications, speech::Speech};
+use crate::{
+    links, microphone, notifications, notifications::Notifications, phone_link::PhoneLink,
+    speech::Speech,
+};
 
 const CONFIRM_LIMIT: usize = 4096;
 const OK: &str = "OK";
@@ -50,6 +53,29 @@ impl Call {
             ),
         };
         format!("__ombShellAnswer({}, {ok}, {value})", self.id)
+    }
+
+    /// Has the phone link answer this call; false when the call is not about phones.
+    pub fn asks_phone_link(
+        &self,
+        phone_link: &PhoneLink,
+        tell: impl Fn(String) + Send + 'static,
+    ) -> bool {
+        if self.name != "companion" {
+            return false;
+        }
+        let id = self.id;
+        phone_link.ask(
+            Value::Array(self.args.clone()),
+            Box::new(move |answer| {
+                let (ok, value) = match answer {
+                    Ok(state) => (true, state),
+                    Err(why) => (false, json!(why)),
+                };
+                tell(format!("__ombShellAnswer({id}, {ok}, {value})"));
+            }),
+        );
+        true
     }
 
     /// Starts what this call asks for that goes on after its answer: dictation, or macOS's question about the
@@ -135,12 +161,13 @@ impl Call {
 }
 
 /// The page's side of the bridge. `as_app`: this shell runs as an app, which macOS gives notifications and a microphone.
-pub fn script(origin: &str, as_app: bool, dictates: bool) -> String {
+pub fn script(origin: &str, as_app: bool, dictates: bool, phones: bool) -> String {
     let transcript = include_str!("../../../electron/speech-transcript.mjs");
     include_str!("bridge.js")
         .replace("__ORIGIN__", origin)
         .replace("__NOTIFICATIONS__", &as_app.to_string())
         .replace("__DICTATES__", &dictates.to_string())
+        .replace("__PHONES__", &phones.to_string())
         .replace(
             "__SPEECH_TRANSCRIPT__",
             &transcript.replace("export function", "function"),
@@ -316,7 +343,7 @@ mod tests {
     #[test]
     fn the_page_script_names_only_the_servers_origin() {
         assert!(
-            script("http://127.0.0.1:8799", true, true)
+            script("http://127.0.0.1:8799", true, true, true)
                 .contains(r#"location.origin !== "http://127.0.0.1:8799""#)
         );
     }

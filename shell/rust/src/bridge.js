@@ -75,6 +75,10 @@
     openExternal: (url) => ask("openExternal", url),
     setUnreadCount: (count) => { void ask("unreadCount", count); },
     ...(notifications && { desktopNotifications: notifications }),
+    ...(__PHONES__ && { companion: Object.fromEntries([
+      "state", "start", "stop", "keepAwake", "refreshTailscale", "probeTailscale", "setTailscale", "setTailscaleComputers",
+      "setRoute", "dismissNotice", "pairing", "renewPairing", "cloudDesktop", "browserControl", "revoke", "routes",
+    ].map((name) => [name, (...args) => ask("companion", name, ...args)])) }),
     pickFolder: (current) => ask("pickFolder", current),
     setCredential: (name, value, options) => ask("setCredential", name, value, options),
   };

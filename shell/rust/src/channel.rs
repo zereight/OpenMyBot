@@ -49,20 +49,62 @@ impl<F: Fn(&TcpStream) -> bool> Arrivals<F> {
 
 pub struct Channel {
     ours: UnixStream,
+    speaker: Speaker,
     theirs: OwnedFd,
     owner_token: String,
+    phone_link_token: String,
+    shares: Option<mpsc::Sender<Value>>,
+}
+
+/// Writes to the other end, one whole message at a time.
+#[derive(Clone)]
+pub struct Speaker(Arc<Mutex<UnixStream>>);
+
+impl Speaker {
+    pub fn say(&self, message: &Value) -> io::Result<()> {
+        say(&self.0, &message.to_string())
+    }
+}
+
+/// 32 random bytes as 43 characters.
+fn new_token() -> String {
+    let mut secret = [0u8; 32];
+    unsafe { libc::arc4random_buf(secret.as_mut_ptr().cast(), secret.len()) };
+    URL_SAFE_NO_PAD.encode(secret)
 }
 
 impl Channel {
     pub fn open() -> io::Result<Self> {
         let (ours, theirs) = UnixStream::pair()?;
-        let mut secret = [0u8; 32];
-        unsafe { libc::arc4random_buf(secret.as_mut_ptr().cast(), secret.len()) };
         Ok(Self {
+            speaker: Speaker(Arc::new(Mutex::new(ours.try_clone()?))),
             ours,
             theirs: theirs.into(),
-            owner_token: URL_SAFE_NO_PAD.encode(secret),
+            owner_token: new_token(),
+            phone_link_token: new_token(),
+            shares: None,
         })
+    }
+
+    pub fn speaker(&self) -> Speaker {
+        self.speaker.clone()
+    }
+
+    /// What the server knows the phone link's sidecar by.
+    pub fn phone_link_token(&self) -> &str {
+        &self.phone_link_token
+    }
+
+    /// The server's word on its share over Tailscale, from `start` on.
+    pub fn shares(&mut self) -> mpsc::Receiver<Value> {
+        let (sender, receiver) = mpsc::channel();
+        self.shares = Some(sender);
+        receiver
+    }
+
+    /// The other end's messages, once the child that has it was started.
+    pub fn into_reader(self) -> UnixStream {
+        self.ours
     }
 
     pub fn hand_to(&self, child: &mut Command) {
@@ -98,13 +140,16 @@ impl Channel {
     ) -> io::Result<String> {
         let Self {
             ours,
+            speaker,
             theirs,
             owner_token,
+            phone_link_token,
+            shares,
         } = self;
         drop(theirs);
-        let grant = json!({ "type": "openmausbot:desktop-mutation-token", "token": owner_token });
+        let grant = json!({ "type": "openmausbot:desktop-mutation-token", "token": owner_token, "companionToken": phone_link_token });
         let mut told = computer();
-        let server = Arc::new(Mutex::new(ours.try_clone()?));
+        let server = speaker.0;
         say(&server, &format!("{grant}\n{told}"))?;
         for message in first {
             say(&server, &message.to_string())?;
@@ -177,6 +222,12 @@ impl Channel {
                             saving.insert(save.request_id.clone(), same);
                             let _ = to_save.send(save);
                         }
+                    }
+                    continue;
+                }
+                if asked(&line) == "openmausbot:tailnet-share-state" {
+                    if let (Some(shares), Ok(share)) = (&shares, serde_json::from_str(&line)) {
+                        let _ = shares.send(share);
                     }
                     continue;
                 }
@@ -417,6 +468,7 @@ mod tests {
     fn tells_the_server_about_this_computer_at_start_and_again_only_when_it_changes() {
         let channel = Channel::open().unwrap();
         let server = UnixStream::from(channel.theirs.try_clone().unwrap());
+        let phone_link = channel.phone_link_token().to_owned();
         let (running, stopped) = (
             json!({ "driver": "running" }),
             json!({ "driver": "stopped" }),
@@ -447,7 +499,7 @@ mod tests {
         assert_eq!(
             heard,
             [
-                json!({ "type": "openmausbot:desktop-mutation-token", "token": token }),
+                json!({ "type": "openmausbot:desktop-mutation-token", "token": token, "companionToken": phone_link }),
                 running.clone(),
                 json!({ "type": "first" }),
                 stopped,

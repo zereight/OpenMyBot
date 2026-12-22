@@ -3,7 +3,7 @@ use std::{
     net::TcpStream,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, Mutex, OnceLock, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -11,8 +11,10 @@ use std::{
 use serde_json::Value;
 
 use crate::{
-    channel::{Arrivals, BoatAsk, Channel, OWNER_HEADER},
-    computer, keychain, saved_keys,
+    channel::{Arrivals, BoatAsk, Channel, OWNER_HEADER, Speaker},
+    computer, keychain, phone_link,
+    phone_link::PhoneLink,
+    saved_keys,
 };
 
 const BOOT_TIMEOUT: Duration = Duration::from_secs(120);
@@ -27,6 +29,13 @@ pub struct Server {
     exit: Arc<OnceLock<Option<i32>>>,
     user_data: PathBuf,
     keys: Arc<Mutex<saved_keys::Keys>>,
+    phone_link: Arc<Mutex<Option<PhoneLinkEnd>>>,
+}
+
+struct PhoneLinkEnd {
+    token: String,
+    server: Speaker,
+    shares: mpsc::Receiver<Value>,
 }
 
 /// Why a key was not saved: `name` is "KeyRejected" when the provider refused the key, "Error" otherwise.
@@ -54,7 +63,12 @@ impl Server {
         arrivals: Arrivals<impl Fn(&TcpStream) -> bool + Send + 'static>,
         exited: impl FnOnce(Option<i32>) + Send + 'static,
     ) -> io::Result<Self> {
-        let channel = Channel::open()?;
+        let mut channel = Channel::open()?;
+        let phone_link = PhoneLinkEnd {
+            token: channel.phone_link_token().to_owned(),
+            server: channel.speaker(),
+            shares: channel.shares(),
+        };
         let port = arrivals.port()?;
         let mut keys =
             saved_keys::Keys::open(user_data, || keychain::safe_storage_password(user_data));
@@ -145,7 +159,30 @@ impl Server {
             exit,
             user_data: user_data.to_owned(),
             keys,
+            phone_link: Arc::new(Mutex::new(Some(phone_link))),
         })
+    }
+
+    /// Opens the phone link on this server, whose sidecar is `sidecar`. There is one per server.
+    pub fn open_phone_link(&self, node: &Path, sidecar: &Path, home: &Path) -> Option<PhoneLink> {
+        let PhoneLinkEnd {
+            token,
+            server,
+            shares,
+        } = self.phone_link.lock().ok()?.take()?;
+        let this = self.clone();
+        Some(PhoneLink::open(phone_link::Host {
+            node: node.to_owned(),
+            sidecar: sidecar.to_owned(),
+            user_data: self.user_data.clone(),
+            home: home.to_owned(),
+            server_port: self.port,
+            token,
+            server,
+            shares,
+            keys: self.keys.clone(),
+            save_key: Arc::new(move |name, value, options| this.save_key(name, value, options)),
+        }))
     }
 
     /// Saves a key as the desktop app does: into the encrypted store first, then live in the server, which is told the
