@@ -49,7 +49,7 @@ const UNUSED_CONFIG: [&str; 32] = [
 const XAI: &str = "xai";
 const INSTANCE: [&str; 4] = ["driver", "displayName", "config", "environment"];
 const INSTANCE_CONFIG: [&str; 2] = ["cli", "fullAuto"];
-const BOT: [&str; 45] = [
+const BOT: [&str; 48] = [
     "id",
     "threadId",
     "name",
@@ -94,6 +94,9 @@ const BOT: [&str; 45] = [
     "voiceNoteEveryReply",
     "newThreadModel",
     "chiefOfStaff",
+    "cwd",
+    "defaultBot",
+    "managedSections",
     "rewound",
 ];
 const THREAD: [&str; 35] = [
@@ -136,6 +139,8 @@ const THREAD: [&str; 35] = [
 
 pub struct Plan {
     pub instance: String,
+    /// The bot has moved to a folder of its own since, so what was resumed is left behind.
+    pub moved: bool,
     /// What Pi is told before the person's words.
     pub preamble: Option<String>,
     pub held: Held,
@@ -208,6 +213,29 @@ fn known(config: &Value) -> Value {
         members.retain(|key, _| !UNUSED_CONFIG.contains(&key.as_str()) && key != XAI);
     }
     config
+}
+
+/// Where pi runs, and whether that is a move to the bot's folder (`folderToFollow` in server/bot-cwd.ts and the
+/// pinned folder of server/index.ts). A folder outside the server's own is never made here.
+fn folder_of(bot: &Value, task: &Value, private: &Path) -> Result<(PathBuf, bool), String> {
+    let path = |value: &Value| match value.get("cwd") {
+        None => Ok(None),
+        Some(Value::String(cwd)) => Ok(Some(PathBuf::from(cwd))),
+        Some(_) => Err("the working folder is not a path, which is not ported".to_owned()),
+    };
+    let (own, pinned) = (path(bot)?, path(task)?);
+    let followed = own.clone().filter(|own| {
+        pinned
+            .as_ref()
+            .is_some_and(|pinned| pinned == private || (!pinned.exists() && own.exists()))
+    });
+    let moved = followed.is_some();
+    let cwd = followed.or(pinned).or(own);
+    let cwd = cwd.unwrap_or_else(|| private.to_owned());
+    if cwd != private && !(cwd.is_absolute() && cwd.is_dir()) {
+        return Err("the conversation's working folder is gone".into());
+    }
+    Ok((cwd, moved))
 }
 
 /// `bot` as bots.json has it; `spoken` whether someone already wrote in the conversation.
@@ -303,14 +331,16 @@ pub fn plan(
     }
     let limits = limits::of(data, bot)?;
     let workspace = data.join("task-workspaces").join(id).join(thread);
-    if task
-        .get("cwd")
-        .is_some_and(|cwd| cwd.as_str().map(Path::new) != Some(workspace.as_path()))
+    let (cwd, moved) = folder_of(bot, task, &workspace)?;
+    if let Some(default) = bot.get("defaultBot")
+        && default
+            .as_object()
+            .is_none_or(|default| default.contains_key("person"))
     {
-        return Err("the conversation works in a folder of its own, which is not ported".into());
+        return Err("a person's own MausBot is not ported".into());
     }
     let session_dir = engine::session_dir(data, instance, id, thread);
-    let resume = (task["lastInstanceId"] == instance)
+    let resume = (!moved && task["lastInstanceId"] == instance)
         .then(|| task["resumeCursors"][instance].as_str())
         .flatten()
         .map(PathBuf::from)
@@ -318,7 +348,7 @@ pub fn plan(
     let preamble = match resume {
         Some(_) => None,
         None => {
-            let cursors = task["resumeCursors"].as_object();
+            let cursors = task["resumeCursors"].as_object().filter(|_| !moved);
             let had = cursors.is_some_and(|cursors| cursors.contains_key(instance));
             let same = match task.get("lastInstanceId") {
                 Some(last) => last == instance,
@@ -343,11 +373,18 @@ pub fn plan(
     let about = config["profile"]["aboutMe"].as_str().unwrap_or_default();
     system.push_str(&prompt::about_the_user(about));
     system.push_str(prompt::WHO_IS_SPEAKING);
+    system.push_str(&prompt::locations(
+        &cwd,
+        &folder,
+        &data.join("task-workspaces").join(id),
+        bot["cwd"].as_str(),
+    ));
     system.push_str(&prompt::tools_off(&bot["toolsOff"]));
     system.push_str(&prompt::notes(&folder, &sessions::today())?);
     Ok(Plan {
         instance: instance.to_owned(),
         preamble,
+        moved,
         held: Held::read(data)?,
         launch: Launch {
             cli: entry["config"]["cli"].as_str().unwrap_or("pi").to_owned(),
@@ -361,7 +398,7 @@ pub fn plan(
             system,
             extension: extension.to_owned(),
             limits,
-            cwd: workspace,
+            cwd,
         },
     })
 }
@@ -420,7 +457,7 @@ mod tests {
             ("approvalGrant", json!({})),
             ("approvalMode", json!("ask")),
             ("autoApprove", json!(true)),
-            ("cwd", json!("/")),
+            ("cwd", json!("/no/such/folder")),
         ] {
             let mut limited = bot();
             limited[member] = value;
@@ -494,6 +531,37 @@ mod tests {
             stopped["tasks"][0][member] = json!(true);
             assert!(refusal(&config(), &stopped, false).is_some(), "{member}");
         }
+    }
+
+    #[test]
+    fn a_turn_runs_where_the_node_server_would_run_it() {
+        let root = std::env::temp_dir().join(format!("omb-cwd-{}", engine::uuid()));
+        let (project, other, private) =
+            (root.join("project"), root.join("other"), root.join("own"));
+        for dir in [&project, &other] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let at = |cwd: &Path| json!({ "cwd": cwd });
+        let gone = root.join("gone");
+        for (bot, task, run) in [
+            (json!({}), json!({}), Some((&private, false))),
+            (at(&project), json!({}), Some((&project, false))),
+            (at(&project), at(&private), Some((&project, true))),
+            (at(&project), at(&gone), Some((&project, true))),
+            (at(&project), at(&other), Some((&other, false))),
+            (json!({}), at(&other), Some((&other, false))),
+            (json!({}), at(&gone), None),
+            (at(&gone), json!({}), None),
+            (json!({}), json!({ "cwd": null }), None),
+        ] {
+            let got = folder_of(&bot, &task, &private).ok();
+            assert_eq!(
+                got,
+                run.map(|(cwd, moved)| (cwd.clone(), moved)),
+                "{bot} {task}"
+            );
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

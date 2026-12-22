@@ -5,8 +5,8 @@ import { expect, it } from "vitest";
 
 import { soulSystemPrompt } from "./bot-folder.ts";
 import { PROVENANCE_PROMPT } from "./provenance-label.ts";
-import { userProfileSystemPrompt } from "./system-prompt.ts";
-import { ensureWorkspace, memoryNotesPrompt, workspaceDir } from "./workspace.ts";
+import { botPersona, userProfileSystemPrompt } from "./system-prompt.ts";
+import { ensureWorkspace, memoryNotesPrompt, workspaceDir, workspaceLocationsPrompt } from "./workspace.ts";
 
 const VECTORS = fileURLToPath(new URL("./rust/src/prompt.vectors.json", import.meta.url));
 const SEEDS = fileURLToPath(new URL("./rust/src/memory_seeds.json", import.meta.url));
@@ -48,7 +48,15 @@ it("writes what a bot is told the way the files server/rust reads say", () => {
     rmSync(workspaceDir(id), { recursive: true });
     return seed;
   });
+  const bots = [{ name: "A" }, { name: "B \"q\"", title: "T", description: "D" }, { name: "Maus", defaultBot: {} }, { name: "M", title: "", description: "", defaultBot: {} }];
+  const shared = workspaceDir("loc"), others = join(dirname(dirname(shared)), "task-workspaces", "loc");
+  const locations = [["/some/where \"x\"", undefined], ["/p", "/p 한글"]].map(([cwd, project]) => ({
+    cwd, project: project ?? null, shared: "/data/workspaces/loc", others: "/data/task-workspaces/loc",
+    told: workspaceLocationsPrompt("loc", cwd, project, { attachFile: false }).replace(JSON.stringify(shared), '"/data/workspaces/loc"').replace(JSON.stringify(others), '"/data/task-workspaces/loc"'),
+  }));
   const computed = {
+    personas: bots.map((bot) => ({ bot, persona: botPersona(bot) })),
+    locations,
     speaking: PROVENANCE_PROMPT,
     texts: texts.map((input) => ({ input, soul: soulSystemPrompt(input), about: userProfileSystemPrompt({ aboutMe: input }) })),
     folders: [...folders, ...seeds.map((seed) => ({ "MEMORY.md": seed }))].map((files, at) => {

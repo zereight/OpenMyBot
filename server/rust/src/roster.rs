@@ -250,10 +250,14 @@ impl Roster {
         bot: &str,
         thread: &str,
         cwd: &str,
+        moved: bool,
         text: &str,
         at: u64,
     ) -> Result<(), Error> {
         self.change(data, bot, thread, |_, task| {
+            if moved {
+                task.remove("resumeCursors");
+            }
             for name in ["askedAt", "updatedAt", "lastThreadOrderAt"] {
                 task.put(name, &at);
             }
