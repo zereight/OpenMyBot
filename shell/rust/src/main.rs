@@ -1,15 +1,18 @@
 mod bridge;
+mod bundle;
 mod channel;
 mod computer;
 mod keychain;
 mod links;
+mod menu;
 mod own_window;
 mod safe_storage;
 mod saved_keys;
 mod server;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use rfd::{MessageDialog, MessageLevel};
 use signal_hook::{
     consts::{SIGINT, SIGTERM},
     iterator::Signals,
@@ -45,8 +48,12 @@ struct Args {
     home: PathBuf,
 }
 
-fn args() -> Result<Args, String> {
-    let (mut server, mut ui, mut port, mut node) = (None, None, 8799, PathBuf::from("node"));
+fn args(resources: Option<&Path>) -> Result<Args, String> {
+    let bundled = |name: &str| resources.map(|folder| folder.join(name));
+    let mut server = bundled("server/desktop-entry.mjs");
+    let mut ui = bundled("ui");
+    let mut node = bundled("node").unwrap_or_else(|| PathBuf::from("node"));
+    let mut port = 8799;
     let mut user_data = None;
     let mut given = std::env::args().skip(1);
     while let Some(flag) = given.next() {
@@ -84,11 +91,41 @@ fn args() -> Result<Args, String> {
 
 fn fail(message: String) -> ! {
     eprintln!("omb-shell: {message}");
+    if bundle::resources().is_some() {
+        MessageDialog::new()
+            .set_level(MessageLevel::Error)
+            .set_title("OpenMyBot could not run")
+            .set_description(message)
+            .show();
+    }
     std::process::exit(1)
 }
 
+/// What the desktop app tells its server about the files it ships with. Called before any thread is started.
+fn name_resources(resources: &Path, args: &Args) {
+    let set = [
+        ("OMB_RESOURCES_PATH", resources.to_owned()),
+        ("OMB_SKILLS_DIR", resources.join("skills")),
+        (
+            "OMB_SERVER_COMPILE_CACHE",
+            args.user_data.join("server-compile-cache"),
+        ),
+    ];
+    for (name, value) in set {
+        unsafe { std::env::set_var(name, value) };
+    }
+}
+
 fn main() {
-    let args = args().unwrap_or_else(|message| fail(message));
+    let resources = bundle::resources();
+    let args = args(resources.as_deref()).unwrap_or_else(|message| fail(message));
+    if let Some(resources) = &resources {
+        let log = bundle::log_file(&args.home);
+        if let Err(error) = bundle::print_into(&log) {
+            fail(format!("could not write {}: {error}", log.display()));
+        }
+        name_resources(resources, &args);
+    }
     let event_loop = EventLoopBuilder::<Wake>::with_user_event().build();
 
     let own_window = OwnWindow::default();
@@ -135,6 +172,7 @@ fn main() {
         .wait_until_listening()
         .unwrap_or_else(|message| stop_and_fail(message));
 
+    let menu = menu::install().unwrap_or_else(|error| stop_and_fail(error.to_string()));
     let window = WindowBuilder::new()
         .with_title("OpenMyBot")
         .with_inner_size(LogicalSize::new(1440.0, 900.0))
@@ -196,7 +234,7 @@ fn main() {
     let mut exit_code = 0;
     let answers = event_loop.create_proxy();
     event_loop.run(move |event, _, control_flow| {
-        let _ = (&window, &webview);
+        let _ = (&window, &webview, &menu);
         *control_flow = ControlFlow::Wait;
         match event {
             Event::WindowEvent {

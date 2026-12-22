@@ -12,6 +12,7 @@ aes = "0.8"
 base64 = "0.22"
 cbc = "0.1"
 libc = "0.2"
+muda = { version = "0.17", default-features = false }
 objc2 = "0.6"
 pbkdf2 = "0.12"
 rfd = { version = "0.15", default-features = false }

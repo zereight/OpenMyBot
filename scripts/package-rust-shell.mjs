@@ -1,0 +1,92 @@
+#!/usr/bin/env node
+import { execFileSync } from "node:child_process";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { parse } from "yaml";
+
+const HELP = `Usage: node scripts/package-rust-shell.mjs [--identity <name>] [--dry-run]
+
+Assembles "release/rust-shell/OpenMyBot Rust.app": the Rust shell as the app's program, with the resources
+electron-builder.yml ships and the Node that runs this script, which the app runs its server with. It packages
+what is built and builds nothing. Apple silicon Macs only.
+
+  --identity <name>  Code-signing identity, as 'security find-identity -v -p codesigning' names it. With the same
+                     one every time macOS keeps what you allowed the app. Default: ad-hoc signing.
+  --dry-run          Print what would be copied and change nothing.
+  --help, -h         Show this help.
+
+Prints one JSON object.`;
+
+const { values } = parseArgs({ options: {
+  identity: { type: "string", default: "-" }, "dry-run": { type: "boolean", default: false },
+  help: { type: "boolean", short: "h", default: false },
+} });
+if (values.help) {
+  console.log(HELP);
+  process.exit(0);
+}
+const fail = (error) => {
+  console.error(JSON.stringify({ error }, null, 2));
+  process.exit(1);
+};
+if (process.platform !== "darwin" || process.arch !== "arm64") fail("The Rust shell runs on Apple silicon Macs only.");
+
+const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
+const builder = parse(readFileSync(join(repo, "electron-builder.yml"), "utf8"));
+const { version } = JSON.parse(readFileSync(join(repo, "package.json"), "utf8"));
+const app = join(repo, "release", "rust-shell", "OpenMyBot Rust.app");
+const contents = join(app, "Contents");
+const resources = join(contents, "Resources");
+const shell = join(repo, "shell/rust/target/release/omb-shell");
+const copies = [
+  { from: shell, to: join(contents, "MacOS", "omb-shell") },
+  { from: process.execPath, to: join(resources, "node") },
+  { from: join(dirname(process.execPath), "..", "LICENSE"), to: join(resources, "licenses", "node-LICENSE.txt") },
+  { from: join(repo, "build", "icon.icns"), to: join(resources, "icon.icns") },
+  ...[...builder.extraResources, ...builder.mac.extraResources].map(({ from, to }) => ({
+    from: join(repo, from.replaceAll("${arch}", process.arch)),
+    to: join(resources, to),
+  })),
+];
+const missing = copies.filter(({ from }) => !existsSync(from)).map(({ from }) => from);
+if (missing.length) {
+  fail(`Not built yet: ${missing.join(", ")}. Run 'pnpm package:prepare && pnpm build:speech && pnpm build:pointer && pnpm build:cua && pnpm build:gate && cargo build --release --manifest-path shell/rust/Cargo.toml'.`);
+}
+if (values["dry-run"]) {
+  console.log(JSON.stringify({ dryRun: true, app, copies }, null, 2));
+  process.exit(0);
+}
+
+const text = (value) => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;");
+const plistValue = (value) => Array.isArray(value)
+  ? `<array>${value.map(plistValue).join("")}</array>`
+  : typeof value === "boolean" ? `<${value}/>` : `<string>${text(value)}</string>`;
+const info = {
+  CFBundleName: "OpenMyBot Rust",
+  CFBundleDisplayName: "OpenMyBot Rust",
+  CFBundleIdentifier: "com.openmausbot.rust-shell",
+  CFBundleExecutable: "omb-shell",
+  CFBundleIconFile: "icon.icns",
+  CFBundlePackageType: "APPL",
+  CFBundleShortVersionString: version,
+  CFBundleVersion: version,
+  LSMinimumSystemVersion: "14.0",
+  NSHighResolutionCapable: true,
+  ...builder.mac.extendInfo,
+};
+
+rmSync(app, { recursive: true, force: true });
+for (const { from, to } of copies) {
+  mkdirSync(dirname(to), { recursive: true });
+  cpSync(from, to, { recursive: true, verbatimSymlinks: true });
+}
+chmodSync(join(contents, "MacOS", "omb-shell"), 0o755);
+writeFileSync(join(contents, "Info.plist"), `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>${Object.entries(info).map(([key, value]) => `<key>${key}</key>${plistValue(value)}`).join("")}</dict></plist>
+`);
+execFileSync("codesign", ["--force", "--sign", values.identity, app], { stdio: ["ignore", 2, 2] });
+execFileSync("codesign", ["--verify", "--deep", "--strict", app], { stdio: ["ignore", 2, 2] });
+console.log(JSON.stringify({ app, identity: values.identity, version }, null, 2));

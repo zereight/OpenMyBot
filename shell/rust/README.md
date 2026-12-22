@@ -1,7 +1,7 @@
 # omb-shell
 
 A desktop shell for OpenMyBot in Rust: one window on the system web view (WKWebView through `wry`) around the same
-server and the same built UI. It is not wired into the app or the packaging; the Electron shell is still what ships.
+server and the same built UI. The Electron shell is still what ships.
 Apple silicon Macs only.
 
 ```sh
@@ -18,6 +18,20 @@ cargo run --release --manifest-path shell/rust/Cargo.toml -- --server dist-serve
 | `--user-data <dir>` | The desktop app's own folder, where its saved keys are. Default `~/Library/Application Support/openmausbot`. |
 
 The server reads its data folder from `OMB_DATA_DIR` as always, so the shell opens the same data the app does.
+
+## As an app
+
+```sh
+pnpm package:prepare && pnpm build:speech && pnpm build:pointer && pnpm build:cua && pnpm build:gate
+cargo build --release --manifest-path shell/rust/Cargo.toml
+node scripts/package-rust-shell.mjs --identity "<code-signing identity>"
+```
+
+`release/rust-shell/OpenMyBot Rust.app` opens from Finder. Its program is the shell; in `Contents/Resources` are the
+server, the built UI and what `electron-builder.yml` ships beside them, and the Node that packaged it, which runs the
+server. It needs no options there, and it shares the desktop app's data folder and saved keys, so only one of the two
+can be open. What it and its server print goes to `~/Library/Logs/OpenMyBot Rust/server.log`, and when it cannot start
+it says why in a dialog. The app is not notarized, so it is for the Mac that built it.
 
 ## The port is the shell's
 
