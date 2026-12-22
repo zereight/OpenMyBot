@@ -36,6 +36,20 @@ pub struct Pi {
     private: PathBuf,
 }
 
+pub enum Said<'a> {
+    Text(&'a str),
+    ToolStarted {
+        call: &'a str,
+        name: &'a str,
+        args: Option<&'a Value>,
+    },
+    ToolEnded {
+        call: &'a str,
+        ok: bool,
+        result: Option<&'a Value>,
+    },
+}
+
 #[derive(Default)]
 pub struct Usage {
     pub input: u64,
@@ -234,8 +248,13 @@ impl Pi {
         }
     }
 
-    /// Sends the person's words and reads until the run is over, giving each piece of the answer to `said`.
-    pub fn prompt(&mut self, text: &str, mut said: impl FnMut(&str)) -> Result<Usage, String> {
+    /// Sends the person's words and reads until the run is over, giving each piece of the answer and each tool call
+    /// to `said`, whose error ends the run.
+    pub fn prompt(
+        &mut self,
+        text: &str,
+        mut said: impl FnMut(Said<'_>) -> Result<(), String>,
+    ) -> Result<Usage, String> {
         self.send(&json!({ "type": "prompt", "message": text }))?;
         let mut usage = Usage::default();
         let mut failure = None;
@@ -254,9 +273,19 @@ impl Pi {
                     if event["type"] == "text_delta"
                         && let Some(delta) = event["delta"].as_str()
                     {
-                        said(delta);
+                        said(Said::Text(delta))?;
                     }
                 }
+                "tool_execution_start" => said(Said::ToolStarted {
+                    call: frame["toolCallId"].as_str().unwrap_or_default(),
+                    name: frame["toolName"].as_str().unwrap_or("tool"),
+                    args: frame.get("args"),
+                })?,
+                "tool_execution_end" => said(Said::ToolEnded {
+                    call: frame["toolCallId"].as_str().unwrap_or_default(),
+                    ok: !frame["isError"].as_bool().unwrap_or(false),
+                    result: frame.get("result"),
+                })?,
                 "turn_end" => {
                     let message = &frame["message"];
                     let spent = match &message["usage"] {

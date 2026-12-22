@@ -13,12 +13,13 @@ use serde_json::value::RawValue;
 use serde_json::{Map, Value, json};
 
 use crate::admission::{self, Plan};
-use crate::engine::{self, Usage};
+use crate::engine::{self, Said, Usage};
 use crate::messages::Error;
 use crate::reply::{self, Reply};
 use crate::roster::{Ended, Roster};
 use crate::routes::{Card, Refused, Server};
 use crate::sessions::now;
+use crate::tool_text;
 
 const GRACE: Duration = Duration::from_secs(5);
 
@@ -69,6 +70,18 @@ struct Turn {
     /// The owner's message this answers.
     asked: String,
     plan: Plan,
+}
+
+/// What a run has said that is not yet settled.
+#[derive(Default)]
+struct Heard {
+    /// The words since the last tool call, and the id they stream under, given at the first visible one.
+    words: String,
+    item: Option<String>,
+    /// The last stored answer, which the end of the turn is marked on.
+    answer: Option<String>,
+    /// The stored step of each tool call that has not ended.
+    calls: HashMap<String, (String, Map<String, Value>)>,
 }
 
 fn row(role: &str, kind: &str, parent: Option<&str>) -> Map<String, Value> {
@@ -191,7 +204,7 @@ impl Server {
         roster.start_turn(&self.data, id, thread, &cwd, text, at)?;
         let stored = self.messages.append(thread, &message)?;
         self.said(thread, &stored);
-        self.mark(thread, &turn.asked, "requestPending", true)?;
+        self.mark(thread, &turn.asked, &[("requestPending", true.into())])?;
         let answer = self.messages.message(thread, &turn.asked)?;
         let answer =
             RawValue::from_string(answer.expect("it was just stored")).map_err(Error::Json)?;
@@ -249,8 +262,8 @@ impl Server {
             .tell(&json!({ "kind": "message", "threadId": thread, "message": message }));
     }
 
-    fn mark(&self, thread: &str, id: &str, name: &'static str, value: bool) -> Result<(), Error> {
-        let message = self.messages.mark(thread, id, name, value)?;
+    fn mark(&self, thread: &str, id: &str, members: &[(&'static str, Value)]) -> Result<(), Error> {
+        let message = self.messages.mark(thread, id, members)?;
         self.events.tell(
             &json!({ "kind": "message.patch", "threadId": thread, "message": message.shown }),
         );
@@ -282,18 +295,16 @@ impl Server {
     /// Runs the engine to the end and stores what came of it.
     fn run(&self, turn: Turn) {
         self.runtime(&turn, "turn.started", json!({}));
-        let item = format!("text-{}", engine::uuid());
-        let mut answer = String::new();
+        let mut heard = Heard::default();
         let mut session = None;
-        let outcome = self.ask(&turn, &item, &mut answer, &mut session);
+        let outcome = self.ask(&turn, &mut heard, &mut session);
         let stopped = self
             .turns
             .state()
             .running
             .get(&turn.thread)
             .is_none_or(|running| running.stopped);
-        if let Err(error) = self.settle(&turn, &item, &answer, session.as_deref(), outcome, stopped)
-        {
+        if let Err(error) = self.settle(&turn, heard, session.as_deref(), outcome, stopped) {
             eprintln!("omb-server: storing the turn of {}: {error}", turn.thread);
             let mut roster = self.roster.write().unwrap_or_else(PoisonError::into_inner);
             roster.work(&turn.bot, &turn.thread, false);
@@ -304,8 +315,7 @@ impl Server {
     fn ask(
         &self,
         turn: &Turn,
-        item: &str,
-        answer: &mut String,
+        heard: &mut Heard,
         session: &mut Option<String>,
     ) -> Result<Usage, String> {
         let launch = &turn.plan.launch;
@@ -337,13 +347,9 @@ impl Server {
                 .and_then(|stored| serde_json::from_str::<Value>(&stored).ok())
                 .and_then(|stored| stored["text"].as_str().map(str::to_owned))
                 .ok_or("the message to answer is gone")?;
-            pi.prompt(&text, |delta| {
-                answer.push_str(delta);
-                self.runtime(
-                    turn,
-                    "content.delta",
-                    json!({ "streamKind": "assistant_text", "delta": delta, "itemId": item }),
-                );
+            pi.prompt(&text, |said| {
+                self.hear(turn, heard, said)
+                    .map_err(|error| format!("the turn could not be stored: {error}"))
             })
         })();
         if let Some(running) = self.turns.state().running.get_mut(&turn.thread) {
@@ -353,11 +359,100 @@ impl Server {
         done
     }
 
+    fn hear(&self, turn: &Turn, heard: &mut Heard, said: Said<'_>) -> Result<(), Error> {
+        match said {
+            Said::Text(delta) => {
+                heard.words.push_str(delta);
+                if heard.item.is_none() && delta.trim().is_empty() {
+                    return Ok(());
+                }
+                let item = heard
+                    .item
+                    .get_or_insert_with(|| format!("text-{}", engine::uuid()));
+                self.runtime(
+                    turn,
+                    "content.delta",
+                    json!({ "streamKind": "assistant_text", "delta": delta, "itemId": item }),
+                );
+            }
+            Said::ToolStarted { call, name, args } => {
+                self.keep_words(turn, heard)?;
+                let name: String = name.chars().take(80).collect();
+                let mut tool = Map::new();
+                tool.insert("name".into(), tool_text::redact(&name).into());
+                if let Some(spoken) = tool_text::spoken(&name) {
+                    tool.insert("spoken".into(), spoken.into());
+                }
+                let mut event = json!({ "itemType": "tool", "itemId": call, "title": name });
+                if let Some(summary) = args.and_then(tool_text::command_summary) {
+                    tool.insert("summary".into(), tool_text::redact(&summary).into());
+                    event["summary"] = summary.into();
+                }
+                if let Some(input) = args.and_then(tool_text::preview) {
+                    tool.insert("input".into(), input.as_str().into());
+                    event["input"] = input.into();
+                }
+                tool.insert("itemId".into(), call.into());
+                self.runtime(turn, "item.started", event);
+                let parent = self.messages.standing(&turn.thread)?;
+                let mut message = row("bot", "activity", parent.as_deref());
+                message.insert("tool".into(), tool.clone().into());
+                message.insert("turnId".into(), turn.id.as_str().into());
+                message.insert("requestMessageId".into(), turn.asked.as_str().into());
+                let id = message["id"].as_str().expect("a row has an id").to_owned();
+                let stored = self.messages.append(&turn.thread, &message)?;
+                self.said(&turn.thread, &stored);
+                heard.calls.insert(call.to_owned(), (id, tool));
+            }
+            Said::ToolEnded { call, ok, result } => {
+                let output = result.and_then(tool_text::preview);
+                let mut event = json!({ "itemType": "tool", "itemId": call, "ok": ok });
+                if let Some(output) = &output {
+                    event["output"] = output.as_str().into();
+                }
+                self.runtime(turn, "item.completed", event);
+                if let Some((id, mut tool)) = heard.calls.remove(call) {
+                    tool.insert("ok".into(), ok.into());
+                    if let Some(output) = output {
+                        tool.insert("output".into(), output.into());
+                    }
+                    self.mark(&turn.thread, &id, &[("tool", tool.into())])?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Stores the words said so far as a message of their own.
+    fn keep_words(&self, turn: &Turn, heard: &mut Heard) -> Result<(), Error> {
+        let words = std::mem::take(&mut heard.words);
+        let item = heard.item.take();
+        if words.trim().is_empty() {
+            return Ok(());
+        }
+        let item = item.unwrap_or_else(|| format!("text-{}", engine::uuid()));
+        let words = tool_text::redact(&words);
+        self.runtime(
+            turn,
+            "item.completed",
+            json!({ "itemType": "assistant_text", "text": words, "itemId": item }),
+        );
+        let parent = self.messages.standing(&turn.thread)?;
+        let mut message = row("bot", "text", parent.as_deref());
+        message.insert("text".into(), words.into());
+        message.insert("turnId".into(), turn.id.as_str().into());
+        message.insert("itemId".into(), item.into());
+        message.insert("requestMessageId".into(), turn.asked.as_str().into());
+        heard.answer = message["id"].as_str().map(str::to_owned);
+        let stored = self.messages.append(&turn.thread, &message)?;
+        self.said(&turn.thread, &stored);
+        Ok(())
+    }
+
     fn settle(
         &self,
         turn: &Turn,
-        item: &str,
-        answer: &str,
+        mut heard: Heard,
         session: Option<&str>,
         outcome: Result<Usage, String>,
         stopped: bool,
@@ -365,45 +460,33 @@ impl Server {
         let thread = turn.thread.as_str();
         let mut roster = self.roster.write().unwrap_or_else(PoisonError::into_inner);
         let succeeded = outcome.is_ok() && !stopped;
-        let add = |mut message: Map<String, Value>, item: Option<&str>| -> Result<(), Error> {
+        self.keep_words(turn, &mut heard)?;
+        if let Some(answer) = &heard.answer {
+            let ended = [
+                ("turnTerminal", true.into()),
+                ("turnCompletedAt", (now() as u64).into()),
+            ];
+            self.mark(thread, answer, &ended)?;
+            self.mark(thread, answer, &[("turnSucceeded", succeeded.into())])?;
+        }
+        if let Err(why) = &outcome
+            && !stopped
+        {
+            let parent = self.messages.standing(thread)?;
+            let mut message = row("bot", "activity", parent.as_deref());
+            message.insert(
+                "tool".into(),
+                json!({ "name": tool_text::redact(&format!("error: {why}")), "ok": false }),
+            );
             message.insert("turnId".into(), turn.id.as_str().into());
-            if let Some(item) = item {
-                message.insert("itemId".into(), item.into());
-            }
             message.insert("requestMessageId".into(), turn.asked.as_str().into());
             message.insert("turnTerminal".into(), true.into());
             message.insert("turnCompletedAt".into(), (now() as u64).into());
             message.insert("turnSucceeded".into(), succeeded.into());
             let stored = self.messages.append(thread, &message)?;
             self.said(thread, &stored);
-            Ok(())
-        };
-        if !answer.is_empty() {
-            self.runtime(
-                turn,
-                "item.completed",
-                json!({ "itemType": "assistant_text", "text": answer, "itemId": item }),
-            );
-            let mut message = row("bot", "text", Some(&turn.asked));
-            message.insert("text".into(), answer.into());
-            add(message, Some(item))?;
         }
-        if let Err(why) = &outcome
-            && !stopped
-        {
-            let under = if answer.is_empty() {
-                Some(turn.asked.clone())
-            } else {
-                self.messages.standing(thread)?
-            };
-            let mut message = row("bot", "activity", under.as_deref());
-            message.insert(
-                "tool".into(),
-                json!({ "name": format!("error: {why}"), "ok": false }),
-            );
-            add(message, None)?;
-        }
-        self.mark(thread, &turn.asked, "requestPending", false)?;
+        self.mark(thread, &turn.asked, &[("requestPending", false.into())])?;
         let usage = outcome
             .as_ref()
             .ok()

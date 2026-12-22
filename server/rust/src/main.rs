@@ -17,6 +17,7 @@ mod roster;
 mod routes;
 mod sessions;
 mod stored;
+mod tool_text;
 mod turns;
 
 use std::convert::Infallible;

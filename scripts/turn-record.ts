@@ -12,7 +12,7 @@ import { removeTempDir, waitForExit } from "../server/testing/cleanup.ts";
 import { freePortBlock } from "../server/testing/ports.ts";
 import { verificationServerEnvironment } from "./control-omb.ts";
 
-const HELP = `Usage: node scripts/turn-record.ts [--rust <binary>] [--out <file>]
+const HELP = `Usage: node scripts/turn-record.ts [--rust <binary>] [--tools <file>] [--out <file>]
 
 Runs one Pi turn on the Node server, or on omb-server, against a fake pi, in a throwaway data folder, and prints everything the turn left
 behind as JSON: the answer to the request, the events a window hears, the changed files and database rows, and what pi
@@ -20,12 +20,13 @@ was started with and told. Ids and times are numbered or blanked, so two runs pr
 this work over has to print it too.
 
   --rust <binary>  Send the message to this omb-server, on the folder the Node server made.
+  --tools <file>   Have the fake pi make these tool calls first: a JSON list of {name, args, result?, isError?}.
   --out <file>     Write the JSON here instead of printing it.
   --help, -h       Show this help.
 
 Exits 1 and keeps the folder when the turn does not finish.`;
 
-const { values } = parseArgs({ options: { rust: { type: "string" }, out: { type: "string" }, help: { type: "boolean", short: "h", default: false } } });
+const { values } = parseArgs({ options: { rust: { type: "string" }, tools: { type: "string" }, out: { type: "string" }, help: { type: "boolean", short: "h", default: false } } });
 if (values.help) {
   console.log(HELP);
   process.exit(0);
@@ -37,9 +38,10 @@ const home = join(scratch, "home");
 const dump = join(scratch, "pi-dump.jsonl");
 const MODEL = { instanceId: "pi", model: "ollama-cloud/glm-5.2" };
 mkdirSync(join(home, "tmp"), { recursive: true });
+const tools = values.tools ? { FAKE_PI_MODE: "tooluse", FAKE_PI_TOOLS: readFileSync(values.tools, "utf8") } : {};
 writeFileSync(join(home, "config.json"), JSON.stringify({ instances: { pi: {
   driver: "piAgent", displayName: "Fake pi",
-  config: { cli: join(ROOT, "server/testing/fake-pi-cli.ts") }, environment: { FAKE_PI_DUMP: dump },
+  config: { cli: join(ROOT, "server/testing/fake-pi-cli.ts") }, environment: { FAKE_PI_DUMP: dump, ...tools },
 } } }));
 
 async function until(what: string, done: () => boolean | Promise<boolean>): Promise<void> {

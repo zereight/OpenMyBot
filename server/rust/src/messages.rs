@@ -292,15 +292,16 @@ impl Messages {
         &self,
         thread: &str,
         id: &str,
-        name: &'static str,
-        value: bool,
+        members: &[(&'static str, Value)],
     ) -> Result<Message, Error> {
         self.write(|database| {
             let mut row = Reading { database, thread }
                 .one(id)?
                 .expect("the caller stored the message");
             let mut message: Fields = serde_json::from_str(&row.json)?;
-            message.put(name, &value);
+            for (name, value) in members {
+                message.put(name, value);
+            }
             row.json = serde_json::to_string(&message)?;
             database
                 .prepare_cached("UPDATE messages SET json = ? WHERE thread_id = ? AND id = ?")?

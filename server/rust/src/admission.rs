@@ -93,6 +93,14 @@ fn full(value: &Value, what: &str) -> Result<(), String> {
     }
 }
 
+/// What the Node server masks by value, which this server cannot open.
+const HELD: [&str; 4] = [
+    "logins.json.enc",
+    "member-secrets.json.enc",
+    "email.json.enc",
+    "boat-sign-in.json",
+];
+
 /// `bot` as bots.json has it; `spoken` whether someone already wrote in the conversation.
 pub fn plan(data: &Path, bot: &Value, thread: &str, spoken: bool) -> Result<Plan, String> {
     only(bot, &BOT, "the bot")?;
@@ -118,6 +126,14 @@ pub fn plan(data: &Path, bot: &Value, thread: &str, spoken: bool) -> Result<Plan
 
     let config = json(data, "config.json")?;
     only(&config, &CONFIG, "config.json")?;
+    if let Some(held) = HELD.iter().find(|name| data.join(name).exists()) {
+        return Err(format!(
+            "{held} holds secrets to keep out of conversations, and omb-server cannot read it yet"
+        ));
+    }
+    if std::env::var_os("OMB_BOAT_SIGN_IN").is_some() {
+        return Err("a Boat sign-in is held, which omb-server does not mask yet".into());
+    }
     let entry = &config["instances"][instance];
     only(entry, &INSTANCE, "the engine")?;
     if entry["driver"] != "piAgent" {
@@ -245,5 +261,15 @@ mod tests {
         limited["instances"]["pi"]["config"] = json!({ "fullAuto": true });
         assert!(refusal(&limited, &bot(), false).is_some());
         assert!(refusal(&config(), &bot(), true).is_some());
+    }
+
+    #[test]
+    fn a_folder_holding_secrets_runs_no_turn() {
+        for name in HELD {
+            let data = folder(&config());
+            std::fs::write(data.join(name), "x").unwrap();
+            assert!(plan(&data, &bot(), "t", false).is_err(), "{name}");
+            std::fs::remove_dir_all(data).unwrap();
+        }
     }
 }
