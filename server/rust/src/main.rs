@@ -14,6 +14,7 @@ mod inbox;
 mod lease;
 mod leftovers;
 mod limits;
+mod lines;
 mod main_thread;
 mod messages;
 mod new_bot;

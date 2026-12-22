@@ -1,0 +1,78 @@
+{
+ "de": {
+  "server.notify.done": "{who} ist fertig",
+  "server.notify.question": "{who} hat eine Frage"
+ },
+ "en": {
+  "server.notify.done": "{who} finished",
+  "server.notify.question": "{who} has a question"
+ },
+ "es": {
+  "server.notify.done": "{who} terminó",
+  "server.notify.question": "{who} tiene una pregunta"
+ },
+ "fa": {
+  "server.notify.done": "{who} تمام شد",
+  "server.notify.question": "{who} سؤالی دارد"
+ },
+ "fr": {
+  "server.notify.done": "{who} a terminé",
+  "server.notify.question": "{who} a une question"
+ },
+ "hi": {
+  "server.notify.done": "{who} ने काम पूरा किया",
+  "server.notify.question": "{who} का एक सवाल है"
+ },
+ "id": {
+  "server.notify.done": "{who} selesai",
+  "server.notify.question": "{who} punya pertanyaan"
+ },
+ "it": {
+  "server.notify.done": "{who} ha finito",
+  "server.notify.question": "{who} ha una domanda"
+ },
+ "ja": {
+  "server.notify.done": "{who} が完了しました",
+  "server.notify.question": "{who} から質問があります"
+ },
+ "ko": {
+  "server.notify.done": "{who}이(가) 작업을 마쳤어요",
+  "server.notify.question": "{who}에게 질문이 있어요"
+ },
+ "pl": {
+  "server.notify.done": "{who} skończył",
+  "server.notify.question": "{who} ma pytanie"
+ },
+ "pt-br": {
+  "server.notify.done": "{who} terminou",
+  "server.notify.question": "{who} tem uma pergunta"
+ },
+ "ru": {
+  "server.notify.done": "{who} закончил",
+  "server.notify.question": "У бота {who} есть вопрос"
+ },
+ "th": {
+  "server.notify.done": "{who} ทำงานเสร็จแล้ว",
+  "server.notify.question": "{who} มีคำถาม"
+ },
+ "tr": {
+  "server.notify.done": "{who} işini bitirdi",
+  "server.notify.question": "{who} bir soru soruyor"
+ },
+ "uk": {
+  "server.notify.done": "{who} завершив",
+  "server.notify.question": "У бота {who} є запитання"
+ },
+ "vi": {
+  "server.notify.done": "{who} đã xong",
+  "server.notify.question": "{who} có một câu hỏi"
+ },
+ "zh-tw": {
+  "server.notify.done": "{who} 已完成",
+  "server.notify.question": "{who} 有一個問題"
+ },
+ "zh": {
+  "server.notify.done": "{who} 已完成",
+  "server.notify.question": "{who} 有一个问题"
+ }
+}

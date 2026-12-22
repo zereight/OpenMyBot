@@ -19,6 +19,7 @@ use crate::engine::{self, Said, Steered, Steering, Usage};
 use crate::followups::{self, Waiting};
 use crate::history;
 use crate::messages::Error;
+use crate::notifications::News;
 use crate::prompt;
 use crate::questions::{self, Question};
 use crate::replies;
@@ -143,6 +144,7 @@ struct Heard {
     item: Option<String>,
     /// The last stored answer, which the end of the turn is marked on.
     answer: Option<String>,
+    said: Option<String>,
     /// The stored step of each tool call that has not ended.
     calls: HashMap<String, (String, Map<String, Value>)>,
 }
@@ -1034,6 +1036,7 @@ impl Server {
 
     fn show_question(&self, turn: &Turn, request: &str, question: Question) -> Result<(), Error> {
         let (options, questions) = (json!(question.labels()), question.questions());
+        let asked = question.text.clone();
         let mut event = json!({
             "requestId": request,
             "requestType": "question",
@@ -1070,7 +1073,8 @@ impl Server {
         self.tell_line(&turn.thread, message, None)?;
         roster.ask(&turn.bot, &turn.thread, true);
         let bot = roster.bot(&turn.bot).expect("a bot at work is not deleted");
-        self.tell_thread(bot, &turn.thread)
+        self.tell_thread(bot, &turn.thread)?;
+        self.notify(News::Question, bot, &turn.thread, &asked)
     }
 
     /// The one question the turn waits on, when the owner's words answer it as a tap on the card would (`typed` in
@@ -1382,7 +1386,8 @@ impl Server {
             json!({ "itemType": "assistant_text", "text": words, "itemId": item }),
         );
         let mut message = row("bot", "text", None);
-        message.insert("text".into(), words.into());
+        message.insert("text".into(), words.as_str().into());
+        heard.said = Some(words);
         message.insert("turnId".into(), turn.id.as_str().into());
         message.insert("itemId".into(), item.into());
         message.insert("requestMessageId".into(), turn.asked.as_str().into());
@@ -1461,10 +1466,16 @@ impl Server {
             "turn.completed",
             json!({ "ok": succeeded, "stopReason": stop }),
         );
-        self.tell_thread(
-            roster.bot(&turn.bot).expect("a change keeps the bot"),
-            thread,
-        )
+        let bot = roster.bot(&turn.bot).expect("a change keeps the bot");
+        self.tell_thread(bot, thread)?;
+        let goes_on = self
+            .waiting()?
+            .iter()
+            .any(|one| one.thread == thread && one.is_owners());
+        match heard.said {
+            Some(said) if !goes_on => self.notify(News::Done, bot, thread, &said),
+            _ => Ok(()),
+        }
     }
 }
 
