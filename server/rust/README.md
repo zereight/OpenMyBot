@@ -43,6 +43,14 @@ node scripts/server-parity.mjs --data <the copy> --node <port> --rust <port>
 
 `--tokens` adds signed-in requests and `--pages` the app's files. It compares status, content type and body byte for byte, and names what it leaves out (`leftOut`). A route counts as ported when this finds no difference.
 
+## One turn, as Node runs it
+
+```sh
+node scripts/turn-record.ts --out turn.json
+```
+
+It starts the Node server on a throwaway folder with a fake pi, sends one message, and writes down the answer, the events a window hears, the changed files and database rows, and what pi was started with and told. Ids and times are numbered or blanked, so two runs write the same bytes. Step 1 below is done when the Rust server's turn writes the same file; the tool runs only the Node server until then. It leaves out what belongs to a process and not to the turn: `UNCOMPARED` names those files.
+
 ## What is left
 
 15 of about 700 routes answer, and no bot runs here. The app cannot start this server until the third step below is done, and nothing is saved by starting it sooner: Node's 200 MB of loaded code goes only when Node does.
