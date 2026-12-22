@@ -1,0 +1,328 @@
+//! `GET /api/config` and `GET /api/instances` for an app that runs Pi alone (`configStatus` in server/index.ts and
+//! `describe` in server/harness/registry.ts). Security: a feature this server does not have is told as off, whatever
+//! `config.json` holds, and no key it holds is read out.
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use hyper::StatusCode;
+use serde_json::{Map, Value, json};
+
+use crate::reply::{self, Reply};
+use crate::stored;
+
+const DEFAULTS: &str = include_str!("pi_config.json");
+const EFFORTS: [&str; 6] = ["none", "low", "medium", "high", "xhigh", "max"];
+const INSTALL: &str = "npm install -g @earendil-works/pi-coding-agent";
+const VERSION_WAIT: Duration = Duration::from_secs(8);
+
+fn config_file(data: &Path) -> Result<Value, String> {
+    match stored::read(data, "config.json").map_err(|error| error.to_string())? {
+        Some(text) => stored::lossy(&text).map_err(|error| error.to_string()),
+        None => Ok(json!({})),
+    }
+}
+
+fn managed(data: &Path) -> Option<&'static str> {
+    if std::env::var_os("OMB_CLOUD_ROLE").is_some() {
+        return Some("a cloud server's settings are not ported to omb-server");
+    }
+    data.join("managed-policy.json")
+        .exists()
+        .then_some("an organisation's settings are not ported to omb-server")
+}
+
+fn status(config: &Value, off_the_grid: bool, do_not_track: bool) -> Value {
+    let mut out: Value = serde_json::from_str(DEFAULTS).expect("the defaults are JSON");
+    for name in ["language", "computerName", "everyBotRules"] {
+        if config[name].is_string() {
+            out[name] = config[name].clone();
+        }
+    }
+    let text = |value: &Value| value.as_str().map(str::to_owned);
+    for name in ["name", "email", "aboutMe"] {
+        if let Some(set) = text(&config["profile"][name]) {
+            out["profile"][name] = set.into();
+        }
+    }
+    if let Some(avatar) = text(&config["profile"]["avatarUrl"]).filter(|url| !url.is_empty()) {
+        out["profile"]["avatarUrl"] = avatar.into();
+    }
+    let onboarding = &config["onboarding"];
+    for name in ["completedAt", "version", "reelSeen", "hintsSeen"] {
+        if !onboarding[name].is_null() {
+            out["onboarding"][name] = onboarding[name].clone();
+        }
+    }
+    if text(&onboarding["firstTurnAt"]).is_some_and(|at| !at.is_empty()) {
+        out["onboarding"]["firstTurnAt"] = onboarding["firstTurnAt"].clone();
+    }
+    for name in ["monthlyUsd", "warnAtPercent"] {
+        if config["budgets"][name].is_number() {
+            out["budgets"][name] = config["budgets"][name].clone();
+        }
+    }
+    for (group, name) in [
+        ("billing", "currency"),
+        ("billing", "prices"),
+        ("decisions", "retentionDays"),
+        ("safetyFloor", "enabled"),
+        ("threads", "maxConcurrentPerBot"),
+        ("threads", "autoArchive"),
+        ("threads", "questionNudge"),
+        ("features", "showToolCalls"),
+        ("features", "threadTabs"),
+        ("features", "suggestedReplies"),
+        ("features", "promotions"),
+        ("features", "pointAndAsk"),
+    ] {
+        if !config[group][name].is_null() {
+            out[group][name] = config[group][name].clone();
+        }
+    }
+    for (switch, name) in [
+        ("autoArchive", "autoArchiveDays"),
+        ("questionNudge", "questionNudgeMinutes"),
+    ] {
+        if config["threads"][switch] != false && config["threads"][name].is_u64() {
+            out["threads"][name] = config["threads"][name].clone();
+        }
+    }
+    for name in ["eventLogMaxBytes", "eventLogRetentionDays"] {
+        if config["threads"][name].is_u64() {
+            out["threads"][name] = config["threads"][name].clone();
+        }
+    }
+    if let Some(effort) = text(&config["newBots"]["effort"]) {
+        out["newBots"] = json!({ "effort": effort });
+    }
+    let saved = &config["privacy"];
+    let grid = off_the_grid || saved["offTheGrid"] == true;
+    let usage = saved["usageData"] != false;
+    let checkin = saved["dailyCheckin"] != false;
+    out["privacy"] = json!({
+        "offTheGrid": grid,
+        "usageDataChoice": usage,
+        "dailyCheckinChoice": checkin,
+        "usageData": usage && !grid && !do_not_track,
+        "dailyCheckin": checkin && !grid,
+    });
+    if off_the_grid {
+        out["privacy"]["offTheGridForcedBy"] = "OMB_OFF_THE_GRID".into();
+    }
+    out
+}
+
+pub fn config(data: &Path) -> Reply {
+    if let Some(why) = managed(data) {
+        return reply::error(StatusCode::NOT_IMPLEMENTED, why);
+    }
+    let set = |name: &str| std::env::var(name).is_ok_and(|value| value == "1");
+    match config_file(data) {
+        Ok(config) => reply::json(
+            StatusCode::OK,
+            &status(&config, set("OMB_OFF_THE_GRID"), set("DO_NOT_TRACK")),
+        ),
+        Err(why) => reply::error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("config.json: {why}"),
+        ),
+    }
+}
+
+fn on_path(name: &str) -> Vec<String> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path)
+        .map(|folder| folder.join(name))
+        .filter(|file| file.exists())
+        .map(|file| file.to_string_lossy().into_owned())
+        .collect()
+}
+
+fn version(cli: &str, environment: Option<&Map<String, Value>>) -> Option<String> {
+    let mut command = Command::new(cli);
+    command
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    for (name, value) in environment.into_iter().flatten() {
+        if let Some(value) = value.as_str() {
+            command.env(name, value);
+        }
+    }
+    let mut child = command.spawn().ok()?;
+    let started = Instant::now();
+    while child.try_wait().ok()?.is_none() {
+        if started.elapsed() > VERSION_WAIT {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let mut said = String::new();
+    child.stdout.take()?.read_to_string(&mut said).ok()?;
+    Some(said.trim().to_owned()).filter(|said| !said.is_empty())
+}
+
+fn models(data: &Path, instance: &str) -> Value {
+    let plain = !instance.is_empty()
+        && instance
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c));
+    let cache: PathBuf = data
+        .join("providers/engine-models")
+        .join(format!("{instance}.json"));
+    let read = plain
+        .then(|| std::fs::read_to_string(cache).ok())
+        .flatten()
+        .and_then(|text| stored::lossy::<Value>(&text).ok());
+    match read {
+        Some(list) if list["default"].is_string() && list["options"].is_array() => {
+            json!({ "default": list["default"], "options": list["options"] })
+        }
+        _ => json!({ "default": "", "options": [] }),
+    }
+}
+
+fn instance(data: &Path, id: &str, entry: &Value) -> Value {
+    let cli = entry["config"]["cli"]
+        .as_str()
+        .map(str::trim)
+        .filter(|cli| !cli.is_empty());
+    let run = cli.unwrap_or("pi");
+    let snapshot = match version(run, entry["environment"].as_object()) {
+        Some(version) => json!({ "state": "available", "version": version, "authenticated": true }),
+        None => json!({
+            "state": "unavailable",
+            "reason": format!("`{run}` CLI not found"),
+            "reasonCode": { "code": "cli-not-found", "params": { "cli": run } },
+        }),
+    };
+    let mut out = json!({
+        "instanceId": id,
+        "driverKind": "piAgent",
+        "displayName": entry["displayName"].as_str().unwrap_or("pi"),
+        "snapshot": snapshot,
+        "models": models(data, id),
+        "capabilities": {
+            "computerMcp": false,
+            "agentsMcp": false,
+            "composioMcp": false,
+            "phoneMcp": false,
+            "deviceMcp": false,
+            "dataMcp": false,
+            "emailMcp": false,
+            "browserMcp": false,
+            "images": false,
+            "nativeImageInput": false,
+            "effortLevels": EFFORTS,
+            "modelVariants": false,
+            "queueing": false,
+            "steerImages": false,
+            "localComputerMcp": false,
+            "approvalReview": false,
+            "backgroundText": false,
+        },
+        "access": entry["access"].as_str().unwrap_or("custom"),
+        "install": {
+            "command": { "darwin": INSTALL, "linux": INSTALL, "win32": INSTALL },
+            "needsNode": true,
+            "docsUrl": "https://pi.dev",
+            "platform": if cfg!(target_os = "macos") { "darwin" } else { "linux" },
+        },
+        "cliDefault": "pi",
+        "cliCandidates": on_path("pi"),
+    });
+    if let Some(cli) = entry["config"]["cli"].as_str() {
+        out["cli"] = cli.into();
+    }
+    if entry["enabled"].is_boolean() {
+        out["enabled"] = entry["enabled"].clone();
+    }
+    out
+}
+
+pub fn instances(data: &Path) -> Reply {
+    if let Some(why) = managed(data) {
+        return reply::error(StatusCode::NOT_IMPLEMENTED, why);
+    }
+    let config = match config_file(data) {
+        Ok(config) => config,
+        Err(why) => {
+            return reply::error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("config.json: {why}"),
+            );
+        }
+    };
+    let mut entries = config["instances"].as_object().cloned().unwrap_or_default();
+    entries
+        .entry("pi")
+        .or_insert_with(|| json!({ "driver": "piAgent" }));
+    let shown: Vec<Value> = entries
+        .iter()
+        .filter(|(_, entry)| entry["driver"] == "piAgent" && entry["hidden"] != true)
+        .map(|(id, entry)| instance(data, id, entry))
+        .collect();
+    reply::json(
+        StatusCode::OK,
+        &json!({ "instances": shown, "claudeSignIn": "in-app" }),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_the_person_set_reads_as_the_node_server_tells_it() {
+        let case: Value = serde_json::from_str(include_str!("pi_config.vectors.json"))
+            .expect("the vectors are JSON");
+        let ours = status(&case["config"], false, false);
+        for name in [
+            "language",
+            "computerName",
+            "everyBotRules",
+            "profile",
+            "onboarding",
+            "billing",
+            "budgets",
+            "decisions",
+            "safetyFloor",
+            "privacy",
+            "threads",
+            "newBots",
+        ] {
+            assert_eq!(ours[name], case["node"][name], "{name}");
+        }
+        for name in [
+            "showToolCalls",
+            "threadTabs",
+            "suggestedReplies",
+            "promotions",
+            "pointAndAsk",
+        ] {
+            assert_eq!(
+                ours["features"][name], case["node"]["features"][name],
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_saved_key_or_a_dropped_feature_is_never_told_as_on() {
+        let config = json!({
+            "openai": { "key": "sk-held-secret" },
+            "features": { "browser": true, "sharedComputers": true },
+        });
+        let ours = status(&config, false, false);
+        assert!(!ours.to_string().contains("sk-held-secret"));
+        assert_eq!(ours["openai"], json!({ "configured": false }));
+        assert_eq!(ours["features"]["browser"], false);
+        assert_eq!(ours["features"]["sharedComputers"], false);
+    }
+}

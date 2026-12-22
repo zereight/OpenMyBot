@@ -15,6 +15,7 @@ mod notes;
 mod notifications;
 mod pages;
 mod peer;
+mod pi_app;
 mod prompt;
 mod reactions;
 mod reply;

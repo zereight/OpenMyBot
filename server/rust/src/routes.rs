@@ -22,6 +22,7 @@ use crate::fields::Fields;
 use crate::messages::{Error, Messages, Page, Place, Reaction};
 use crate::notifications;
 use crate::pages::Pages;
+use crate::pi_app;
 use crate::reactions;
 use crate::reply::{self, Reply};
 use crate::roster::{Bot, Roster};
@@ -160,6 +161,8 @@ impl Server {
             Route::Brand => Ok(startup::brand(&self.data)),
             Route::LiveCall => Ok(startup::live_call()),
             Route::Theme => Ok(startup::theme(&self.data)),
+            Route::Config => Ok(pi_app::config(&self.data)),
+            Route::Instances => Ok(pi_app::instances(&self.data)),
             Route::Webhooks => automations::webhooks(&self.data)
                 .map(|listing| reply::json(StatusCode::OK, &listing))
                 .map_err(Refused::Failed),
@@ -817,6 +820,8 @@ enum Route {
     Brand,
     LiveCall,
     Theme,
+    Config,
+    Instances,
     ReadAll,
     ReadOne(String),
     Clear,
@@ -849,6 +854,8 @@ impl Route {
             "/api/brand" => return Some(Self::Brand),
             "/api/live/call" => return Some(Self::LiveCall),
             "/api/themes/active" => return Some(Self::Theme),
+            "/api/config" => return Some(Self::Config),
+            "/api/instances" => return Some(Self::Instances),
             _ => {}
         }
         if let Some(id) = path.strip_prefix("/api/bots/") {
