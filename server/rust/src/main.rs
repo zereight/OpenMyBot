@@ -21,6 +21,7 @@ mod reply;
 mod roster;
 mod routes;
 mod sessions;
+mod startup;
 mod stored;
 mod tool_text;
 mod turns;
@@ -119,6 +120,7 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
             cookie_name: cookie_name(arguments.port, environment.trim()),
         },
         events: Events::new(),
+        environment: environment.trim().to_owned(),
         data: std::path::absolute(&arguments.data).map_err(|error| error.to_string())?,
         pi_extension: arguments.pi_extension.clone(),
         last_reaction: AtomicU64::new(0),

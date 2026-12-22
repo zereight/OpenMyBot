@@ -23,6 +23,7 @@ server/rust/target/release/omb-server --data <copy of a data folder> --port 3882
 | `POST /api/threads/:id/messages/:id/reactions` | ported where the reaction is only noted; answered only with `--own`. A thumbs up on a bot's message, or a thumbs down on an open card, is an answer a bot must act on: 501, with nothing stored |
 | `POST /api/bots/:id/messages` (`text`, `threadId`, `sendId`) | one Pi turn for a bot with no limits set (below); answered only with `--own`. A second message while it answers is 409 |
 | `POST /api/bots/:id/interrupt` | ported: stops the turn; answered only with `--own` |
+| `GET /api/auth/session`, `/api/brand`, `/api/live/call`, `/api/themes/active` | ported for a local program; a signed-in device's session, a brand file and a worn theme answer 501 |
 | Every other route | answers 501 naming itself |
 
 - **Who may ask:** a local program, or the owner's own signed-in device by its cookie or bearer token, judged as `resolveRequestAuth` (`server/request-auth.ts`) does without a desktop token. `sessions.json` is read once at start: no session is opened, renewed or ended here, and its last use is not written. It listens on 127.0.0.1 only.

@@ -26,6 +26,7 @@ use crate::reactions;
 use crate::reply::{self, Reply};
 use crate::roster::{Bot, Roster};
 use crate::sessions::now;
+use crate::startup;
 use crate::stored::Text;
 use crate::turns::Turns;
 
@@ -36,6 +37,7 @@ const BODY_MAX: usize = 1_000_000;
 pub struct Server {
     pub gate: Gate,
     pub data: PathBuf,
+    pub environment: String,
     pub pi_extension: Option<PathBuf>,
     pub events: Events,
     pub last_reaction: AtomicU64,
@@ -128,6 +130,9 @@ impl Server {
                 .expect("a writing task neither panics nor is cancelled");
         }
         if let Some(route) = Route::of(&method, url.path()) {
+            if let Route::Session = route {
+                return startup::session(&self.environment, session);
+            }
             return tokio::task::spawn_blocking(move || self.read(&route, &url))
                 .await
                 .expect("a reading task neither panics nor is cancelled");
@@ -151,6 +156,10 @@ impl Server {
             Route::ReadOne(id) => self.read_one(id),
             Route::Clear => self.clear(&asked),
             Route::Routines => self.routines(&asked),
+            Route::Session => unreachable!("answered before the data is read"),
+            Route::Brand => Ok(startup::brand(&self.data)),
+            Route::LiveCall => Ok(startup::live_call()),
+            Route::Theme => Ok(startup::theme(&self.data)),
             Route::Webhooks => automations::webhooks(&self.data)
                 .map(|listing| reply::json(StatusCode::OK, &listing))
                 .map_err(Refused::Failed),
@@ -804,6 +813,10 @@ enum Route {
     Notifications,
     Routines,
     Webhooks,
+    Session,
+    Brand,
+    LiveCall,
+    Theme,
     ReadAll,
     ReadOne(String),
     Clear,
@@ -832,6 +845,10 @@ impl Route {
             "/api/notifications" => return Some(Self::Notifications),
             "/api/routines" => return Some(Self::Routines),
             "/api/webhooks" => return Some(Self::Webhooks),
+            "/api/auth/session" => return Some(Self::Session),
+            "/api/brand" => return Some(Self::Brand),
+            "/api/live/call" => return Some(Self::LiveCall),
+            "/api/themes/active" => return Some(Self::Theme),
             _ => {}
         }
         if let Some(id) = path.strip_prefix("/api/bots/") {
