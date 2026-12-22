@@ -76,3 +76,18 @@ pub fn read(database: &Connection, id: &str) -> Result<bool, Error> {
         format!("UPDATE notification_log SET read = max(read, 1) WHERE id = ? AND id IN ({FEED})");
     Ok(database.execute(&query, [id])? > 0)
 }
+
+/// Marks what the feed says of a conversation as read, and names it, newest first.
+pub fn read_thread(database: &Connection, thread: &str) -> Result<Vec<String>, Error> {
+    let query = format!(
+        "SELECT id FROM notification_log WHERE thread_id = ? AND read = 0 AND id IN ({FEED}) ORDER BY at DESC, rowid DESC"
+    );
+    let ids = database
+        .prepare_cached(&query)?
+        .query_map([thread], |row| row.get(0))?
+        .collect::<Result<Vec<String>, _>>()?;
+    for id in &ids {
+        read(database, id)?;
+    }
+    Ok(ids)
+}

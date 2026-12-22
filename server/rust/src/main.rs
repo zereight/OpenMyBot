@@ -18,7 +18,7 @@ use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
@@ -102,7 +102,7 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         events: Events::new(),
         data: arguments.data.clone(),
         pages: Pages(arguments.pages.clone()),
-        roster: Roster::read(&arguments.data)?,
+        roster: RwLock::new(Roster::read(&arguments.data)?),
         messages: Messages::open(&arguments.data, arguments.own)?,
     });
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, arguments.port));

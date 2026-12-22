@@ -7,7 +7,7 @@ use std::path::Path;
 use serde::de::{Error as _, IgnoredAny};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
-use serde_json::value::RawValue;
+use serde_json::value::{RawValue, to_raw_value};
 
 use crate::fields::Fields;
 use crate::main_thread::{Candidate, main_thread};
@@ -88,14 +88,17 @@ struct Kept {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Thread {
+pub struct Thread {
     thread_id: String,
     created_at: f64,
     asked_at: Option<f64>,
     archived_at: Option<f64>,
     routine_run_id: Option<String>,
     opened_by: Option<IgnoredAny>,
-    last_read_message_id: Option<String>,
+    pub last_read_message_id: Option<String>,
+    pub held_unread: Option<String>,
+    #[serde(default)]
+    pub unread: bool,
 }
 
 #[derive(Deserialize)]
@@ -199,6 +202,23 @@ impl Roster {
         self.bots.iter().find(|bot| bot.about.id == id)
     }
 
+    /// Saves that the owner read a conversation, and only then holds it as read.
+    pub fn mark_read(
+        &mut self,
+        data: &Path,
+        bot: &str,
+        thread: &str,
+        cursor: Option<&str>,
+    ) -> Result<(), Error> {
+        let at = self.bots.iter().position(|one| one.about.id == bot);
+        let at = at.expect("the caller found the bot");
+        let mut read = self.bots[at].read(thread, cursor)?;
+        std::mem::swap(&mut self.bots[at], &mut read);
+        let saved: Vec<&RawValue> = self.bots.iter().map(|bot| &*bot.json).collect();
+        let saved = serde_json::to_string(&saved)?;
+        stored::write(data, "bots.json", &saved).inspect_err(|_| self.bots[at] = read)
+    }
+
     /// The department's Chief of Staff, when a room of the department has no chief in it.
     pub fn chief_absent(&self, room: &Room) -> Option<impl Serialize> {
         if room.about.dm {
@@ -283,6 +303,45 @@ impl Bot {
         &self.about.thread_id
     }
 
+    pub fn threads(&self) -> &[Thread] {
+        &self.about.tasks
+    }
+
+    pub fn has(&self, thread: &str) -> Option<&Thread> {
+        self.about
+            .tasks
+            .iter()
+            .find(|task| task.thread_id == thread)
+    }
+
+    /// The bot after its owner read a conversation up to `cursor` (`Store.patchTask` with `unread: false`).
+    fn read(&self, thread: &str, cursor: Option<&str>) -> Result<Self, Error> {
+        let mut bot: Fields = serde_json::from_str(self.json.get())?;
+        let mut tasks: Vec<Fields> = serde_json::from_str(bot.get("tasks").unwrap_or("[]"))?;
+        let mut unread = false;
+        for (task, about) in tasks.iter_mut().zip(&self.about.tasks) {
+            if about.thread_id == thread {
+                task.put("unread", &false);
+                if let Some(cursor) = cursor {
+                    task.put("lastReadMessageId", &cursor);
+                }
+                task.remove("heldUnread");
+            } else {
+                let listed = about.archived_at.is_none()
+                    && about.routine_run_id.as_ref().is_none_or(String::is_empty);
+                unread |= about.unread && listed;
+            }
+        }
+        let tasks = to_raw_value(&tasks)?;
+        bot.set("tasks", tasks);
+        bot.put("unread", &unread);
+        let json = to_raw_value(&bot)?;
+        Ok(Self {
+            about: serde_json::from_str(json.get())?,
+            json,
+        })
+    }
+
     pub fn read_cursor(&self) -> Option<&str> {
         let about = &self.about;
         let open = about
@@ -292,7 +351,12 @@ impl Bot {
         open.last_read_message_id.as_deref()
     }
 
-    pub fn wire<'a>(&'a self, page: &Page) -> Result<Fields<'a>, Error> {
+    pub fn with_page<'a>(&'a self, page: &Page) -> Result<Fields<'a>, Error> {
+        Ok(with_page(self.wire(None)?, page))
+    }
+
+    /// The bot as clients see it; with `only`, carrying that conversation alone.
+    pub fn wire(&self, only: Option<&str>) -> Result<Fields<'_>, Error> {
         let mut bot: Fields = serde_json::from_str(self.json.get())?;
         let tasks = bot.get("tasks").unwrap_or("[]").to_owned();
         let mode = approval_mode(&bot);
@@ -322,10 +386,12 @@ impl Bot {
         let model = bot.get("modelSelection").unwrap_or("null").to_owned();
         let tasks = serde_json::from_str::<Vec<&RawValue>>(&tasks)?
             .into_iter()
-            .map(|task| wire_thread(task.get(), &model, main))
+            .zip(&self.about.tasks)
+            .filter(|(_, about)| only.is_none_or(|only| about.thread_id == only))
+            .map(|(task, _)| wire_thread(task.get(), &model, main))
             .collect::<Result<Vec<_>, _>>()?;
         bot.put("tasks", &tasks);
-        Ok(with_page(bot, page))
+        Ok(bot)
     }
 
     fn main_thread(&self) -> Option<&str> {
@@ -418,7 +484,7 @@ fn wire_thread(json: &str, model: &str, main: Option<&str>) -> Result<Box<RawVal
     if automatic && main == Some(&title.thread_id) {
         thread.put("title", &"Main");
     }
-    Ok(serde_json::value::to_raw_value(&thread)?)
+    Ok(to_raw_value(&thread)?)
 }
 
 impl Room {

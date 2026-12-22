@@ -1,8 +1,9 @@
 //! The data folder's JSON files, spelled as JSON.stringify spells them, whatever wrote them: a file edited by hand or by
 //! a script is answered as the Node server, which parses and writes it again, would answer it.
 
-use std::fs;
-use std::io;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 use serde::de::{DeserializeOwned, Error as _};
@@ -26,6 +27,24 @@ pub fn required<T: DeserializeOwned>(data: &Path, name: &str) -> Result<T, Strin
         .map_err(|error| format!("{name}: {error}"))?
         .ok_or_else(|| format!("{name} is not in {}", data.display()))?;
     serde_json::from_str(&text).map_err(|error| format!("{name}: {error}"))
+}
+
+/// The whole new file or the whole old one, whatever stops this (server/atomic.ts).
+pub fn write(data: &Path, name: &str, text: &str) -> Result<(), Error> {
+    let file = data.join(name);
+    let draft = data.join(format!("{name}.{}.tmp", std::process::id()));
+    let written = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&draft)
+        .and_then(|mut to| to.write_all(text.as_bytes()).and_then(|()| to.sync_all()))
+        .and_then(|()| fs::rename(&draft, &file));
+    written.map_err(|error| {
+        let _ = fs::remove_file(&draft);
+        Error::File(error)
+    })
 }
 
 /// The one layout this server reads: conversations listed in bots.json and groups.json (server/data-format.ts).

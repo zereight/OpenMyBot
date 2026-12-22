@@ -1,20 +1,21 @@
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use http_body_util::{BodyExt, LengthLimitError, Limited};
 use hyper::body::Incoming;
 use hyper::header::{SET_COOKIE, UPGRADE};
 use hyper::{Method, Request, StatusCode};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use serde_json::value::RawValue;
+use serde_json::{Value, json};
 use url::Url;
 
 use crate::access::Gate;
 use crate::automations::{self, Runs};
-use crate::events::Events;
+use crate::events::{Events, Form};
 use crate::fields::Fields;
 use crate::messages::{Error, Messages, Page, Place};
 use crate::notifications;
@@ -24,13 +25,14 @@ use crate::roster::{Bot, Roster};
 
 const DEFAULT_PAGE: usize = 50;
 const PAGE_MAX: f64 = 200.0;
+const BODY_MAX: usize = 1_000_000;
 
 pub struct Server {
     pub gate: Gate,
     pub data: PathBuf,
     pub events: Events,
     pub pages: Pages,
-    pub roster: Roster,
+    pub roster: RwLock<Roster>,
     pub messages: Messages,
 }
 
@@ -77,10 +79,14 @@ impl Server {
                 );
             }
             let since = asked.raw("since");
+            let form = match asked.raw("frames").as_deref() {
+                Some("thread") => Form::Thread,
+                _ => Form::Whole,
+            };
             self.events
-                .open(request.headers(), since.as_deref(), allowed.until)
+                .open(request.headers(), since.as_deref(), form, allowed.until)
         } else {
-            self.route(request.method(), url).await
+            self.route(request, url, allowed.until.is_some()).await
         };
         if let Some(cookie) = allowed.cookie {
             let cookie = cookie
@@ -91,8 +97,28 @@ impl Server {
         reply
     }
 
-    async fn route(self: Arc<Self>, method: &Method, url: Url) -> Reply {
-        if let Some(route) = Route::of(method, url.path()) {
+    fn roster(&self) -> RwLockReadGuard<'_, Roster> {
+        self.roster.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    async fn route(self: Arc<Self>, request: Request<Incoming>, url: Url, session: bool) -> Reply {
+        let method = request.method().clone();
+        if let Some(bot) = read_mark(&method, url.path()) {
+            let companion = request.headers().get("x-openmausbot-companion");
+            let pinned = session || companion.is_some_and(|mark| mark == "1");
+            let body = match body(request).await {
+                Ok(body) => body,
+                Err(refused) => return refused.reply(url.path()),
+            };
+            let marked = move || {
+                self.mark_read(&bot, &body, pinned)
+                    .unwrap_or_else(|refused| refused.reply(url.path()))
+            };
+            return tokio::task::spawn_blocking(marked)
+                .await
+                .expect("a writing task neither panics nor is cancelled");
+        }
+        if let Some(route) = Route::of(&method, url.path()) {
             return tokio::task::spawn_blocking(move || self.read(&route, &url))
                 .await
                 .expect("a reading task neither panics nor is cancelled");
@@ -120,20 +146,7 @@ impl Server {
                 .map(|listing| reply::json(StatusCode::OK, &listing))
                 .map_err(Refused::Failed),
         };
-        answered.unwrap_or_else(|refused| match refused {
-            Refused::Asked(status, why) => reply::error(status, &why),
-            Refused::Failed(Error::NotOwned) => reply::error(
-                StatusCode::NOT_IMPLEMENTED,
-                "this omb-server only reads; start it with --own to change the folder",
-            ),
-            Refused::Failed(error) => {
-                eprintln!("omb-server: {}: {error}", url.path());
-                reply::error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "could not read the data folder",
-                )
-            }
-        })
+        answered.unwrap_or_else(|refused| refused.reply(url.path()))
     }
 
     fn bots(&self, asked: &Asked) -> Result<Reply, Refused> {
@@ -143,30 +156,29 @@ impl Server {
                 "threads=page is not ported to omb-server".into(),
             ));
         }
+        let roster = self.roster();
+        let cursor = self.events.cursor();
         let limit = asked.size("messages")?;
         let tail = asked.size("tail")?;
         let open = asked.raw("open").unwrap_or_default();
         let open: Vec<&str> = open.split(',').collect();
-        let bots = self
-            .roster
+        let bots = roster
             .bots
             .iter()
             .map(|bot| {
                 let tail = tail.filter(|_| !open.contains(&bot.id()));
-                Ok(bot.wire(&self.bot_page(bot, limit, tail)?)?)
+                Ok(bot.with_page(&self.bot_page(bot, limit, tail)?)?)
             })
             .collect::<Result<Vec<_>, Refused>>()?;
-        let rooms = self
-            .roster
+        let rooms = roster
             .rooms
             .iter()
             .map(|room| {
                 let page = self.newest(room.thread(), limit)?;
-                Ok(room.wire(&page, &self.roster.chief_absent(room))?)
+                Ok(room.wire(&page, &roster.chief_absent(room))?)
             })
             .collect::<Result<Vec<_>, Refused>>()?;
-        let controls = self
-            .roster
+        let controls = roster
             .bots
             .iter()
             .map(|bot| {
@@ -181,20 +193,20 @@ impl Server {
         struct Snapshot<'a, B, R> {
             cursor: String,
             bots: Vec<B>,
-            bot_queued_messages: serde_json::Value,
+            bot_queued_messages: Value,
             sections: &'a [String],
-            department_meta: serde_json::Value,
+            department_meta: Value,
             groups: Vec<R>,
-            computer_control: serde_json::Map<String, serde_json::Value>,
-            together: serde_json::Value,
+            computer_control: serde_json::Map<String, Value>,
+            together: Value,
         }
         Ok(reply::json(
             StatusCode::OK,
             &Snapshot {
-                cursor: self.events.cursor(),
+                cursor,
                 bots,
                 bot_queued_messages: json!({}),
-                sections: &self.roster.sections,
+                sections: &roster.sections,
                 department_meta: json!({ "members": {}, "coordination": { "enabled": false, "mode": "all" } }),
                 groups: rooms,
                 computer_control: controls,
@@ -204,18 +216,95 @@ impl Server {
     }
 
     fn bot(&self, id: &str, asked: &Asked) -> Result<Reply, Refused> {
-        let bot = self.roster.bot(id).ok_or(missing("no such bot"))?;
+        let roster = self.roster();
+        let bot = roster.bot(id).ok_or(missing("no such bot"))?;
         let page = self.bot_page(bot, asked.size("messages")?, None)?;
-        #[derive(Serialize)]
-        struct One<B> {
-            bot: B,
-        }
         Ok(reply::json(
             StatusCode::OK,
             &One {
-                bot: bot.wire(&page)?,
+                bot: bot.with_page(&page)?,
             },
         ))
+    }
+
+    /// The owner read a conversation of the bot (server/routes/bot-settings.ts). Holding the roster to the end keeps the
+    /// file, what a snapshot says and the order of the events in step.
+    fn mark_read(&self, id: &str, body: &Value, pinned: bool) -> Result<Reply, Refused> {
+        if !self.messages.owned() {
+            return Err(Refused::Failed(Error::NotOwned));
+        }
+        let mut roster = self.roster.write().unwrap_or_else(PoisonError::into_inner);
+        let bot = roster.bot(id).ok_or(missing("no such bot"))?;
+        let thread = match body.get("threadId") {
+            None if pinned && bot.threads().len() > 1 => {
+                return Err(Refused::Asked(
+                    StatusCode::CONFLICT,
+                    "This bot has more than one thread. Update the OpenMyBot app on this device, then choose a thread and try again.".into(),
+                ));
+            }
+            None => bot.thread().to_owned(),
+            Some(asked) => asked.as_str().and_then(word).ok_or(Refused::Asked(
+                StatusCode::BAD_REQUEST,
+                "threadId must be a task id".into(),
+            ))?,
+        };
+        let about = bot.has(&thread).ok_or(missing("no such task"))?;
+        let only_seen = body.get("reason").is_some_and(|reason| reason == "seen");
+        let held = about.held_unread.as_deref();
+        if only_seen
+            && held.is_some_and(|held| self.messages.still_held(&thread, held).unwrap_or(true))
+        {
+            return Ok(reply::json(
+                StatusCode::OK,
+                &One {
+                    bot: bot.wire(None)?,
+                },
+            ));
+        }
+        let cursor = self.messages.standing(&thread)?;
+        let further = cursor.is_some() && about.last_read_message_id != cursor;
+        let changed = about.unread || held.is_some() || further;
+        if changed {
+            roster.mark_read(&self.data, id, &thread, cursor.as_deref())?;
+            let bot = roster.bot(id).expect("marking a bot read keeps it");
+            #[derive(Serialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Partial<B> {
+                kind: &'static str,
+                bot: B,
+                tasks_partial: bool,
+            }
+            let part = Partial {
+                kind: "bot",
+                bot: bot.wire(Some(&thread))?,
+                tasks_partial: true,
+            };
+            let whole = || {
+                Ok::<_, Error>(Whole {
+                    kind: "bot",
+                    bot: bot.wire(None)?,
+                })
+            };
+            self.events.tell_thread(&part, whole)?;
+        }
+        let ids = self
+            .messages
+            .write(|database| notifications::read_thread(database, &thread))?;
+        if !ids.is_empty() {
+            let read = json!({ "kind": "notifications.read", "threadId": thread, "ids": ids });
+            self.events.tell(&read);
+        }
+        let bot = roster
+            .bot(id)
+            .expect("marking a bot read keeps it")
+            .wire(None)?;
+        if changed {
+            self.events.tell(&Whole {
+                kind: "bot",
+                bot: &bot,
+            });
+        }
+        Ok(reply::json(StatusCode::OK, &One { bot }))
     }
 
     fn bot_page(
@@ -244,7 +333,7 @@ impl Server {
     }
 
     fn thread_messages(&self, thread: &str, asked: &Asked) -> Result<Reply, Refused> {
-        if !self.roster.has_thread(thread) {
+        if !self.roster().has_thread(thread) {
             return Err(missing("no such conversation"));
         }
         let limit = asked.size("limit")?.unwrap_or(DEFAULT_PAGE);
@@ -279,7 +368,7 @@ impl Server {
             png: Option<String>,
             mime: Option<String>,
         }
-        if !self.roster.has_thread(thread) {
+        if !self.roster().has_thread(thread) {
             return Err(missing("no such conversation"));
         }
         let none = || missing("no image on that message");
@@ -292,7 +381,7 @@ impl Server {
     }
 
     fn output(&self, thread: &str, id: &str) -> Result<Reply, Refused> {
-        if !self.roster.has_thread(thread) {
+        if !self.roster().has_thread(thread) {
             let body = json!({ "error": "no such conversation", "errorKey": "serverError.chat.missingConversation" });
             return Ok(reply::json(StatusCode::NOT_FOUND, &body));
         }
@@ -373,9 +462,63 @@ impl Server {
     }
 }
 
+#[derive(Serialize)]
+struct One<B> {
+    bot: B,
+}
+
+#[derive(Serialize)]
+struct Whole<B> {
+    kind: &'static str,
+    bot: B,
+}
+
+fn read_mark(method: &Method, path: &str) -> Option<String> {
+    let bot = path.strip_prefix("/api/bots/")?.strip_suffix("/read")?;
+    word(bot).filter(|_| method == Method::POST)
+}
+
+/// The request's JSON, or an empty object when it sends none.
+async fn body(request: Request<Incoming>) -> Result<Value, Refused> {
+    let refused = |status, why: &str| Refused::Asked(status, why.into());
+    let sent = Limited::new(request.into_body(), BODY_MAX).collect().await;
+    let sent = sent.map_err(|error| {
+        if error.is::<LengthLimitError>() {
+            refused(StatusCode::PAYLOAD_TOO_LARGE, "body too large")
+        } else {
+            refused(StatusCode::BAD_REQUEST, "the request ended early")
+        }
+    })?;
+    let sent = sent.to_bytes();
+    if sent.is_empty() {
+        return Ok(json!({}));
+    }
+    serde_json::from_str(&String::from_utf8_lossy(&sent))
+        .map_err(|_| refused(StatusCode::BAD_REQUEST, "invalid JSON body"))
+}
+
 enum Refused {
     Asked(StatusCode, String),
     Failed(Error),
+}
+
+impl Refused {
+    fn reply(self, path: &str) -> Reply {
+        match self {
+            Self::Asked(status, why) => reply::error(status, &why),
+            Self::Failed(Error::NotOwned) => reply::error(
+                StatusCode::NOT_IMPLEMENTED,
+                "this omb-server only reads; start it with --own to change the folder",
+            ),
+            Self::Failed(error) => {
+                eprintln!("omb-server: {path}: {error}");
+                reply::error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "could not use the data folder",
+                )
+            }
+        }
+    }
 }
 
 impl From<Error> for Refused {

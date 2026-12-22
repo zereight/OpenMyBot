@@ -176,6 +176,10 @@ impl Messages {
         reading(&*database.transaction()?)
     }
 
+    pub fn owned(&self) -> bool {
+        self.owned
+    }
+
     /// All of `writing` reaches the database, or none of it.
     pub fn write<T>(
         &self,
@@ -189,6 +193,35 @@ impl Messages {
         let written = writing(&change)?;
         change.commit()?;
         Ok(written)
+    }
+
+    /// The message the conversation stands at, when it is there: what reading it reads up to.
+    pub fn standing(&self, thread: &str) -> Result<Option<String>, Error> {
+        self.read(thread, |read| match read.active_leaf()? {
+            Some(leaf) if read.rowid(&leaf)?.is_some() => Ok(Some(leaf)),
+            _ => Ok(None),
+        })
+    }
+
+    /// Whether nothing answered since the owner marked the conversation unread at `held` (server/host/room-reads.ts).
+    pub fn still_held(&self, thread: &str, held: &str) -> Result<bool, Error> {
+        self.read(thread, |read| {
+            let rows = read.chained()?;
+            let leaf = read.active_leaf()?;
+            let lines = lines(&rows)?;
+            let path = branch(&rows, &lines, leaf.as_deref()).1.unwrap_or_default();
+            let at = path.iter().copied().find(|row| rows[*row].id == held);
+            if !held.is_empty() && at.is_none() {
+                return Ok(false);
+            }
+            let reply = |row: usize| {
+                let working = ["activity", "screen", "digest", "compaction"];
+                lines[row].role == "bot" && !working.contains(&rows[row].kind.as_str())
+            };
+            Ok(!path
+                .iter()
+                .any(|row| reply(*row) && at.is_none_or(|at| *row > at)))
+        })
     }
 
     /// One message as stored.
@@ -217,31 +250,41 @@ fn present<'de, D: Deserializer<'de>>(from: D) -> Result<bool, D::Error> {
     IgnoredAny::deserialize(from).map(|_| true)
 }
 
-/// Where in `rows` each line lies that a client reads from a conversation it is not showing.
-fn first_read(
+fn lines(rows: &[Stored]) -> Result<Vec<Line>, Error> {
+    let lines = rows.iter().map(|row| serde_json::from_str(&row.json));
+    Ok(lines.collect::<Result<_, _>>()?)
+}
+
+/// Where the leaf is in `rows`, and the rows above it down to it; neither when `rows` does not have it.
+fn branch(
     rows: &[Stored],
+    lines: &[Line],
     leaf: Option<&str>,
-    cursor: Option<&str>,
-) -> Result<Vec<usize>, Error> {
-    let lines = rows
-        .iter()
-        .map(|row| serde_json::from_str(&row.json))
-        .collect::<Result<Vec<Line>, _>>()?;
+) -> (Option<usize>, Option<Vec<usize>>) {
     let at: HashMap<&str, usize> = rows
         .iter()
         .enumerate()
         .map(|(index, row)| (row.id.as_str(), index))
         .collect();
     let leaf = leaf.and_then(|leaf| at.get(leaf).copied());
-    let branch: Vec<usize> = match leaf {
-        None => (0..rows.len()).collect(),
-        Some(leaf) => {
-            let above = |row: &usize| at.get(lines[*row].parent_id.as_deref()?).copied();
-            let mut path: Vec<_> = std::iter::successors(Some(leaf), above).collect();
-            path.reverse();
-            path
-        }
-    };
+    let path = leaf.map(|leaf| {
+        let above = |row: &usize| at.get(lines[*row].parent_id.as_deref()?).copied();
+        let mut path: Vec<_> = std::iter::successors(Some(leaf), above).collect();
+        path.reverse();
+        path
+    });
+    (leaf, path)
+}
+
+/// Where in `rows` each line lies that a client reads from a conversation it is not showing.
+fn first_read(
+    rows: &[Stored],
+    leaf: Option<&str>,
+    cursor: Option<&str>,
+) -> Result<Vec<usize>, Error> {
+    let lines = lines(rows)?;
+    let (leaf, branch) = branch(rows, &lines, leaf);
+    let branch = branch.unwrap_or_else(|| (0..rows.len()).collect());
     let receipt = |row: usize| {
         matches!(
             rows[row].kind.as_str(),
@@ -571,6 +614,25 @@ mod tests {
         );
         assert_eq!(told(&messages, &Place::Before("x".into()), 5), "null");
         assert_eq!(told(&messages, &Place::Around("x".into()), 5), "null");
+    }
+
+    #[test]
+    fn a_mark_holds_until_a_reply_after_it() {
+        let line = |id: &str, role: &str, parent: &str| {
+            format!(r#"{{"id":"{id}","role":"{role}","parentId":{parent}}}"#)
+        };
+        let (a, b) = (line("a", "user", "null"), line("b", "bot", r#""a""#));
+        let (c, other) = (line("c", "bot", r#""b""#), line("d", "bot", r#""a""#));
+        let rows = [
+            ("a", "text", &*a),
+            ("b", "text", &*b),
+            ("c", "activity", &*c),
+            ("d", "text", &*other),
+        ];
+        let messages = messages(&rows, Some("c"));
+        let held = |at| messages.still_held("t", at).unwrap();
+        assert!(held("b") && held("c"));
+        assert!(!held("a") && !held("") && !held("gone") && !held("d"));
     }
 
     #[test]
