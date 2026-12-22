@@ -507,9 +507,9 @@ impl Server {
         }
         let mut event = about(headers, github);
         let payload = sent.and_then(|body| payload(&body, headers));
-        let answer = payload.and_then(|payload| {
+        let answer = payload.map(|payload| {
             event.payload = Some(payload);
-            Ok(self.take_in(&webhook, &event, false))
+            self.take_in(&webhook, &event, false)
         });
         let (status, why) = match answer {
             Ok(done) => match done? {
