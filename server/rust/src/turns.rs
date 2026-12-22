@@ -1,0 +1,453 @@
+//! A message the owner sends and the answer to it (server/routes/bot-messages.ts and `startTurn` in server/index.ts),
+//! and Stop. One turn runs in a conversation at a time.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::Duration;
+
+use hyper::StatusCode;
+use serde::Deserialize;
+use serde_json::value::RawValue;
+use serde_json::{Map, Value, json};
+
+use crate::admission::{self, Plan};
+use crate::engine::{self, Usage};
+use crate::messages::Error;
+use crate::reply::{self, Reply};
+use crate::roster::{Ended, Roster};
+use crate::routes::{Card, Refused, Server};
+use crate::sessions::now;
+
+const GRACE: Duration = Duration::from_secs(5);
+
+#[derive(Default)]
+pub struct Turns(Mutex<State>);
+
+#[derive(Default)]
+struct State {
+    /// By conversation.
+    running: HashMap<String, Running>,
+    closing: bool,
+}
+
+#[derive(Default)]
+struct Running {
+    turn: String,
+    /// The engine's process, only while it has not been waited for.
+    pid: Option<u32>,
+    stopped: bool,
+}
+
+impl Turns {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn is_running(&self, thread: &str) -> bool {
+        self.state().running.contains_key(thread)
+    }
+
+    /// Stops every turn, as the server is going.
+    pub fn close(&self) {
+        let mut state = self.state();
+        state.closing = true;
+        for running in state.running.values_mut() {
+            running.stopped = true;
+            if let Some(pid) = running.pid {
+                engine::signal_group(pid, libc::SIGKILL);
+            }
+        }
+    }
+}
+
+struct Turn {
+    bot: String,
+    thread: String,
+    id: String,
+    /// The owner's message this answers.
+    asked: String,
+    plan: Plan,
+}
+
+fn row(role: &str, kind: &str, parent: Option<&str>) -> Map<String, Value> {
+    let mut message = Map::new();
+    message.insert("id".into(), engine::uuid().into());
+    message.insert("at".into(), (now() as u64).into());
+    message.insert("parentId".into(), parent.into());
+    message.insert("role".into(), role.into());
+    message.insert("kind".into(), kind.into());
+    message
+}
+
+fn refused(status: StatusCode, why: impl Into<String>) -> Refused {
+    Refused::Asked(status, why.into())
+}
+
+/// `new Date(ms).toISOString()`.
+fn iso(ms: f64) -> String {
+    let seconds = (ms / 1_000.0).floor() as libc::time_t;
+    // SAFETY: gmtime_r writes only the struct it is given, and every member of an all-zero `tm` is valid.
+    let date = unsafe {
+        let mut date: libc::tm = std::mem::zeroed();
+        libc::gmtime_r(&seconds, &mut date);
+        date
+    };
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+        date.tm_year + 1900,
+        date.tm_mon + 1,
+        date.tm_mday,
+        date.tm_hour,
+        date.tm_min,
+        date.tm_sec,
+        (ms as u64) % 1_000
+    )
+}
+
+impl Server {
+    /// Called with the roster held, so nothing else changes the conversation between the checks and the first write.
+    pub(crate) fn send(
+        self: &Arc<Self>,
+        roster: &mut Roster,
+        id: &str,
+        thread: &str,
+        body: &Value,
+    ) -> Result<Reply, Refused> {
+        let asked = body.as_object().ok_or(refused(
+            StatusCode::BAD_REQUEST,
+            "body must be a JSON object",
+        ))?;
+        let known = ["text", "threadId", "sendId"];
+        if let Some(key) = asked.keys().find(|key| !known.contains(&key.as_str())) {
+            return Err(refused(
+                StatusCode::NOT_IMPLEMENTED,
+                format!("a message with {key} is not ported to omb-server"),
+            ));
+        }
+        let text = asked.get("text").and_then(Value::as_str).map(str::trim);
+        let text = text
+            .filter(|text| !text.is_empty())
+            .ok_or(refused(StatusCode::BAD_REQUEST, "text required"))?;
+        if text.starts_with('/') || text.contains('@') {
+            return Err(refused(
+                StatusCode::NOT_IMPLEMENTED,
+                "commands and mentions are not ported to omb-server",
+            ));
+        }
+        let send_id = match asked.get("sendId") {
+            None => None,
+            Some(Value::String(send)) if !send.is_empty() && send.len() <= 200 => Some(send),
+            Some(_) => return Err(refused(StatusCode::BAD_REQUEST, "invalid sendId")),
+        };
+
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Said {
+            role: String,
+            send_id: Option<String>,
+            card: Option<Card>,
+        }
+        let page = self.messages.whole(thread)?;
+        let mut spoken = false;
+        for message in &page.messages {
+            let said: Said = serde_json::from_str(message.get()).map_err(Error::Json)?;
+            if send_id.is_some() && said.send_id.as_ref() == send_id {
+                return Ok(accepted(thread, message));
+            }
+            if said.card.as_ref().is_some_and(Card::open) {
+                return Err(refused(
+                    StatusCode::NOT_IMPLEMENTED,
+                    "a card waits for an answer here, and omb-server does not answer cards",
+                ));
+            }
+            spoken |= said.role == "user";
+        }
+        if self.turns.is_running(thread) {
+            return Err(refused(
+                StatusCode::CONFLICT,
+                "this conversation is still answering, and omb-server does not queue messages",
+            ));
+        }
+        let record = roster.bot(id).expect("the caller found the bot").record()?;
+        let plan = admission::plan(&self.data, &record, thread, spoken)
+            .map_err(|why| refused(StatusCode::NOT_IMPLEMENTED, why))?;
+
+        let mut message = row("user", "text", page.active_leaf_id.as_deref());
+        message.insert("text".into(), text.into());
+        if let Some(send) = send_id {
+            message.insert("sendId".into(), send.as_str().into());
+        }
+        let turn = Turn {
+            bot: id.to_owned(),
+            thread: thread.to_owned(),
+            id: engine::uuid(),
+            asked: message["id"].as_str().expect("a row has an id").to_owned(),
+            plan,
+        };
+        let at = message["at"].as_u64().expect("a row has a time");
+        let cwd = turn.plan.launch.cwd.to_string_lossy().into_owned();
+        roster.start_turn(&self.data, id, thread, &cwd, text, at)?;
+        let stored = self.messages.append(thread, &message)?;
+        self.said(thread, &stored);
+        self.mark(thread, &turn.asked, "requestPending", true)?;
+        let answer = self.messages.message(thread, &turn.asked)?;
+        let answer =
+            RawValue::from_string(answer.expect("it was just stored")).map_err(Error::Json)?;
+
+        let running = Running {
+            turn: turn.id.clone(),
+            ..Running::default()
+        };
+        self.turns
+            .state()
+            .running
+            .insert(thread.to_owned(), running);
+        roster.work(id, thread, true);
+        let server = self.clone();
+        tokio::task::spawn_blocking(move || server.run(turn));
+        self.tell_thread(roster.bot(id).expect("a change keeps the bot"), thread)?;
+        Ok(accepted(thread, &answer))
+    }
+
+    /// A Stop that names a turn stops that one only: the next is not what the person saw.
+    pub(crate) fn interrupt(self: &Arc<Self>, thread: &str, turn: Option<&str>) -> Reply {
+        let mut state = self.turns.state();
+        let running = state.running.get_mut(thread);
+        let Some(running) = running.filter(|running| turn.is_none_or(|turn| running.turn == turn))
+        else {
+            return reply::json(
+                StatusCode::OK,
+                &json!({ "ok": true, "outcome": "already-stopped" }),
+            );
+        };
+        running.stopped = true;
+        if let Some(pid) = running.pid {
+            engine::signal_group(pid, libc::SIGTERM);
+            drop(state);
+            self.kill_later(thread.to_owned(), pid);
+        }
+        reply::json(StatusCode::OK, &json!({ "ok": true }))
+    }
+
+    /// For an engine that ignores TERM. Signals only while the turn still holds that process.
+    fn kill_later(self: &Arc<Self>, conversation: String, pid: u32) {
+        let server = self.clone();
+        thread::spawn(move || {
+            thread::sleep(GRACE);
+            let state = server.turns.state();
+            let running = state.running.get(&conversation);
+            if running.is_some_and(|running| running.pid == Some(pid)) {
+                engine::signal_group(pid, libc::SIGKILL);
+            }
+        });
+    }
+
+    fn said(&self, thread: &str, message: &RawValue) {
+        self.events
+            .tell(&json!({ "kind": "message", "threadId": thread, "message": message }));
+    }
+
+    fn mark(&self, thread: &str, id: &str, name: &'static str, value: bool) -> Result<(), Error> {
+        let message = self.messages.mark(thread, id, name, value)?;
+        self.events.tell(
+            &json!({ "kind": "message.patch", "threadId": thread, "message": message.shown }),
+        );
+        Ok(())
+    }
+
+    fn runtime(&self, turn: &Turn, kind: &str, more: Value) {
+        let mut event = Map::new();
+        static EVENTS: AtomicU64 = AtomicU64::new(0);
+        let number = EVENTS.fetch_add(1, Ordering::Relaxed);
+        let id = format!("ev-{}-{number}", now() as u64);
+        event.insert("eventId".into(), id.into());
+        event.insert("provider".into(), "piAgent".into());
+        event.insert(
+            "providerInstanceId".into(),
+            turn.plan.instance.as_str().into(),
+        );
+        event.insert("threadId".into(), turn.thread.as_str().into());
+        event.insert("turnId".into(), turn.id.as_str().into());
+        event.insert("createdAt".into(), iso(now()).into());
+        event.insert("type".into(), kind.into());
+        if let Value::Object(more) = more {
+            event.extend(more);
+        }
+        self.events
+            .tell(&json!({ "kind": "runtime", "event": event }));
+    }
+
+    /// Runs the engine to the end and stores what came of it.
+    fn run(&self, turn: Turn) {
+        self.runtime(&turn, "turn.started", json!({}));
+        let item = format!("text-{}", engine::uuid());
+        let mut answer = String::new();
+        let mut session = None;
+        let outcome = self.ask(&turn, &item, &mut answer, &mut session);
+        let stopped = self
+            .turns
+            .state()
+            .running
+            .get(&turn.thread)
+            .is_none_or(|running| running.stopped);
+        if let Err(error) = self.settle(&turn, &item, &answer, session.as_deref(), outcome, stopped)
+        {
+            eprintln!("omb-server: storing the turn of {}: {error}", turn.thread);
+            let mut roster = self.roster.write().unwrap_or_else(PoisonError::into_inner);
+            roster.work(&turn.bot, &turn.thread, false);
+            self.turns.state().running.remove(&turn.thread);
+        }
+    }
+
+    fn ask(
+        &self,
+        turn: &Turn,
+        item: &str,
+        answer: &mut String,
+        session: &mut Option<String>,
+    ) -> Result<Usage, String> {
+        let launch = &turn.plan.launch;
+        let mut pi = launch.spawn()?;
+        {
+            let mut state = self.turns.state();
+            let running = state.running.get_mut(&turn.thread);
+            let running = running.expect("a turn stays listed until it settles");
+            if running.stopped {
+                drop(state);
+                pi.close();
+                return Err("stopped".into());
+            }
+            running.pid = Some(pi.id());
+        }
+        let done = (|| {
+            let opened = pi.open(launch)?;
+            self.runtime(
+                turn,
+                "session.started",
+                json!({ "sessionId": opened, "model": format!("{}/{}", launch.provider, launch.model) }),
+            );
+            *session = Some(opened);
+            let text = self
+                .messages
+                .message(&turn.thread, &turn.asked)
+                .ok()
+                .flatten()
+                .and_then(|stored| serde_json::from_str::<Value>(&stored).ok())
+                .and_then(|stored| stored["text"].as_str().map(str::to_owned))
+                .ok_or("the message to answer is gone")?;
+            pi.prompt(&text, |delta| {
+                answer.push_str(delta);
+                self.runtime(
+                    turn,
+                    "content.delta",
+                    json!({ "streamKind": "assistant_text", "delta": delta, "itemId": item }),
+                );
+            })
+        })();
+        if let Some(running) = self.turns.state().running.get_mut(&turn.thread) {
+            running.pid = None;
+        }
+        pi.close();
+        done
+    }
+
+    fn settle(
+        &self,
+        turn: &Turn,
+        item: &str,
+        answer: &str,
+        session: Option<&str>,
+        outcome: Result<Usage, String>,
+        stopped: bool,
+    ) -> Result<(), Error> {
+        let thread = turn.thread.as_str();
+        let mut roster = self.roster.write().unwrap_or_else(PoisonError::into_inner);
+        let succeeded = outcome.is_ok() && !stopped;
+        let add = |mut message: Map<String, Value>, item: Option<&str>| -> Result<(), Error> {
+            message.insert("turnId".into(), turn.id.as_str().into());
+            if let Some(item) = item {
+                message.insert("itemId".into(), item.into());
+            }
+            message.insert("requestMessageId".into(), turn.asked.as_str().into());
+            message.insert("turnTerminal".into(), true.into());
+            message.insert("turnCompletedAt".into(), (now() as u64).into());
+            message.insert("turnSucceeded".into(), succeeded.into());
+            let stored = self.messages.append(thread, &message)?;
+            self.said(thread, &stored);
+            Ok(())
+        };
+        if !answer.is_empty() {
+            self.runtime(
+                turn,
+                "item.completed",
+                json!({ "itemType": "assistant_text", "text": answer, "itemId": item }),
+            );
+            let mut message = row("bot", "text", Some(&turn.asked));
+            message.insert("text".into(), answer.into());
+            add(message, Some(item))?;
+        }
+        if let Err(why) = &outcome
+            && !stopped
+        {
+            let under = if answer.is_empty() {
+                Some(turn.asked.clone())
+            } else {
+                self.messages.standing(thread)?
+            };
+            let mut message = row("bot", "activity", under.as_deref());
+            message.insert(
+                "tool".into(),
+                json!({ "name": format!("error: {why}"), "ok": false }),
+            );
+            add(message, None)?;
+        }
+        self.mark(thread, &turn.asked, "requestPending", false)?;
+        let usage = outcome
+            .as_ref()
+            .ok()
+            .map(|usage| (usage.input, usage.output));
+        let ended = Ended {
+            instance: &turn.plan.instance,
+            session,
+            usage,
+            unread: !stopped,
+        };
+        let saved = roster.end_turn(&self.data, &turn.bot, thread, &ended);
+        self.turns.state().running.remove(thread);
+        saved?;
+        let stop = match (stopped, &outcome) {
+            (true, _) => "cancelled",
+            (false, Ok(_)) => "end_turn",
+            (false, Err(_)) => "failed",
+        };
+        self.runtime(
+            turn,
+            "turn.completed",
+            json!({ "ok": succeeded, "stopReason": stop }),
+        );
+        self.tell_thread(
+            roster.bot(&turn.bot).expect("a change keeps the bot"),
+            thread,
+        )
+    }
+}
+
+fn accepted(thread: &str, message: &RawValue) -> Reply {
+    reply::json(
+        StatusCode::ACCEPTED,
+        &json!({ "ok": true, "threadId": thread, "message": message }),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_time_reads_as_javascript_writes_it() {
+        assert_eq!(iso(0.0), "1970-01-01T00:00:00.000Z");
+        assert_eq!(iso(1_797_916_465_419.0), "2026-12-22T05:14:25.419Z");
+    }
+}

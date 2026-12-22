@@ -1,5 +1,8 @@
 mod access;
+mod admission;
 mod automations;
+mod cjk;
+mod engine;
 mod events;
 mod fields;
 mod lease;
@@ -14,6 +17,7 @@ mod roster;
 mod routes;
 mod sessions;
 mod stored;
+mod turns;
 
 use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -36,6 +40,7 @@ use crate::pages::Pages;
 use crate::roster::Roster;
 use crate::routes::Server;
 use crate::sessions::{Sessions, cookie_name};
+use crate::turns::Turns;
 
 const HELP: &str = "Usage: omb-server --data <folder> --port <number> --pages <folder> [--own]
 
@@ -107,6 +112,7 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         pages: Pages(arguments.pages.clone()),
         roster: RwLock::new(Roster::read(&arguments.data)?),
         messages: Messages::open(&arguments.data, arguments.own)?,
+        turns: Turns::default(),
     });
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, arguments.port));
     let listener = TcpListener::bind(address)
@@ -118,8 +124,8 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
     loop {
         let (stream, _) = tokio::select! {
             accepted = listener.accept() => accepted.map_err(|error| error.to_string())?,
-            _ = ended.recv() => return Ok(()),
-            _ = interrupted.recv() => return Ok(()),
+            _ = ended.recv() => break,
+            _ = interrupted.recv() => break,
         };
         let server = server.clone();
         tokio::spawn(async move {
@@ -135,9 +141,11 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
             }
         });
     }
+    server.turns.close();
+    Ok(())
 }
 
-/// The lease outlasts the runtime, which is dropped only when every write that began is done.
+/// The lease outlasts the runtime, which is dropped only when every write and turn that began is done.
 fn run(arguments: &Arguments) -> Result<(), String> {
     let lease = arguments
         .own

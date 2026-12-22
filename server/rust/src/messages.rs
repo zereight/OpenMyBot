@@ -13,7 +13,9 @@ use rusqlite::{
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::value::{RawValue, to_raw_value};
+use serde_json::{Map, Value};
 
+use crate::cjk;
 use crate::fields::Fields;
 use crate::peer;
 use crate::stored::Text;
@@ -245,6 +247,66 @@ impl Messages {
     /// One message, whole and as a page or an event carries it.
     pub fn one(&self, thread: &str, id: &str) -> Result<Option<Message>, Error> {
         self.read(thread, |read| read.one(id)?.map(Message::of).transpose())
+    }
+
+    /// Adds a message under `parent` and stands the conversation on it (server/message-db.ts). Returns it as stored.
+    pub fn append(
+        &self,
+        thread: &str,
+        message: &Map<String, Value>,
+    ) -> Result<Box<RawValue>, Error> {
+        let json = serde_json::to_string(message)?;
+        let field = |name: &str| message.get(name).and_then(Value::as_str);
+        let id = field("id").expect("a new message has an id");
+        let text = field("text");
+        self.write(|database| {
+            database.execute(
+                "INSERT INTO messages (thread_id, id, at, role, kind, text, json, search_text)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                params![
+                    thread,
+                    id,
+                    message
+                        .get("at")
+                        .and_then(Value::as_u64)
+                        .map(|at| at as i64),
+                    field("role"),
+                    field("kind"),
+                    text,
+                    json,
+                    text.and_then(cjk::search_text),
+                ],
+            )?;
+            database.execute(
+                "INSERT INTO thread_state (thread_id, active_leaf_id) VALUES (?, ?)
+                 ON CONFLICT(thread_id) DO UPDATE SET active_leaf_id = excluded.active_leaf_id",
+                [thread, id],
+            )?;
+            Ok(())
+        })?;
+        Ok(RawValue::from_string(json)?)
+    }
+
+    /// Sets one member of a stored message that none of the row's other columns repeats.
+    pub fn mark(
+        &self,
+        thread: &str,
+        id: &str,
+        name: &'static str,
+        value: bool,
+    ) -> Result<Message, Error> {
+        self.write(|database| {
+            let mut row = Reading { database, thread }
+                .one(id)?
+                .expect("the caller stored the message");
+            let mut message: Fields = serde_json::from_str(&row.json)?;
+            message.put(name, &value);
+            row.json = serde_json::to_string(&message)?;
+            database
+                .prepare_cached("UPDATE messages SET json = ? WHERE thread_id = ? AND id = ?")?
+                .execute([&row.json, thread, id])?;
+            Message::of(row)
+        })
     }
 
     /// Replaces what people felt about a message, which none of the row's other columns repeats.

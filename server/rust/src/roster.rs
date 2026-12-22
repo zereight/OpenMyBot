@@ -1,13 +1,13 @@
 //! The bots, rooms and departments as a client's snapshot carries them (`wireBot`, `publicGroupState` in
-//! server/index.ts and `toWireTask` in server/store.ts). Nothing runs here yet, so every one is told as idle.
+//! server/index.ts and `toWireTask` in server/store.ts). A bot is told as working while a turn of its own runs here.
 
 use std::collections::HashSet;
 use std::path::Path;
 
 use serde::de::{Error as _, IgnoredAny};
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::json;
 use serde_json::value::{RawValue, to_raw_value};
+use serde_json::{Map, Value, json};
 
 use crate::fields::Fields;
 use crate::main_thread::{Candidate, main_thread};
@@ -50,6 +50,15 @@ pub struct Roster {
 pub struct Bot {
     json: Box<RawValue>,
     about: About,
+    working: Vec<String>,
+}
+
+/// What a finished turn leaves on its conversation.
+pub struct Ended<'a> {
+    pub instance: &'a str,
+    pub session: Option<&'a str>,
+    pub usage: Option<(u64, u64)>,
+    pub unread: bool,
 }
 
 pub struct Room {
@@ -156,10 +165,15 @@ impl Roster {
                 Ok(Bot {
                     about: about(&json)?,
                     json,
+                    working: Vec::new(),
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
-        let rooms = stored::required::<Vec<Box<RawValue>>>(data, "groups.json")?
+        let rooms = match data.join("groups.json").exists() {
+            true => stored::required::<Vec<Box<RawValue>>>(data, "groups.json")?,
+            false => Vec::new(),
+        };
+        let rooms = rooms
             .into_iter()
             .map(|json| {
                 let about = serde_json::from_str(json.get())
@@ -227,6 +241,82 @@ impl Roster {
                 bot.put("rewound", &true);
             }
         })
+    }
+
+    /// The owner's words reached the conversation and an engine is about to answer them.
+    pub fn start_turn(
+        &mut self,
+        data: &Path,
+        bot: &str,
+        thread: &str,
+        cwd: &str,
+        text: &str,
+        at: u64,
+    ) -> Result<(), Error> {
+        self.change(data, bot, thread, |_, task| {
+            for name in ["askedAt", "updatedAt", "lastThreadOrderAt"] {
+                task.put(name, &at);
+            }
+            task.put("unread", &false);
+            task.put("cwd", &cwd);
+            name_from(task, text);
+        })
+    }
+
+    /// The turn is over: what the next one resumes, what it cost, and an answer the owner has not seen.
+    pub fn end_turn(
+        &mut self,
+        data: &Path,
+        bot: &str,
+        thread: &str,
+        ended: &Ended<'_>,
+    ) -> Result<(), Error> {
+        self.work(bot, thread, false);
+        self.change(data, bot, thread, |bot, task| {
+            if let Some(session) = ended.session {
+                let cursors = |fields: &mut Fields| {
+                    let mut cursors: Map<String, Value> = fields
+                        .get("resumeCursors")
+                        .and_then(|json| serde_json::from_str(json).ok())
+                        .unwrap_or_default();
+                    cursors.insert(ended.instance.to_owned(), session.into());
+                    fields.put("resumeCursors", &cursors);
+                };
+                cursors(task);
+                if bot.get("threadId") == task.get("threadId") {
+                    cursors(bot);
+                }
+                task.put("lastInstanceId", &ended.instance);
+            }
+            if let Some((input, output)) = ended.usage {
+                let before: Value = task
+                    .get("usage")
+                    .and_then(|json| serde_json::from_str(json).ok())
+                    .unwrap_or_default();
+                let count = |name: &str| before[name].as_u64().unwrap_or(0);
+                task.put(
+                    "usage",
+                    &json!({
+                        "input": count("input") + input,
+                        "output": count("output") + output,
+                        "costUsd": before["costUsd"],
+                        "turns": count("turns") + 1,
+                        "lastTurn": { "input": input, "output": output, "costUsd": null },
+                    }),
+                );
+            }
+            task.put("unread", &ended.unread);
+        })
+    }
+
+    /// Whether clients are told a turn runs in this conversation. Nothing of it is saved.
+    pub fn work(&mut self, bot: &str, thread: &str, working: bool) {
+        if let Some(bot) = self.bots.iter_mut().find(|one| one.about.id == bot) {
+            bot.working.retain(|one| one != thread);
+            if working {
+                bot.working.push(thread.to_owned());
+            }
+        }
     }
 
     /// Saves the change, and only then holds it.
@@ -379,7 +469,13 @@ impl Bot {
         Ok(Self {
             about: serde_json::from_str(json.get())?,
             json,
+            working: self.working.clone(),
         })
+    }
+
+    /// The bot as bots.json has it.
+    pub fn record(&self) -> Result<Value, Error> {
+        Ok(serde_json::from_str(self.json.get())?)
     }
 
     pub fn read_cursor(&self) -> Option<&str> {
@@ -407,8 +503,7 @@ impl Bot {
         for key in BOT_PRIVATE {
             bot.remove(key);
         }
-        bot.put("busy", &false);
-        bot.put("activity", &"idle");
+        tell_activity(&mut bot, !self.working.is_empty());
         if granting {
             bot.put("approvalMode", &"ask");
             bot.put("autoApprove", &false);
@@ -428,7 +523,10 @@ impl Bot {
             .into_iter()
             .zip(&self.about.tasks)
             .filter(|(_, about)| only.is_none_or(|only| about.thread_id == only))
-            .map(|(task, _)| wire_thread(task.get(), &model, main))
+            .map(|(task, about)| {
+                let working = self.working.contains(&about.thread_id);
+                wire_thread(task.get(), &model, main, working)
+            })
             .collect::<Result<Vec<_>, _>>()?;
         bot.put("tasks", &tasks);
         Ok(bot)
@@ -480,7 +578,49 @@ fn approval_mode(bot: &Fields) -> &'static str {
     }
 }
 
-fn wire_thread(json: &str, model: &str, main: Option<&str>) -> Result<Box<RawValue>, Error> {
+/// A conversation still unnamed takes its first message's first line (server/thread-title.ts).
+fn name_from(task: &mut Fields, text: &str) {
+    let unnamed = task
+        .get("title")
+        .is_some_and(|title| UNTITLED.iter().any(|one| title == format!("\"{one}\"")));
+    let pasted = text.contains("<pasted-text");
+    if !unnamed
+        || pasted
+        || task.truthy("titleFromFirstMessage")
+        || task.get("titleMode") == Some("\"manual\"")
+    {
+        return;
+    }
+    let line = text.trim().split('\n').next().unwrap_or_default().trim();
+    if line.is_empty() {
+        return;
+    }
+    let title = if line.encode_utf16().count() > 48 {
+        let mut units = 0;
+        let kept = |c: &char| {
+            units += c.len_utf16();
+            units <= 47
+        };
+        format!("{}…", line.chars().take_while(kept).collect::<String>())
+    } else {
+        line.to_owned()
+    };
+    task.put("title", &title);
+    task.put("titleFromFirstMessage", &true);
+    task.put("titleMode", &"automatic");
+}
+
+fn tell_activity(shown: &mut Fields, working: bool) {
+    shown.put("busy", &working);
+    shown.put("activity", &if working { "working" } else { "idle" });
+}
+
+fn wire_thread(
+    json: &str,
+    model: &str,
+    main: Option<&str>,
+    working: bool,
+) -> Result<Box<RawValue>, Error> {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Title {
@@ -496,8 +636,7 @@ fn wire_thread(json: &str, model: &str, main: Option<&str>) -> Result<Box<RawVal
     for key in THREAD_PRIVATE {
         thread.remove(key);
     }
-    thread.put("busy", &false);
-    thread.put("activity", &"idle");
+    tell_activity(&mut thread, working);
     let follows = thread.get("modelSelection").is_none();
     if follows {
         thread.set("modelSelection", RawValue::from_string(model.to_owned())?);

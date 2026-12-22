@@ -27,6 +27,7 @@ use crate::reply::{self, Reply};
 use crate::roster::{Bot, Roster};
 use crate::sessions::now;
 use crate::stored::Text;
+use crate::turns::Turns;
 
 const DEFAULT_PAGE: usize = 50;
 const PAGE_MAX: f64 = 200.0;
@@ -40,6 +41,7 @@ pub struct Server {
     pub pages: Pages,
     pub roster: RwLock<Roster>,
     pub messages: Messages,
+    pub turns: Turns,
 }
 
 impl Server {
@@ -234,7 +236,12 @@ impl Server {
     }
 
     /// Holding the roster to the end keeps the files, what a snapshot says and the order of the events in step.
-    fn changed(&self, change: &Change, body: &Value, pinned: bool) -> Result<Reply, Refused> {
+    fn changed(
+        self: &Arc<Self>,
+        change: &Change,
+        body: &Value,
+        pinned: bool,
+    ) -> Result<Reply, Refused> {
         if !self.messages.owned() {
             return Err(Refused::Failed(Error::NotOwned));
         }
@@ -246,13 +253,27 @@ impl Server {
             }
             Change::Branch(bot) => {
                 let thread = asked_thread(&roster, bot, body, pinned)?;
+                if self.turns.is_running(&thread) {
+                    return Err(Refused::Asked(
+                        StatusCode::CONFLICT,
+                        "wait for the answer before going to another branch".into(),
+                    ));
+                }
                 self.go_to_branch(&mut roster, bot, &thread, body)
             }
             Change::React(thread, message) => self.react(&roster, thread, message, body),
+            Change::Send(bot) => {
+                let thread = asked_thread(&roster, bot, body, pinned)?;
+                self.send(&mut roster, bot, &thread, body)
+            }
+            Change::Interrupt(bot) => {
+                let thread = asked_thread(&roster, bot, body, pinned)?;
+                Ok(self.interrupt(&thread, body.get("turnId").and_then(Value::as_str)))
+            }
         }
     }
 
-    fn tell_thread(&self, bot: &Bot, thread: &str) -> Result<(), Error> {
+    pub(crate) fn tell_thread(&self, bot: &Bot, thread: &str) -> Result<(), Error> {
         #[derive(Serialize)]
         #[serde(rename_all = "camelCase")]
         struct Partial<B> {
@@ -301,7 +322,7 @@ impl Server {
     }
 
     /// The owner's reaction to a message, where it is only noted (server/reactions.ts). One a bot must act on is
-    /// refused before anything is stored: no engine runs here.
+    /// refused before anything is stored.
     fn react(
         &self,
         roster: &Roster,
@@ -364,7 +385,8 @@ impl Server {
         if sets && heard && (emoji == reactions::YES || (emoji == reactions::NO && open_card)) {
             return Err(Refused::Asked(
                 StatusCode::NOT_IMPLEMENTED,
-                "that reaction is an answer to the bot, and omb-server runs no bot yet".into(),
+                "that reaction is an answer to the bot, which omb-server does not act on yet"
+                    .into(),
             ));
         }
         let mut felt: Vec<Reaction> = target.reactions.clone();
@@ -620,6 +642,8 @@ enum Change {
     Read(String),
     Branch(String),
     React(String, String),
+    Send(String),
+    Interrupt(String),
 }
 
 impl Change {
@@ -631,6 +655,8 @@ impl Change {
         match parts[..] {
             ["bots", bot, "read"] => word(bot).map(Self::Read),
             ["bots", bot, "active-branch"] => word(bot).map(Self::Branch),
+            ["bots", bot, "messages"] => word(bot).map(Self::Send),
+            ["bots", bot, "interrupt"] => word(bot).map(Self::Interrupt),
             ["threads", thread, "messages", id, "reactions"] => {
                 Some(Self::React(word(thread)?, word(id)?))
             }
@@ -664,7 +690,7 @@ fn asked_thread(roster: &Roster, id: &str, body: &Value, pinned: bool) -> Result
 /// What tells whether a card still waits (`liveCardKind` in packages/phone-protocol/src/live-approval.ts).
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Card {
+pub(crate) struct Card {
     request_id: Option<IgnoredAny>,
     answered: Option<Value>,
     dismissed: Option<bool>,
@@ -672,7 +698,7 @@ struct Card {
 }
 
 impl Card {
-    fn open(&self) -> bool {
+    pub(crate) fn open(&self) -> bool {
         let answered = match &self.answered {
             Some(Value::String(answer)) => !answer.is_empty(),
             Some(Value::Bool(answered)) => *answered,
@@ -704,7 +730,7 @@ async fn body(request: Request<Incoming>) -> Result<Value, Refused> {
         .map_err(|_| refused(StatusCode::BAD_REQUEST, "invalid JSON body"))
 }
 
-enum Refused {
+pub(crate) enum Refused {
     Asked(StatusCode, String),
     Failed(Error),
 }

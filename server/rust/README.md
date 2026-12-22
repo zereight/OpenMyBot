@@ -1,6 +1,6 @@
 # `omb-server` (Rust)
 
-The app's server, being moved from Node (`server/index.ts`). **Nothing starts it yet**: the app runs the Node server until this one answers everything the app asks for. It is grown and compared on a copy of a data folder. macOS on Apple silicon is the only target.
+The app's server, being moved from Node (`server/index.ts`). **The app does not start it yet**: it runs the Node server until this one answers everything it asks for. It is grown and compared on a copy of a data folder. macOS on Apple silicon is the only target.
 
 ```sh
 cargo build --release --manifest-path server/rust/Cargo.toml
@@ -21,6 +21,8 @@ server/rust/target/release/omb-server --data <copy of a data folder> --port 3882
 | `POST /api/bots/:id/read` | ported; answered only with `--own` |
 | `POST /api/bots/:id/active-branch` | ported; answered only with `--own` |
 | `POST /api/threads/:id/messages/:id/reactions` | ported where the reaction is only noted; answered only with `--own`. A thumbs up on a bot's message, or a thumbs down on an open card, is an answer a bot must act on: 501, with nothing stored |
+| `POST /api/bots/:id/messages` (`text`, `threadId`, `sendId`) | one Pi turn for a bot with no limits set (below); answered only with `--own`. A second message while it answers is 409 |
+| `POST /api/bots/:id/interrupt` | ported: stops the turn; answered only with `--own` |
 | Every other route | answers 501 naming itself |
 
 - **Who may ask:** a local program, or the owner's own signed-in device by its cookie or bearer token, judged as `resolveRequestAuth` (`server/request-auth.ts`) does without a desktop token. `sessions.json` is read once at start: no session is opened, renewed or ended here, and its last use is not written. It listens on 127.0.0.1 only.
@@ -28,7 +30,10 @@ server/rust/target/release/omb-server --data <copy of a data folder> --port 3882
 - **Who owns the folder:** without `--own` nothing in it changes, and it can run beside the Node server. With `--own` it takes `openmausbot-server.lease` by the rules of `electron/data-dir-lease.mjs` (`src/lease.rs`) before it reads anything, so it and a Node server refuse each other, and either takes over from the other's crash. It gives the lease back on SIGTERM and SIGINT, after every write that began is done.
 - **How a change goes out:** the roster stays locked while `bots.json` is replaced, memory follows and the events are numbered, so a snapshot's cursor never lies about what it holds. `registry.db`, Node's shadow of `bots.json`, is left alone: a Node server finds it behind and brings it up to date at its next start.
 - **What it reads:** `bots.json`, `groups.json` and `section-contexts.json` once at start, `messages.db`, `routines.json` and `webhooks.json` on every request. Message rows go out as stored; no conversation is kept in memory. The JSON files are respelled as `JSON.stringify` would write them (`src/stored.rs`), because one edited by hand or by a script is not. Text somebody wrote is read as `stored::Text`, never as `String`: JavaScript stores half an emoji, which a `String` refuses.
-- **What a snapshot does not know yet:** nothing runs here, so every bot, conversation and room is told as idle, nothing is queued, waiting or handed off, and a room's usage is null.
+- **What a snapshot does not know yet:** only turns run here are told as working. Rooms are idle, nothing is queued, waiting or handed off, and a room's usage is null.
+- **Which turns run (`src/admission.rs`):** this server applies none of the limits a person can put on a bot, so it lists what `config.json`, the engine, the bot and the conversation may name, and refuses anything else with 501 before storing it: a tool scope, guardrails, an approval mode other than full, budgets, tool servers, a sandbox, a working folder of the bot's own. A new limit added to the Node server is refused here without a change. It also refuses commands, mentions, a conversation with an open card, and one with earlier messages and no Pi session to resume.
+- **What a turn here lacks, next to Node's:** Pi gets the bot's name and standing instructions and the person's words only, with no memory, skills, app tools, file notes or current time. No tool steps, digest, notification, usage ledger, event or native log, memory note or checkpoint is written. An engine that stops answering is ended only by Stop.
+- **What reaches Pi:** its environment is a short list (`src/engine.rs`) and what the engine's own entry sets, never the rest of the server's. It uses the agent folder the Node server made for the instance.
 - **What it refuses at start:** a folder in another data format than 2 (`data-format.json`: format 3 keeps conversations elsewhere), a folder with `messages-<id>.json` files from before `messages.db`, with conversations made ahead (`prepared-threads.json`), or with department people, defaults or coordination. Open an older folder with the Node server once first: it brings the records up to date.
 
 With a signed-in cookie the app opens on this server alone: the bots, their faces and the conversations show, and what asks for an unported route stays empty.
@@ -49,11 +54,11 @@ node scripts/server-parity.mjs --data <the copy> --node <port> --rust <port>
 node scripts/turn-record.ts --out turn.json
 ```
 
-It starts the Node server on a throwaway folder with a fake pi, sends one message, and writes down the answer, the events a window hears, the changed files and database rows, and what pi was started with and told. Ids and times are numbered or blanked, so two runs write the same bytes. Step 1 below is done when the Rust server's turn writes the same file; the tool runs only the Node server until then. It leaves out what belongs to a process and not to the turn: `UNCOMPARED` names those files.
+It starts the Node server on a throwaway folder with a fake pi (with `--rust <binary>`, sends the message to `omb-server` on that folder instead), sends one message, and writes down the answer, the events a window hears, the changed files and database rows, and what pi was started with and told. Ids and times are numbered or blanked, so two runs write the same bytes. Step 1 below is done when both write the same file. It leaves out what belongs to a process and not to the turn: `UNCOMPARED` names those files.
 
 ## What is left
 
-15 of about 700 routes answer, and no bot runs here. The app cannot start this server until the third step below is done, and nothing is saved by starting it sooner: Node's 200 MB of loaded code goes only when Node does.
+17 of about 700 routes answer, and only the plain Pi turn above runs. The app cannot start this server until the third step below is done, and nothing is saved by starting it sooner: Node's 200 MB of loaded code goes only when Node does.
 
 Lines are what `esbuild` bundles from an entry point, other modules it imports included, so each figure is the most a step can need, and each holds the one before it.
 

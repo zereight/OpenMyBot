@@ -12,19 +12,20 @@ import { removeTempDir, waitForExit } from "../server/testing/cleanup.ts";
 import { freePortBlock } from "../server/testing/ports.ts";
 import { verificationServerEnvironment } from "./control-omb.ts";
 
-const HELP = `Usage: node scripts/turn-record.ts [--out <file>]
+const HELP = `Usage: node scripts/turn-record.ts [--rust <binary>] [--out <file>]
 
-Runs one Pi turn on the Node server against a fake pi, in a throwaway data folder, and prints everything the turn left
+Runs one Pi turn on the Node server, or on omb-server, against a fake pi, in a throwaway data folder, and prints everything the turn left
 behind as JSON: the answer to the request, the events a window hears, the changed files and database rows, and what pi
 was started with and told. Ids and times are numbered or blanked, so two runs print the same text. A server that takes
 this work over has to print it too.
 
-  --out <file>  Write the JSON here instead of printing it.
-  --help, -h    Show this help.
+  --rust <binary>  Send the message to this omb-server, on the folder the Node server made.
+  --out <file>     Write the JSON here instead of printing it.
+  --help, -h       Show this help.
 
 Exits 1 and keeps the folder when the turn does not finish.`;
 
-const { values } = parseArgs({ options: { out: { type: "string" }, help: { type: "boolean", short: "h", default: false } } });
+const { values } = parseArgs({ options: { rust: { type: "string" }, out: { type: "string" }, help: { type: "boolean", short: "h", default: false } } });
 if (values.help) {
   console.log(HELP);
   process.exit(0);
@@ -59,6 +60,26 @@ async function serve() {
   await until("the server", async () => {
     if (child.exitCode !== null) throw new Error(`the server exited with ${child.exitCode}:\n${output}`);
     return fetch(`${base}/api/health`).then((res) => res.ok, () => false);
+  });
+  const api = async (method: string, path: string, body?: unknown) => {
+    const res = await fetch(`${base}${path}`, { method, headers: { origin: base, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, body: await res.json() as any };
+  };
+  return { port, base, api, stop: () => waitForExit(child, { signal: "SIGTERM" }) };
+}
+
+async function serveRust(binary: string) {
+  const [port] = [await freePortBlock([0])];
+  const base = `http://127.0.0.1:${port}`;
+  const pages = join(scratch, "pages");
+  mkdirSync(pages, { recursive: true });
+  const env = verificationServerEnvironment(process.env, home, port);
+  const child = spawn(binary, ["--data", home, "--port", String(port), "--pages", pages, "--own"], { env, stdio: ["ignore", "pipe", "pipe"] });
+  let output = "";
+  child.stderr.on("data", (chunk) => { output += chunk; });
+  await until("omb-server", () => {
+    if (child.exitCode !== null) throw new Error(`omb-server exited with ${child.exitCode}:\n${output}`);
+    return output.includes("omb-server on ");
   });
   const api = async (method: string, path: string, body?: unknown) => {
     const res = await fetch(`${base}${path}`, { method, headers: { origin: base, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -153,6 +174,7 @@ function stable(recording: unknown, ports: number[]): string {
     .replaceAll(home, "<home>").replaceAll(scratch, "<scratch>").replaceAll(ROOT, "<repo>").replaceAll(process.execPath, "<node>")
     .replace(/(Current time when this message was sent: )[^\\"]+?\)\./g, "$1<time>.")
     .replace(/omb-pi-mcp-\w{6}/g, "omb-pi-mcp-<tmp>")
+    .replace(/omb-pi-[0-9a-f]{16}/g, "omb-pi-<tmp>")
     .replace(/pi-session-\d+-/g, "pi-session-<pid>-")
     .replace(/omb-bearer-[0-9a-f]+-\d+/g, "omb-bearer-<token>")
     .replace(/\bev-[0-9a-z]+-(?=\d)/g, "ev-")
@@ -180,7 +202,7 @@ try {
   cpSync(dump, `${dump}.seed`);
   writeFileSync(dump, "");
 
-  server = await serve();
+  server = values.rust ? await serveRust(values.rust) : await serve();
   const window = await listen(server);
   await until("the stream's hello", () => window.events.length > 0);
   await until("the server to settle", () => window.quietFor() > 1_500);
