@@ -10,9 +10,46 @@ use crate::held::Held;
 use crate::{limits, prompt, sessions, stored};
 
 const CONFIG: [&str; 3] = ["instances", "language", "profile"];
+/// Settings of other engines, of tools this server mounts none of, and of the app around a turn. None of them limits
+/// what a Pi turn may do.
+const UNUSED_CONFIG: [&str; 32] = [
+    "anthropic",
+    "box",
+    "browserEngine",
+    "browserProfiles",
+    "cacheKeepWarm",
+    "cerebras",
+    "composio",
+    "decider",
+    "deepseek",
+    "defaultModelSelection",
+    "features",
+    "greenference",
+    "groq",
+    "imageGen",
+    "live",
+    "localVm",
+    "mcpServers",
+    "meta",
+    "mistral",
+    "modelgo",
+    "newBotDefaults",
+    "newBots",
+    "onboarding",
+    "openai",
+    "openaiCompat",
+    "opencodeGo",
+    "openrouter",
+    "pinnedSkills",
+    "privacy",
+    "threads",
+    "tts",
+    "worktrees",
+];
+const XAI: &str = "xai";
 const INSTANCE: [&str; 4] = ["driver", "displayName", "config", "environment"];
 const INSTANCE_CONFIG: [&str; 2] = ["cli", "fullAuto"];
-const BOT: [&str; 29] = [
+const BOT: [&str; 45] = [
     "id",
     "threadId",
     "name",
@@ -42,8 +79,24 @@ const BOT: [&str; 29] = [
     "pinned",
     "pinnedInSection",
     "lastProfileRequestId",
+    "browser",
+    "computer",
+    "composio",
+    "assignedSkills",
+    "hidden",
+    "sidebarHidden",
+    "welcomed",
+    "lastTeamSetupReceipt",
+    "mascotExpression",
+    "avatarCrop",
+    "voice",
+    "speakReplies",
+    "voiceNoteEveryReply",
+    "newThreadModel",
+    "chiefOfStaff",
+    "rewound",
 ];
-const THREAD: [&str; 18] = [
+const THREAD: [&str; 35] = [
     "threadId",
     "title",
     "createdAt",
@@ -62,6 +115,23 @@ const THREAD: [&str; 18] = [
     "approvalMode",
     "modelSelection",
     "activity",
+    "alwaysAllow",
+    "autoApprove",
+    "lastContextModel",
+    "archivedAt",
+    "archivedBy",
+    "restoredAt",
+    "routineRunId",
+    "openedBy",
+    "closedBy",
+    "surface",
+    "surfaceSource",
+    "link",
+    "linkAuto",
+    "creationKey",
+    "handedMessages",
+    "appliedCompactionId",
+    "rewound",
 ];
 
 pub struct Plan {
@@ -92,13 +162,34 @@ fn json(data: &Path, name: &str) -> Result<Value, String> {
     serde_json::from_str(&text).map_err(|error| format!("{name}: {error}"))
 }
 
-fn full(value: &Value, what: &str) -> Result<(), String> {
-    match value.get("approvalMode") {
-        Some(mode) if mode != "full" => {
-            Err(format!("{what} asks before acting, which is not ported"))
-        }
-        _ => Ok(()),
+/// The level the conversation runs at, as `threadApproval` and `approvalModeFor` in
+/// packages/phone-protocol/src/approval-mode.ts read it on a computer of one's own.
+fn full_access(bot: &Value, task: &Value) -> bool {
+    let auto = task.get("autoApprove").or_else(|| bot.get("autoApprove"));
+    let mode = task.get("approvalMode").or_else(|| {
+        task.get("autoApprove")
+            .is_none()
+            .then(|| bot.get("approvalMode"))
+            .flatten()
+    });
+    match mode.and_then(Value::as_str) {
+        Some("full") => true,
+        Some("ask" | "edits" | "auto" | "custom") => false,
+        _ => auto != Some(&Value::Bool(true)) && mode.is_none(),
     }
+}
+
+/// `piThinkingLevel` in server/drivers/pi-models.ts.
+fn thinking(effort: &str) -> Result<&'static str, String> {
+    Ok(match effort {
+        "none" => "off",
+        "low" => "low",
+        "medium" => "medium",
+        "high" => "high",
+        "xhigh" => "xhigh",
+        "max" | "ultra" => "max",
+        _ => return Err("the model choice names an effort omb-server does not know".into()),
+    })
 }
 
 /// What the Node server masks by value, which this server cannot open.
@@ -107,6 +198,15 @@ const HELD: [&str; 3] = [
     "email.json.enc",
     "boat-sign-in.json",
 ];
+
+/// `object` without what is left out on purpose, so that anything new is still refused.
+fn known(config: &Value) -> Value {
+    let mut config = config.clone();
+    if let Some(members) = config.as_object_mut() {
+        members.retain(|key, _| !UNUSED_CONFIG.contains(&key.as_str()) && key != XAI);
+    }
+    config
+}
 
 /// `bot` as bots.json has it; `spoken` whether someone already wrote in the conversation.
 pub fn plan(
@@ -123,14 +223,29 @@ pub fn plan(
         .and_then(|tasks| tasks.iter().find(|task| task["threadId"] == thread))
         .ok_or("no such task")?;
     only(task, &THREAD, "the conversation")?;
-    full(bot, "the bot")?;
-    full(task, "the conversation")?;
-    if bot.get("approvalMode").is_none() && bot["autoApprove"] == true {
-        return Err("the bot's approval mode is not ported".into());
+    if !full_access(bot, task) {
+        return Err("the conversation asks before acting, which is not ported".into());
+    }
+    if let Some(computer) = bot.get("computer")
+        && !["off", "browser", "local"]
+            .iter()
+            .any(|place| computer == place)
+    {
+        return Err("the bot works on another computer, which is not ported".into());
+    }
+    if bot["rewound"] == true || task["rewound"] == true {
+        return Err("the conversation was rewound, which is not ported".into());
+    }
+    if std::env::var_os("OMB_BOT_BOX").is_some() {
+        return Err("the bots' sandbox is not ported".into());
     }
 
     let selection = task.get("modelSelection").unwrap_or(&bot["modelSelection"]);
-    let selection = only(selection, &["instanceId", "model"], "the model choice")?;
+    let selection = only(
+        selection,
+        &["instanceId", "model", "effort"],
+        "the model choice",
+    )?;
     let text = |name: &str| selection.get(name).and_then(Value::as_str);
     let instance = text("instanceId").ok_or("the bot has no engine")?;
     let (provider, model) = text("model")
@@ -138,7 +253,7 @@ pub fn plan(
         .ok_or("the bot's model names no provider")?;
 
     let config = json(data, "config.json")?;
-    only(&config, &CONFIG, "config.json")?;
+    only(&known(&config), &CONFIG, "config.json")?;
     if let Some(held) = HELD.iter().find(|name| data.join(name).exists()) {
         return Err(format!(
             "{held} holds secrets to keep out of conversations, and omb-server cannot read it yet"
@@ -230,6 +345,7 @@ pub fn plan(
             resume,
             provider: provider.to_owned(),
             model: model.to_owned(),
+            thinking: text("effort").map(thinking).transpose()?,
             system,
             extension: extension.to_owned(),
             limits,
@@ -287,7 +403,7 @@ mod tests {
         let mut limited = bot();
         limited["tasks"][0]["approvalMode"] = json!("ask");
         assert!(refusal(&config(), &limited, false).is_some());
-        for member in ["budgets", "mcpServers", "box"] {
+        for member in ["budgets", "everyBotRules", "safetyFloor", "somethingNew"] {
             let mut limited = config();
             limited[member] = json!({});
             assert!(refusal(&limited, &bot(), false).is_some(), "{member}");
@@ -296,6 +412,62 @@ mod tests {
         limited["instances"]["pi"]["config"] = json!({ "fullAuto": true });
         assert!(refusal(&limited, &bot(), false).is_some());
         assert!(refusal(&config(), &bot(), true).is_some());
+    }
+
+    #[test]
+    fn the_approval_level_is_read_as_the_node_server_reads_it() {
+        for (bot, task, full) in [
+            (json!({}), json!({}), true),
+            (
+                json!({ "approvalMode": "ask" }),
+                json!({ "approvalMode": "full" }),
+                true,
+            ),
+            (json!({ "approvalMode": "ask" }), json!({}), false),
+            (
+                json!({ "approvalMode": "ask" }),
+                json!({ "autoApprove": false }),
+                true,
+            ),
+            (json!({ "autoApprove": true }), json!({}), false),
+            (
+                json!({ "autoApprove": true }),
+                json!({ "autoApprove": false }),
+                true,
+            ),
+            (json!({}), json!({ "autoApprove": true }), false),
+            (
+                json!({ "approvalMode": "full" }),
+                json!({ "autoApprove": true }),
+                false,
+            ),
+            (json!({ "approvalMode": "later" }), json!({}), false),
+        ] {
+            assert_eq!(full_access(&bot, &task), full, "{bot} {task}");
+        }
+    }
+
+    #[test]
+    fn what_a_turn_never_uses_does_not_stop_it() {
+        let mut settings = config();
+        for member in UNUSED_CONFIG.iter().chain([&XAI]) {
+            settings[*member] = json!({});
+        }
+        let mut used = bot();
+        used["computer"] = json!("browser");
+        used["tasks"][0]["archivedAt"] = json!(1);
+        used["modelSelection"]["effort"] = json!("high");
+        assert_eq!(refusal(&settings, &used, false), None);
+        for (member, value) in [("computer", json!("box")), ("rewound", json!(true))] {
+            let mut stopped = bot();
+            stopped[member] = value;
+            assert!(refusal(&config(), &stopped, false).is_some(), "{member}");
+        }
+        for member in ["outside", "contextFloor"] {
+            let mut stopped = bot();
+            stopped["tasks"][0][member] = json!(true);
+            assert!(refusal(&config(), &stopped, false).is_some(), "{member}");
+        }
     }
 
     #[test]

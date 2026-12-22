@@ -27,6 +27,7 @@ pub struct Launch {
     pub resume: Option<PathBuf>,
     pub provider: String,
     pub model: String,
+    pub thinking: Option<&'static str>,
     pub system: String,
     pub cwd: PathBuf,
     pub extension: PathBuf,
@@ -148,6 +149,7 @@ impl Launch {
         }
         command
             .args(["--provider", &self.provider, "--model", &self.model])
+            .args(self.thinking.iter().flat_map(|level| ["--thinking", level]))
             .args(&self.limits.args)
             .arg("-e")
             .arg(&self.extension)
@@ -395,6 +397,7 @@ mod tests {
             resume: None,
             provider: "p".into(),
             model: "m".into(),
+            thinking: None,
             system: String::new(),
             cwd: root.join("work"),
             extension: root.join("extension.ts"),

@@ -259,6 +259,13 @@ impl Roster {
             }
             task.put("unread", &false);
             task.put("cwd", &cwd);
+            // The person writing brings a thread back and ends what a routine or a closing bot had marked.
+            if task.remove("archivedAt").is_some() {
+                task.remove("archivedBy");
+                task.put("restoredAt", &at);
+            }
+            task.remove("closedBy");
+            task.remove("routineRunId");
             name_from(task, text);
         })
     }
