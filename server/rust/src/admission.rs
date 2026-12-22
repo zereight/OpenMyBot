@@ -324,9 +324,8 @@ pub fn plan(
                 Some(last) => last == instance,
                 None => cursors.is_some_and(|cursors| cursors.len() == 1),
             };
-            let spoken = messages.iter().any(|message| message["role"] == "user");
             let name = bot["name"].as_str().unwrap_or_default();
-            history::preamble(messages, leaf, name, had && (same || !spoken))?
+            history::preamble(messages, leaf, name, had, same)?
         }
     };
     let folder = data.join("workspaces").join(id);
@@ -343,6 +342,7 @@ pub fn plan(
     system.push_str(&prompt::soul(bot["soul"].as_str().unwrap_or_default()));
     let about = config["profile"]["aboutMe"].as_str().unwrap_or_default();
     system.push_str(&prompt::about_the_user(about));
+    system.push_str(prompt::WHO_IS_SPEAKING);
     system.push_str(&prompt::tools_off(&bot["toolsOff"]));
     system.push_str(&prompt::notes(&folder, &sessions::today())?);
     Ok(Plan {
@@ -389,7 +389,7 @@ mod tests {
 
     fn said(spoken: bool) -> Vec<Value> {
         let line =
-            json!({ "id": "a", "role": "user", "kind": "text", "text": "hi", "peerAsk": {} });
+            json!({ "id": "a", "role": "user", "kind": "text", "text": "hi", "relayed": true });
         spoken.then_some(line).into_iter().collect()
     }
 

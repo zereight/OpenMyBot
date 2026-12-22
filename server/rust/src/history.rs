@@ -10,6 +10,8 @@ use omb_gate::json::is_js_space;
 use regress::Regex;
 use serde_json::{Map, Value};
 
+use crate::notes;
+
 const BUDGET: usize = 24_000 - 128;
 const MESSAGES: usize = 40;
 const DIGEST_BYTES: usize = 1_500;
@@ -203,6 +205,48 @@ fn digest_line(digest: &Value, bot: &str) -> String {
     format!("[What {bot} did in an earlier turn: {}]", words.join(" "))
 }
 
+const TEAMMATE: [&str; 3] = ["from", "roomRequest", "peerAsk"];
+
+/// The line of a message another bot had a hand in, with its note; `None` when no provider reads it.
+fn teammate(message: &Value) -> Result<Option<Line>, String> {
+    let request = &message["roomRequest"];
+    let person = message["role"] == "user" || request["phase"] == "request";
+    let line = |text: String| Ok(Some(Line { person, text }));
+    if message["kind"] == "compaction" || message.get("automation").is_some() {
+        return Err("an earlier message is one omb-server does not replay yet".into());
+    }
+    // The result itself is in the Node server's runtime records, which this server does not read.
+    if request["phase"] == "result" {
+        return line("[Teammate result withheld or no longer retained]".into());
+    }
+    if message["kind"] != "text" || said(message).is_empty() {
+        return match message["kind"].as_str() {
+            Some("widget" | "app" | "digest") => Err(
+                "an earlier message from a teammate is one omb-server does not replay yet".into(),
+            ),
+            _ => Ok(None),
+        };
+    }
+    if message.get("replyToId").is_some() {
+        return Err(
+            "an earlier message carries replyToId, which omb-server does not replay yet".into(),
+        );
+    }
+    let text = said(message);
+    let sender = |from: &str| message[from]["name"].as_str();
+    if let Some(name) = sender("peerAsk") {
+        return line(notes::delivered(name, &text));
+    }
+    let name = sender("from").unwrap_or("unknown teammate");
+    if request["phase"] == "request" {
+        line(notes::assigned(name, &text))
+    } else if person {
+        Err("an earlier message is one omb-server does not replay yet".into())
+    } else {
+        line(notes::report(name, &text))
+    }
+}
+
 fn only(message: &Map<String, Value>, known: &[&str]) -> Result<(), String> {
     match message.keys().find(|key| !known.contains(&key.as_str())) {
         Some(key) => Err(format!(
@@ -229,11 +273,9 @@ fn lines(messages: &[Value], leaf: Option<&str>, bot: &str) -> Result<Vec<Line>,
     let mut lines = Vec::new();
     for message in path.into_iter().rev() {
         let record = message.as_object().ok_or("a message is not an object")?;
-        if record.contains_key("roomRequest") {
-            return Err(
-                "an earlier message came from a teammate, which omb-server does not replay yet"
-                    .into(),
-            );
+        if TEAMMATE.iter().any(|key| record.contains_key(*key)) {
+            lines.extend(teammate(message)?);
+            continue;
         }
         let person = message["role"] == "user";
         let text = match message["kind"].as_str() {
@@ -335,17 +377,19 @@ fn newest(lines: &[Line]) -> Vec<Line> {
     kept
 }
 
-/// What goes before the person's words when Pi starts a session in a conversation that already has lines. `lost`:
-/// whether this engine had a session here that is gone; otherwise it is joining the conversation. `None` when the
+/// What goes before the person's words when Pi starts a session in a conversation that already has lines. `had`:
+/// whether this engine left a session here; `same`: whether it answered last. `None` when the
 /// words go alone.
 pub fn preamble(
     messages: &[Value],
     leaf: Option<&str>,
     bot: &str,
-    lost: bool,
+    had: bool,
+    same: bool,
 ) -> Result<Option<String>, String> {
     let lines = lines(messages, leaf, bot)?;
     let spoken = lines.iter().any(|line| line.person);
+    let lost = had && (same || !spoken);
     if lines.is_empty() || (!lost && !spoken) {
         return Ok(None);
     }
@@ -380,7 +424,7 @@ mod tests {
             let messages = case["messages"].as_array().unwrap();
             let leaf = messages.last().and_then(|message| message["id"].as_str());
             for (lost, name) in [(false, "joined"), (true, "lost")] {
-                let before = preamble(messages, leaf, "Bot", lost).unwrap();
+                let before = preamble(messages, leaf, "Bot", lost, lost).unwrap();
                 let told = before.map_or_else(|| "now".to_owned(), |before| after(&before, "now"));
                 assert_eq!(
                     told,
@@ -393,23 +437,37 @@ mod tests {
     }
 
     #[test]
+    fn a_teammates_line_is_never_replayed_as_the_persons_own() {
+        for message in [
+            serde_json::json!({ "role": "user", "kind": "text", "text": "do it", "peerAsk": { "name": "Ada" } }),
+            serde_json::json!({ "role": "bot", "kind": "text", "text": "do it", "from": { "name": "Ada" } }),
+            serde_json::json!({ "role": "bot", "kind": "text", "text": "do it", "from": { "name": "Ada" }, "roomRequest": { "phase": "request" } }),
+        ] {
+            let line = teammate(&message).unwrap().unwrap();
+            assert!(
+                line.text.starts_with("[From @Ada (bot) · "),
+                "{}",
+                line.text
+            );
+            assert!(line.text.contains("· information only — "), "{}", line.text);
+        }
+    }
+
+    #[test]
     fn a_line_that_is_not_the_persons_own_stops_the_replay() {
         for (kind, role, member) in [
-            ("text", "user", "peerAsk"),
             ("text", "user", "aside"),
             ("text", "user", "relayed"),
             ("text", "user", "via"),
-            ("text", "bot", "from"),
             ("text", "bot", "automation"),
             ("text", "bot", "somethingNew"),
-            ("activity", "bot", "roomRequest"),
             ("compaction", "bot", "compaction"),
         ] {
             let mut message =
                 serde_json::json!({ "id": "a", "role": role, "kind": kind, "text": "x" });
             message[member] = serde_json::json!({});
             assert!(
-                preamble(&[message], Some("a"), "Bot", false).is_err(),
+                preamble(&[message], Some("a"), "Bot", false, false).is_err(),
                 "{member}"
             );
         }

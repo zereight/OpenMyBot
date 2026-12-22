@@ -16,6 +16,7 @@ omb-gate = { path = "../../gate/rust" }
 regress = "0.12"
 rusqlite = { version = "0.37", features = ["bundled"] }
 ryu-js = "1"
+unicode-normalization = "0.1.26"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "raw_value"] }
 sha2 = "0.10"

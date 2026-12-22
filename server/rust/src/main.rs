@@ -11,6 +11,7 @@ mod lease;
 mod limits;
 mod main_thread;
 mod messages;
+mod notes;
 mod notifications;
 mod pages;
 mod peer;

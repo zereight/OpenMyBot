@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 
 import { soulSystemPrompt } from "./bot-folder.ts";
+import { PROVENANCE_PROMPT } from "./provenance-label.ts";
 import { userProfileSystemPrompt } from "./system-prompt.ts";
 import { ensureWorkspace, memoryNotesPrompt, workspaceDir } from "./workspace.ts";
 
@@ -48,6 +49,7 @@ it("writes what a bot is told the way the files server/rust reads say", () => {
     return seed;
   });
   const computed = {
+    speaking: PROVENANCE_PROMPT,
     texts: texts.map((input) => ({ input, soul: soulSystemPrompt(input), about: userProfileSystemPrompt({ aboutMe: input }) })),
     folders: [...folders, ...seeds.map((seed) => ({ "MEMORY.md": seed }))].map((files, at) => {
       const id = `vector-${at}`;
