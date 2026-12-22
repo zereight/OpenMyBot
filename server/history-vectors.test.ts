@@ -2,10 +2,12 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 
+import { automationContextText } from "./automation-reports.ts";
 import { selectReplay } from "./context-rebuild.ts";
-import { contextText, isContextMessage } from "./delta-context.ts";
+import { isContextMessage } from "./delta-context.ts";
 import { digestPromptLine } from "./digest.ts";
 import { sinceFreshStart } from "./fresh-start.ts";
+import { transcriptText } from "./replies.ts";
 import type { Message } from "./store.ts";
 import { buildRecoveryText, buildTurnContext } from "./turn-context.ts";
 
@@ -33,21 +35,32 @@ const conversations: Record<string, Said[]> = {
   "over the bytes": Array.from({ length: 12 }, (_, i) => you(`${i} ${"가".repeat(1_000)}`)),
   "started fresh": [you("gone"), bot("gone too"), { role: "bot", kind: "compaction", compaction: { summary: "", firstKeptId: "", foldedThroughId: "m1", tokensBefore: 0, by: "person", fresh: true } }, you("after"), bot("here")],
   "nothing since fresh": [you("gone"), { role: "bot", kind: "compaction", compaction: { summary: "", firstKeptId: "", foldedThroughId: "m0", tokensBefore: 0, by: "person", fresh: true } }],
+  summarized: [you("old"), bot("older"), you("kept"), { role: "bot", kind: "compaction", compaction: { summary: `They "agreed" ${"가".repeat(3_000)}`, firstKeptId: "m2", foldedThroughId: "m1", tokensBefore: 9, by: "harness" } }, bot("after")],
+  "summarized whole": [you("old"), bot("older"), { role: "bot", kind: "compaction", compaction: { summary: "All of it.", firstKeptId: "", foldedThroughId: "m1", tokensBefore: 9, by: "person" } }],
+  "a summary of another branch": [you("old"), { role: "bot", kind: "compaction", compaction: { summary: "x", firstKeptId: "zz", foldedThroughId: "m0", tokensBefore: 9, by: "harness" } }, bot("after")],
+  answers: [bot("Which one?"), { ...you("this"), replyToId: "m0" }, { ...bot("noted"), replyToId: "m1" }, { role: "bot", kind: "widget", text: "pick" }, { ...you("a"), replyToId: "m3" }],
+  automations: [you("go"), ...[{ name: "Daily \"q\"" }, { name: "", failed: true }, { name: "D", needsYou: true }, { name: "D", partial: true }, { name: "D", recovered: true }]
+    .map((line): Said => bot("report", { automation: { routineId: "r", runId: "1", ...line } as Message["automation"] }))],
   "one too long": [you("first"), you("é😀".repeat(9_000))],
 };
 
+const timeless = (text: string) => text.replace(/ at \d{4}-\d\d-\d\d \d\d:\d\d · /g, " at <time> · ");
 const computed = Object.entries(conversations).map(([name, said]) => {
   const messages = said.map((message, i) => ({ ...message, id: `m${i}`, at: i, ...(i ? { parentId: `m${i - 1}` } : {}) })) as Message[];
+  const byId = new Map(messages.map((m) => [m.id, m]));
+  const last = messages.findLast((m) => m.compaction && !m.compaction.fresh);
+  const compaction = last?.compaction ? { ...last.compaction, id: last.id } : undefined;
   const context = sinceFreshStart(messages).filter(isContextMessage).map((m) => ({
     id: m.id, role: m.role === "user" ? "user" as const : "assistant" as const,
-    text: m.kind === "digest" && m.digest ? digestPromptLine(m.digest, "Bot") : contextText(m),
+    text: m.kind === "compaction" ? "" : m.kind === "digest" && m.digest ? digestPromptLine(m.digest, "Bot")
+      : m.automation ? automationContextText(m.automation, m.at, transcriptText(m, byId)) : transcriptText(m, byId),
   }));
-  const transcript = selectReplay(context).inline.map(({ role, text }) => ({ role, text }));
+  const transcript = selectReplay(context, { compaction }).inline.map(({ role, text }) => ({ role, text }));
   const joined = context.some((m) => m.role === "user")
     ? buildTurnContext({ text: "now", transcript, rewound: false, fresh: true, externallyUpdated: false, replaysNatively: false }).turnText
     : "now";
   const rewound = buildTurnContext({ text: "now", transcript, rewound: true, fresh: false, externallyUpdated: false, replaysNatively: false }).turnText;
-  return { name, messages, joined, lost: buildRecoveryText({ text: "now", transcript }) ?? "now", rewound };
+  return { name, messages, joined: timeless(joined), lost: timeless(buildRecoveryText({ text: "now", transcript }) ?? "now"), rewound: timeless(rewound) };
 });
 
 it("replays a conversation the way the file server/rust reads says", () => {

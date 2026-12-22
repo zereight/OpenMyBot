@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use omb_gate::json::is_js_space;
 use serde_json::{Map, Value};
 
 use crate::engine::{self, Launch};
@@ -49,7 +50,13 @@ const UNUSED_CONFIG: [&str; 32] = [
 const XAI: &str = "xai";
 const INSTANCE: [&str; 4] = ["driver", "displayName", "config", "environment"];
 const INSTANCE_CONFIG: [&str; 2] = ["cli", "fullAuto"];
-const BOT: [&str; 48] = [
+/// `mcpServers`, `connectorTools`, `browserProfile` and `recordBrowserSteps` say which of the tools a turn may use that this server
+/// mounts none of.
+const BOT: [&str; 52] = [
+    "mcpServers",
+    "connectorTools",
+    "browserProfile",
+    "recordBrowserSteps",
     "id",
     "threadId",
     "name",
@@ -99,7 +106,8 @@ const BOT: [&str; 48] = [
     "managedSections",
     "rewound",
 ];
-const THREAD: [&str; 36] = [
+const THREAD: [&str; 37] = [
+    "contextFloor",
     "threadId",
     "title",
     "createdAt",
@@ -144,6 +152,10 @@ pub struct Plan {
     pub rewound: bool,
     /// The bot has moved to a folder of its own since, so what was resumed is left behind.
     pub moved: bool,
+    /// The summary this turn's session starts from, which it is then said to have read.
+    pub summary: Option<String>,
+    /// What the person's lines are called.
+    pub person: String,
     /// When the message was sent, which leads what Pi is asked.
     pub clock: String,
     /// What Pi is told before the person's words.
@@ -252,6 +264,13 @@ fn sandboxed(env: impl Fn(&str) -> Option<String>) -> bool {
         || is("OMB_CLOUD_ROLE", &["home", "team"])
 }
 
+/// What the person's lines are called (`userNameFor` in server/index.ts).
+pub fn person_of(config: &Value) -> String {
+    let name = config["profile"]["name"].as_str().unwrap_or_default();
+    let name = name.trim_matches(is_js_space);
+    if name.is_empty() { "User" } else { name }.to_owned()
+}
+
 /// `bot` as bots.json has it; `spoken` whether someone already wrote in the conversation.
 pub fn plan(
     data: &Path,
@@ -351,8 +370,11 @@ pub fn plan(
     {
         return Err("a person's own MausBot is not ported".into());
     }
+    let person = person_of(&config);
     let session_dir = engine::session_dir(data, instance, id, thread);
-    let resume = (!moved && !rewound && task["lastInstanceId"] == instance)
+    let summary = history::summarized(messages, leaf)
+        .filter(|summary| task["appliedCompactionId"] != summary.as_str());
+    let resume = (!moved && !rewound && summary.is_none() && task["lastInstanceId"] == instance)
         .then(|| task["resumeCursors"][instance].as_str())
         .flatten()
         .map(PathBuf::from)
@@ -369,22 +391,15 @@ pub fn plan(
             let name = bot["name"].as_str().unwrap_or_default();
             let why = if rewound {
                 history::Why::Rewound
+            } else if summary.is_some() {
+                history::Why::Folded
             } else {
                 history::Why::NoSession { had, same }
             };
-            history::preamble(messages, leaf, name, why)?
+            history::preamble(messages, leaf, (name, &person), why)?
         }
     };
     let folder = data.join("workspaces").join(id);
-    if folder
-        .join("memory/threads")
-        .join(format!("{thread}.md"))
-        .exists()
-    {
-        return Err(
-            "this conversation has notes of its own, which omb-server does not read".into(),
-        );
-    }
     let mut system = prompt::persona(bot);
     system.push_str(&prompt::soul(bot["soul"].as_str().unwrap_or_default()));
     let about = config["profile"]["aboutMe"].as_str().unwrap_or_default();
@@ -403,6 +418,7 @@ pub fn plan(
     ));
     let now = sessions::local_time(sessions::now());
     system.push_str(&prompt::notes(&folder, &now.date)?);
+    system.push_str(&prompt::thread_notes(&folder, thread, &now.date)?);
     let library = config["features"]["skillsLibrary"] == true;
     let started = messages.first().and_then(|first| first["at"].as_f64());
     system.push_str(&skills::index(data, bot, library, started));
@@ -411,6 +427,8 @@ pub fn plan(
         clock: prompt::clock(&now, sessions::time_zone().as_deref()),
         preamble,
         moved,
+        person,
+        summary,
         rewound,
         held: Held::read(data)?,
         most: config["threads"]["maxConcurrentPerBot"].as_u64(),
@@ -580,7 +598,7 @@ mod tests {
         let mut elsewhere = bot();
         elsewhere["computer"] = json!("box");
         assert!(refusal(&config(), &elsewhere, false).is_some());
-        for member in ["outside", "contextFloor"] {
+        for member in ["outside", "somethingNew"] {
             let mut stopped = bot();
             stopped["tasks"][0][member] = json!(true);
             assert!(refusal(&config(), &stopped, false).is_some(), "{member}");

@@ -446,13 +446,17 @@ impl Roster {
         data: &Path,
         bot: &str,
         thread: &str,
-        (cwd, moved): (&str, bool),
+        (cwd, moved, summary): (&str, bool, Option<&str>),
         text: &str,
         at: u64,
     ) -> Result<(), Error> {
         self.change(data, bot, thread, |_, task| {
-            if moved {
+            if moved || summary.is_some() {
                 task.remove("resumeCursors");
+            }
+            if let Some(summary) = summary {
+                task.put("appliedCompactionId", &summary);
+                task.remove("contextFloor");
             }
             for name in ["askedAt", "updatedAt", "lastThreadOrderAt"] {
                 task.put(name, &at);

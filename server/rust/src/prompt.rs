@@ -471,6 +471,40 @@ pub fn notes(folder: &Path, today: &str) -> Result<String, String> {
     })
 }
 
+/// What the conversation keeps for itself (`threadNotesPrompt` in server/thread-notes.ts), which is only read here.
+pub fn thread_notes(folder: &Path, thread: &str, today: &str) -> Result<String, String> {
+    const LINES: usize = 100;
+    const BYTES: usize = 12_000;
+    let threads = folder.join("memory/threads");
+    if fs::symlink_metadata(&threads).is_ok_and(|found| found.is_symlink()) {
+        return Err("the bot's memory holds a link, which omb-server does not follow".into());
+    }
+    let Some(raw) = own_file(&threads.join(format!("{thread}.md")), u64::MAX)? else {
+        return Ok(String::new());
+    };
+    let text = without_expired(&String::from_utf8_lossy(&raw), today);
+    let mut text = trimmed(&text).to_owned();
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut cut = lines.len() > LINES;
+    if cut {
+        text = lines[..LINES].join("\n");
+    }
+    if text.len() > BYTES {
+        cut = true;
+        let head = String::from_utf8_lossy(&text.as_bytes()[..BYTES]).into_owned();
+        text = head.trim_end_matches('\u{fffd}').to_owned();
+    }
+    if text.is_empty() {
+        return Ok(text);
+    }
+    let cut = if cut {
+        format!(" [Only the first {LINES} lines / {BYTES} bytes are shown.]")
+    } else {
+        String::new()
+    };
+    Ok(format!("\n\nThis conversation's notes:\n{text}{cut}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -540,6 +574,23 @@ mod tests {
             );
             fs::remove_dir_all(folder).unwrap();
         }
+    }
+
+    #[test]
+    fn a_conversations_notes_are_told_without_what_expired() {
+        let folder = std::env::temp_dir().join(format!("omb-own-{}", crate::engine::uuid()));
+        fs::create_dir_all(folder.join("memory/threads")).unwrap();
+        let told = || thread_notes(&folder, "t", "2026-12-22").unwrap();
+        assert_eq!(told(), "");
+        let kept = "- 2026-01-01 · old · until 2026-01-02\n- 2026-01-01 · kept\n";
+        fs::write(folder.join("memory/threads/t.md"), kept).unwrap();
+        assert_eq!(
+            told(),
+            "\n\nThis conversation's notes:\n- 2026-01-01 · kept"
+        );
+        fs::write(folder.join("memory/threads/t.md"), "x\n".repeat(101)).unwrap();
+        assert!(told().ends_with("x [Only the first 100 lines / 12000 bytes are shown.]"));
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

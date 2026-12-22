@@ -16,9 +16,10 @@ use crate::admission::{self, Plan};
 use crate::engine::{self, Said, Usage};
 use crate::history;
 use crate::messages::Error;
+use crate::replies;
 use crate::reply::{self, Reply};
 use crate::roster::{Ended, Roster};
-use crate::routes::{Card, Refused, Server};
+use crate::routes::{Refused, Server};
 use crate::sessions::now;
 use crate::stored;
 use crate::tool_text;
@@ -85,6 +86,8 @@ struct Turn {
     id: String,
     /// The owner's message this answers.
     asked: String,
+    /// What Pi reads for it.
+    words: String,
     plan: Plan,
 }
 
@@ -148,7 +151,7 @@ impl Server {
             StatusCode::BAD_REQUEST,
             "body must be a JSON object",
         ))?;
-        let known = ["text", "threadId", "sendId"];
+        let known = ["text", "threadId", "sendId", "replyToId"];
         if let Some(key) = asked.keys().find(|key| !known.contains(&key.as_str())) {
             return Err(refused(
                 StatusCode::NOT_IMPLEMENTED,
@@ -175,19 +178,12 @@ impl Server {
         #[serde(rename_all = "camelCase")]
         struct Said {
             send_id: Option<String>,
-            card: Option<Card>,
         }
         let page = self.messages.whole(thread)?;
         for message in &page.messages {
             let said: Said = serde_json::from_str(message.get()).map_err(Error::Json)?;
             if send_id.is_some() && said.send_id.as_ref() == send_id {
                 return Ok(accepted(thread, message));
-            }
-            if said.card.as_ref().is_some_and(Card::open) {
-                return Err(refused(
-                    StatusCode::NOT_IMPLEMENTED,
-                    "a card waits for an answer here, and omb-server does not answer cards",
-                ));
             }
         }
         if self.turns.is_running(thread) {
@@ -204,6 +200,7 @@ impl Server {
             .map(|message| stored::lossy(message.get()))
             .collect::<Result<Vec<Value>, _>>()
             .map_err(Error::Json)?;
+        let target = answered(&earlier, asked.get("replyToId"))?;
         let leaf = page.active_leaf_id.as_deref();
         let plan = admission::plan(&self.data, extension, &record, thread, &earlier, leaf)
             .map_err(|why| refused(StatusCode::NOT_IMPLEMENTED, why))?;
@@ -219,6 +216,9 @@ impl Server {
 
         let mut message = row("user", "text", page.active_leaf_id.as_deref());
         message.insert("text".into(), text.into());
+        if let Some(target) = target {
+            message.insert("replyToId".into(), target["id"].clone());
+        }
         if let Some(send) = send_id {
             message.insert("sendId".into(), send.as_str().into());
         }
@@ -227,11 +227,22 @@ impl Server {
             thread: thread.to_owned(),
             id: engine::uuid(),
             asked: message["id"].as_str().expect("a row has an id").to_owned(),
+            words: target.map_or_else(
+                || text.to_owned(),
+                |target| replies::prompt(text, target, &plan.person),
+            ),
             plan,
         };
         let at = message["at"].as_u64().expect("a row has a time");
         let cwd = turn.plan.launch.cwd.to_string_lossy().into_owned();
-        roster.start_turn(&self.data, id, thread, (&cwd, turn.plan.moved), text, at)?;
+        roster.start_turn(
+            &self.data,
+            id,
+            thread,
+            (&cwd, turn.plan.moved, turn.plan.summary.as_deref()),
+            text,
+            at,
+        )?;
         let stored = self.messages.append(thread, &message)?;
         self.said(thread, &stored);
         self.mark(thread, &turn.asked, &[("requestPending", true.into())])?;
@@ -376,17 +387,9 @@ impl Server {
                 json!({ "sessionId": opened, "model": format!("{}/{}", launch.provider, launch.model) }),
             );
             *session = Some(opened);
-            let text = self
-                .messages
-                .message(&turn.thread, &turn.asked)
-                .ok()
-                .flatten()
-                .and_then(|row| stored::lossy::<Value>(&row).ok())
-                .and_then(|stored| stored["text"].as_str().map(str::to_owned))
-                .ok_or("the message to answer is gone")?;
             let text = match &turn.plan.preamble {
-                Some(preamble) => history::after(preamble, &text),
-                None => text,
+                Some(preamble) => history::after(preamble, &turn.words),
+                None => turn.words.clone(),
             };
             let text = format!("{}\n\n{text}", turn.plan.clock);
             pi.prompt(&text, |said| {
@@ -561,6 +564,29 @@ impl Server {
             thread,
         )
     }
+}
+
+/// The message the owner answers (`replyTargetIn` in server/replies.ts).
+fn answered<'a>(messages: &'a [Value], id: Option<&Value>) -> Result<Option<&'a Value>, Refused> {
+    let id = match id {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::String(id)) if id.is_empty() => return Ok(None),
+        Some(Value::String(id)) => id,
+        Some(_) => {
+            let why = "replyToId must be a message id";
+            return Err(refused(StatusCode::BAD_REQUEST, why));
+        }
+    };
+    let target = messages.iter().find(|message| message["id"] == **id);
+    let target = target.filter(|target| {
+        let text = target["text"].as_str().unwrap_or_default();
+        matches!(target["kind"].as_str(), Some("text" | "widget" | "app"))
+            && !text.trim().is_empty()
+    });
+    let gone = "the message being replied to is no longer available";
+    target
+        .map(Some)
+        .ok_or_else(|| refused(StatusCode::NOT_FOUND, gone))
 }
 
 fn accepted(thread: &str, message: &RawValue) -> Reply {

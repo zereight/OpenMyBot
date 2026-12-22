@@ -216,6 +216,27 @@ fn quoted(text: String) -> String {
     Value::from(text).to_string()
 }
 
+/// An automation's line (`automationContextText` in server/automation-reports.ts); `at` as the person's clock reads.
+pub fn automation(line: &Value, at: &str, text: &str) -> String {
+    let set = |name: &str| line[name] == true;
+    let what = match () {
+        () if set("partial") => "was partly done",
+        () if set("failed") => "could not finish",
+        () if set("needsYou") => "asked",
+        () if set("recovered") => "recovered",
+        () => "reported",
+    };
+    let named = line["name"].as_str().unwrap_or_default();
+    let named = named.trim_matches(is_js_space);
+    let who = if named.is_empty() {
+        "a routine".into()
+    } else {
+        format!("routine {}", Value::from(named))
+    };
+    let what = field(&format!("run, {what} at {at}"), 400);
+    format!("[From {} · {what} · {INFO}]\n{text}", field(&who, 400))
+}
+
 /// A teammate's result or a routed answer (`reportNote` over the body).
 pub fn report(sender: &str, text: &str) -> String {
     let who = format!("@{} (bot)", name(sender));
