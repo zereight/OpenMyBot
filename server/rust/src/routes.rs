@@ -23,6 +23,7 @@ use crate::automations::{self, Runs};
 use crate::bot_edit;
 use crate::events::{Events, Form};
 use crate::fields::Fields;
+use crate::inbox::{self, Marked};
 use crate::leftovers::{self, Leftovers};
 use crate::messages::{Error, Messages, Page, Place, Reaction};
 use crate::new_bot;
@@ -174,6 +175,14 @@ impl Server {
             Route::PublishedApps => Ok(pi_app::published_apps()),
             Route::ConnectedApps => Ok(pi_app::connected_apps()),
             Route::Announcements => Ok(pi_app::announcements()),
+            Route::Inbox => inbox::view(&self.data, &self.messages, &self.roster())
+                .map(|view| reply::json(StatusCode::OK, &view))
+                .map_err(Refused::Failed),
+            Route::InboxCount => inbox::view(&self.data, &self.messages, &self.roster())
+                .map(|view| reply::json(StatusCode::OK, &json!({ "count": inbox::count(&view) })))
+                .map_err(Refused::Failed),
+            Route::InboxReadAll => self.inbox_read_all(),
+            Route::InboxMark(line, mark) => self.inbox_mark(line, mark),
             Route::BotDefaults => Ok(new_bot::defaults(&self.data, &self.roster().bots)),
             Route::Health => Ok(reply::json(
                 StatusCode::OK,
@@ -462,6 +471,7 @@ impl Server {
         let bot = roster.bot(id).expect("a change keeps the bot");
         self.tell_bot(bot)?;
         if seen {
+            self.read_lines(thread);
             self.read_notices(thread)?;
         }
         if messages == Some("0") {
@@ -999,6 +1009,12 @@ impl Server {
         Ok(ModelPick { selection, default })
     }
 
+    fn read_lines(&self, thread: &str) {
+        if let Err(error) = inbox::seen(&self.data, thread) {
+            eprintln!("omb-server: the inbox lines of {thread} stay unread: {error}");
+        }
+    }
+
     fn read_notices(&self, thread: &str) -> Result<(), Error> {
         let ids = self
             .messages
@@ -1008,6 +1024,49 @@ impl Server {
             self.events.tell(&read);
         }
         Ok(())
+    }
+
+    fn inbox_read_all(&self) -> Result<Reply, Refused> {
+        self.owned()?;
+        let roster = self.roster();
+        inbox::mark_all_read(&self.data, &self.messages, &roster)?;
+        let view = inbox::view(&self.data, &self.messages, &roster)?;
+        Ok(reply::json(StatusCode::OK, &view))
+    }
+
+    /// One line read, unread again, or done with (server/routes/inbox.ts). An ask is only ever marked read.
+    fn inbox_mark(&self, line: &str, mark: &str) -> Result<Reply, Refused> {
+        self.owned()?;
+        let refused = |status, why: &str, key: &str| {
+            let why = json!({ "error": why, "errorKey": format!("serverError.inbox.{key}") });
+            Ok(reply::json(status, &why))
+        };
+        let unknown = || {
+            let why = "That line is not in your inbox.";
+            refused(StatusCode::NOT_FOUND, why, "lineMissing")
+        };
+        let (data, messages, roster) = (&self.data, &self.messages, self.roster());
+        if mark == "done" {
+            match inbox::mark_done(data, messages, &roster, line)? {
+                Marked::Done => {}
+                Marked::Unknown => return unknown(),
+                Marked::Ask => {
+                    let why = "This waits on your answer: answer it, or close it, where it asks.";
+                    return refused(StatusCode::CONFLICT, why, "answerRequired");
+                }
+                Marked::LetGo { thread, automation } => {
+                    self.mark(&thread, line, &[("automation", automation)])?;
+                }
+            }
+        } else if !inbox::mark_read(data, messages, &roster, line, mark == "read")? {
+            return unknown();
+        }
+        let view = inbox::view(data, messages, &roster)?;
+        Ok(reply::json(StatusCode::OK, &view))
+    }
+
+    fn owned(&self) -> Result<(), Error> {
+        self.messages.owned().then_some(()).ok_or(Error::NotOwned)
     }
 
     /// The owner chose another version of the conversation (server/routes/bot-messages.ts).
@@ -1161,6 +1220,7 @@ impl Server {
                 },
             ));
         }
+        self.read_lines(thread);
         let cursor = self.messages.standing(thread)?;
         let further = cursor.is_some() && about.last_read_message_id != cursor;
         let changed = about.unread || held.is_some() || further;
@@ -1583,6 +1643,10 @@ enum Route {
     PublishedApps,
     ConnectedApps,
     Announcements,
+    Inbox,
+    InboxCount,
+    InboxReadAll,
+    InboxMark(String, String),
     Health,
     BotDefaults,
     ReadAll,
@@ -1600,6 +1664,14 @@ impl Route {
     }
 
     fn write(path: &str) -> Option<Self> {
+        if path == "/api/inbox/read-all" {
+            return Some(Self::InboxReadAll);
+        }
+        if let Some(line) = path.strip_prefix("/api/inbox/") {
+            let (line, mark) = line.split_once('/')?;
+            let known = ["read", "unread", "done"].contains(&mark);
+            return known.then(|| Some(Self::InboxMark(word(line)?, mark.to_owned())))?;
+        }
         match path.strip_prefix("/api/notifications/")? {
             "read-all" => Some(Self::ReadAll),
             "clear" => Some(Self::Clear),
@@ -1622,6 +1694,8 @@ impl Route {
             "/api/published-apps" => return Some(Self::PublishedApps),
             "/api/connectors/connected" => return Some(Self::ConnectedApps),
             "/api/announcements" => return Some(Self::Announcements),
+            "/api/inbox" => return Some(Self::Inbox),
+            "/api/inbox/count" => return Some(Self::InboxCount),
             "/api/health" => return Some(Self::Health),
             "/api/bot-defaults" => return Some(Self::BotDefaults),
             _ => {}

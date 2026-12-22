@@ -293,7 +293,12 @@ impl Server {
             .tell(&json!({ "kind": "message", "threadId": thread, "message": message }));
     }
 
-    fn mark(&self, thread: &str, id: &str, members: &[(&'static str, Value)]) -> Result<(), Error> {
+    pub(crate) fn mark(
+        &self,
+        thread: &str,
+        id: &str,
+        members: &[(&'static str, Value)],
+    ) -> Result<(), Error> {
         let message = self.messages.mark(thread, id, members)?;
         self.events.tell(
             &json!({ "kind": "message.patch", "threadId": thread, "message": message.shown }),

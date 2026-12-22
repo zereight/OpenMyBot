@@ -1,7 +1,7 @@
 //! The bots, rooms and departments as a client's snapshot carries them (`wireBot`, `publicGroupState` in
 //! server/index.ts and `toWireTask` in server/store.ts). A bot is told as working while a turn of its own runs here.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use serde::de::{Error as _, IgnoredAny};
@@ -156,6 +156,15 @@ impl<'de> Deserialize<'de> for Named {
         let fields: Fields = serde_json::from_str(object.get()).map_err(D::Error::custom)?;
         Ok(Self(fields.names()))
     }
+}
+
+/// Where a conversation is, as the inbox names it.
+pub struct Spot<'a> {
+    /// The bot it is one of, or none in a room.
+    pub bot: Option<&'a str>,
+    pub group: Option<String>,
+    pub title: String,
+    pub closed: bool,
 }
 
 impl Roster {
@@ -513,6 +522,52 @@ impl Roster {
             }
             task.put("unread", &ended.unread);
         })
+    }
+
+    /// Every conversation, and what the inbox says of it.
+    pub fn spots(&self) -> Result<HashMap<&str, Spot<'_>>, Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Named {
+            title: Option<Text>,
+            closed_by: Option<IgnoredAny>,
+        }
+        #[derive(Deserialize)]
+        struct Owner {
+            id: String,
+            name: Text,
+            #[serde(default)]
+            tasks: Vec<Named>,
+        }
+        let mut spots = HashMap::new();
+        for bot in &self.bots {
+            let owner: Owner = serde_json::from_str(bot.json.get())?;
+            let spot = |title: String, closed| Spot {
+                bot: Some(&*bot.about.id),
+                group: None,
+                title,
+                closed,
+            };
+            spots.insert(&*bot.about.thread_id, spot(owner.name.0.clone(), false));
+            for (about, task) in bot.about.tasks.iter().zip(owner.tasks) {
+                let title = task.title.unwrap_or_else(|| Text(owner.name.0.clone()));
+                spots.insert(&about.thread_id, spot(title.0, task.closed_by.is_some()));
+            }
+        }
+        for room in &self.rooms {
+            let owner: Owner = serde_json::from_str(room.json.get())?;
+            let spot = |closed| Spot {
+                bot: None,
+                group: Some(owner.id.clone()),
+                title: owner.name.0.clone(),
+                closed,
+            };
+            spots.insert(&*room.about.thread_id, spot(false));
+            for (about, task) in room.about.tasks.iter().zip(&owner.tasks) {
+                spots.insert(&about.thread_id, spot(task.closed_by.is_some()));
+            }
+        }
+        Ok(spots)
     }
 
     /// Whether clients are told a turn runs in this conversation. Nothing of it is saved.

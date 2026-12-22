@@ -13,6 +13,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::Value;
 
 use crate::engine;
+use crate::inbox;
 use crate::messages::{Error, Messages};
 use crate::stored;
 
@@ -188,7 +189,8 @@ pub fn remove(data: &Path, messages: &Messages, gone: &[Leftovers]) {
     if let Err(error) = remove_uploads(data, messages, uploads) {
         eprintln!("omb-server: a deleted conversation's uploads stayed behind: {error}");
     }
-    if let Err(error) = forget_inbox_lines(data, gone) {
+    let threads: Vec<&str> = gone.iter().map(|one| &*one.thread).collect();
+    if let Err(error) = inbox::change(data, |kept| kept.forget(&threads)) {
         eprintln!("omb-server: a deleted conversation's inbox lines stayed behind: {error}");
     }
 }
@@ -329,23 +331,6 @@ fn remove_uploads(
         }
         Ok(())
     })
-}
-
-/// What the Inbox said of them (`thread.deleted` in server/host/place-inbox.ts).
-fn forget_inbox_lines(data: &Path, gone: &[Leftovers]) -> Result<(), Error> {
-    let Some(text) = stored::read(data, "place-inbox.json")? else {
-        return Ok(());
-    };
-    let mut inbox: Value = serde_json::from_str(&text)?;
-    let Some(lines) = inbox["lines"].as_array_mut() else {
-        return Ok(());
-    };
-    let before = lines.len();
-    lines.retain(|line| !gone.iter().any(|one| line["threadId"] == *one.thread));
-    if lines.len() == before {
-        return Ok(());
-    }
-    stored::write(data, "place-inbox.json", &format!("{inbox}\n"))
 }
 
 #[cfg(test)]

@@ -8,6 +8,7 @@ mod events;
 mod fields;
 mod held;
 mod history;
+mod inbox;
 mod lease;
 mod leftovers;
 mod limits;
