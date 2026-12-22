@@ -288,7 +288,7 @@ impl Server {
         });
     }
 
-    fn said(&self, thread: &str, message: &RawValue) {
+    pub(crate) fn said(&self, thread: &str, message: &RawValue) {
         self.events
             .tell(&json!({ "kind": "message", "threadId": thread, "message": message }));
     }

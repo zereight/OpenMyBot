@@ -18,7 +18,7 @@ const EFFORTS: [&str; 6] = ["none", "low", "medium", "high", "xhigh", "max"];
 const INSTALL: &str = "npm install -g @earendil-works/pi-coding-agent";
 const VERSION_WAIT: Duration = Duration::from_secs(8);
 
-fn config_file(data: &Path) -> Result<Value, String> {
+pub fn config_file(data: &Path) -> Result<Value, String> {
     match stored::read(data, "config.json").map_err(|error| error.to_string())? {
         Some(text) => stored::lossy(&text).map_err(|error| error.to_string()),
         None => Ok(json!({})),
@@ -168,7 +168,7 @@ fn version(cli: &str, environment: Option<&Map<String, Value>>) -> Option<String
     Some(said.trim().to_owned()).filter(|said| !said.is_empty())
 }
 
-fn models(data: &Path, instance: &str) -> Value {
+pub fn models(data: &Path, instance: &str) -> Value {
     let plain = !instance.is_empty()
         && instance
             .chars()

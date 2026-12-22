@@ -10,10 +10,11 @@ use serde_json::value::{RawValue, to_raw_value};
 use serde_json::{Map, Value, json};
 
 use crate::bot_edit::Patch;
-use crate::engine::uuid;
+use crate::engine::{digest, uuid};
 use crate::fields::Fields;
 use crate::main_thread::{Candidate, main_thread};
 use crate::messages::{Error, Messages, Page, delete_rows};
+use crate::new_bot::{self, Profile};
 use crate::sessions::now;
 use crate::stored::{self, Text};
 
@@ -243,6 +244,79 @@ impl Roster {
             bot.put("threadId", &thread);
             mirror(bot, task);
         })
+    }
+
+    /// Puts a new bot first, and says what it greets the owner with.
+    pub fn add_bot(
+        &mut self,
+        data: &Path,
+        profile: &Profile,
+        selection: Option<Selection>,
+    ) -> Result<(String, Map<String, Value>), Error> {
+        let (id, thread) = (uuid(), uuid());
+        let at = now() as u64;
+        let worn: Vec<String> = self.bots.iter().map(|bot| bot.word("color")).collect();
+        let taken: Vec<String> = self.bots.iter().map(|bot| bot.word("name")).collect();
+        let name = profile
+            .name
+            .clone()
+            .unwrap_or_else(|| new_bot::pick_name(&taken));
+        let mut record = json!({
+            "id": id,
+            "threadId": thread,
+            "name": name,
+            "title": profile.title,
+            "description": profile.description,
+            "soul": "",
+            "soulHash": digest(""),
+            "notifications": true,
+            "color": new_bot::pick_color(&worn),
+            "mascotMaterial": "matte",
+            "mascotBody": "cursor",
+            "unread": false,
+            "modelSelection": selection.map_or_else(
+                || json!({ "instanceId": "", "model": "" }),
+                |selection| json!(selection),
+            ),
+            "resumeCursors": {},
+            "createdAt": at,
+            "tasks": [{
+                "threadId": thread,
+                "title": UNTITLED[0],
+                "createdAt": at,
+                "updatedAt": at,
+                "lastThreadOrderAt": at,
+                "resumeCursors": {},
+                "unread": false,
+            }],
+            "autoApprove": false,
+            "mainThreadKept": { "id": thread },
+        });
+        if let Some(section) = &profile.section {
+            record["section"] = section.as_str().into();
+        }
+        let json = to_raw_value(&record)?;
+        let bot = Bot {
+            about: serde_json::from_str(json.get())?,
+            json,
+            working: Vec::new(),
+        };
+        self.bots.insert(0, bot);
+        let saved: Vec<&RawValue> = self.bots.iter().map(|bot| &*bot.json).collect();
+        let saved = serde_json::to_string(&saved)?;
+        if let Err(error) = stored::write(data, "bots.json", &saved) {
+            self.bots.remove(0);
+            return Err(error);
+        }
+        self.threads.insert(thread);
+        let mut greeting = Map::new();
+        greeting.insert("id".into(), uuid().into());
+        greeting.insert("at".into(), at.into());
+        greeting.insert("parentId".into(), Value::Null);
+        greeting.insert("role".into(), "bot".into());
+        greeting.insert("kind".into(), "text".into());
+        greeting.insert("text".into(), new_bot::greeting(data, &name).into());
+        Ok((id, greeting))
     }
 
     /// The owner changed the bot itself. `model` is its new one, with the conversation that is to follow it again.
@@ -826,6 +900,18 @@ impl Bot {
         let working = self.working.iter().any(|working| working == thread);
         let task = tasks[at.expect("the caller found the conversation")];
         wire_thread(task.get(), model, None, working)
+    }
+
+    fn word(&self, name: &str) -> String {
+        let bot: Result<Fields, _> = serde_json::from_str(self.json.get());
+        let word = bot
+            .ok()
+            .and_then(|bot| serde_json::from_str(bot.get(name)?).ok());
+        word.unwrap_or_default()
+    }
+
+    pub fn name(&self) -> String {
+        self.word("name")
     }
 
     /// The approval level of a conversation, or of the bot itself.

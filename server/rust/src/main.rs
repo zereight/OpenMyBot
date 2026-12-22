@@ -13,6 +13,7 @@ mod leftovers;
 mod limits;
 mod main_thread;
 mod messages;
+mod new_bot;
 mod notes;
 mod notifications;
 mod pages;

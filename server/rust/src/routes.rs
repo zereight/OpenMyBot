@@ -25,6 +25,7 @@ use crate::events::{Events, Form};
 use crate::fields::Fields;
 use crate::leftovers::{self, Leftovers};
 use crate::messages::{Error, Messages, Page, Place, Reaction};
+use crate::new_bot;
 use crate::notifications;
 use crate::pages::Pages;
 use crate::pi_app;
@@ -172,6 +173,7 @@ impl Server {
             Route::PublishedApps => Ok(pi_app::published_apps()),
             Route::ConnectedApps => Ok(pi_app::connected_apps()),
             Route::Announcements => Ok(pi_app::announcements()),
+            Route::BotDefaults => Ok(new_bot::defaults(&self.data, &self.roster().bots)),
             Route::Health => Ok(reply::json(
                 StatusCode::OK,
                 &serde_json::json!({ "app": "openmausbot", "static": true }),
@@ -298,6 +300,11 @@ impl Server {
                 messages,
                 seen,
             } => self.open_thread(&mut roster, (bot, thread), messages.as_deref(), *seen),
+            Change::NewBot if pinned => Err(Refused::Asked(
+                StatusCode::NOT_IMPLEMENTED,
+                "a signed-in device's new bot is not ported to omb-server".into(),
+            )),
+            Change::NewBot => self.new_bot(&mut roster, body),
             Change::EditBot(_) if pinned => Err(Refused::Asked(
                 StatusCode::NOT_IMPLEMENTED,
                 "a signed-in device's change of a bot is not ported to omb-server".into(),
@@ -527,6 +534,55 @@ impl Server {
         Ok(self.with_thread(StatusCode::OK, bot, thread)?)
     }
 
+    /// The owner makes a bot (server/routes/bots-create.ts), which the app then gives the rest of its profile.
+    fn new_bot(&self, roster: &mut Roster, body: &Value) -> Result<Reply, Refused> {
+        let refused = |status, why: &str| Refused::Asked(status, why.to_owned());
+        let wrong = |why: &str| refused(StatusCode::BAD_REQUEST, why);
+        let asked = body.as_object().ok_or(wrong("bot must be a JSON object"))?;
+        let defaults = match asked.get("useDefaults") {
+            Some(Value::Bool(false)) => None,
+            None | Some(Value::Bool(true)) => new_bot::saved_model(&self.data)
+                .map_err(|why| Refused::Asked(StatusCode::NOT_IMPLEMENTED, why))?,
+            Some(_) => return Err(wrong("useDefaults must be true or false")),
+        };
+        let profile = new_bot::read(&roster.sections, asked)
+            .map_err(|(status, why)| Refused::Asked(status, why))?;
+        let listed = match asked.get("requireAvailableModel") {
+            None => false,
+            Some(Value::Bool(on))
+                if !on || defaults.is_some() || asked.contains_key("modelSelection") =>
+            {
+                *on
+            }
+            Some(Value::Bool(_)) => {
+                return Err(wrong("requireAvailableModel requires modelSelection"));
+            }
+            Some(_) => return Err(wrong("requireAvailableModel must be true or false")),
+        };
+        let selection = if asked.contains_key("modelSelection") {
+            let selection = Self::named_model(body)?;
+            self.runs(&selection, listed)?;
+            Some(selection)
+        } else {
+            defaults.or_else(|| new_bot::first_model(&self.data))
+        };
+        let selection = selection.map(|selection| new_bot::with_effort(&self.data, selection));
+        if roster.bots.len() >= new_bot::MOST {
+            return Err(refused(StatusCode::CONFLICT, &new_bot::full()));
+        }
+        let (id, greeting) = roster.add_bot(&self.data, &profile, selection)?;
+        if let Err(error) = bot_edit::mirror_soul(&self.data, &id, "") {
+            eprintln!("omb-server: SOUL.md of {id} was not written: {error}");
+        }
+        let bot = roster.bot(&id).expect("it was just made");
+        self.tell_bot(bot)?;
+        let stored = self.messages.append(bot.thread(), &greeting)?;
+        self.said(bot.thread(), &stored);
+        let page = self.messages.whole(bot.thread())?;
+        let bot = bot.with_page(&page)?;
+        Ok(reply::json(StatusCode::CREATED, &One { bot }))
+    }
+
     fn edit_bot(&self, roster: &mut Roster, id: &str, body: &Value) -> Result<Reply, Refused> {
         let refused = |status, why: &str| Refused::Asked(status, why.to_owned());
         let wrong = |why: &str| refused(StatusCode::BAD_REQUEST, why);
@@ -741,17 +797,8 @@ impl Server {
         pi_app::is_pi(&self.data, instance)
     }
 
-    /// The model a conversation is to run on (`checkedTaskModelSwitch` in server/index.ts): one of a Pi engine, from
-    /// whichever engine it ran on.
-    fn picked_model(
-        &self,
-        bot: &Bot,
-        thread: &str,
-        body: &Value,
-        running: bool,
-    ) -> Result<ModelPick, Refused> {
-        let refused = |status, why: &str| Refused::Asked(status, why.to_owned());
-        let wrong = |why: &str| refused(StatusCode::BAD_REQUEST, why);
+    fn named_model(body: &Value) -> Result<Selection, Refused> {
+        let wrong = |why: &str| Refused::Asked(StatusCode::BAD_REQUEST, why.to_owned());
         let asked = body["modelSelection"]
             .as_object()
             .ok_or(wrong("modelSelection must be an object"))?;
@@ -775,6 +822,56 @@ impl Server {
                 return Err(wrong(&format!("effort \"{shown}\" is not recognized")));
             }
         };
+        Ok(Selection {
+            instance_id,
+            model,
+            effort,
+            variant: None,
+        })
+    }
+
+    /// Whether Pi runs it, and takes the effort; `listed` where the engine's list must have it too.
+    fn runs(&self, selection: &Selection, listed: bool) -> Result<(), Refused> {
+        let refused = |status, why: &str| Refused::Asked(status, why.to_owned());
+        let wrong = |why: &str| refused(StatusCode::BAD_REQUEST, why);
+        let Selection {
+            instance_id,
+            model,
+            effort,
+            ..
+        } = selection;
+        if !self.runs_pi(&instance_id.as_str().into()) {
+            let why = "changing to an engine other than Pi is not ported to omb-server";
+            return Err(refused(StatusCode::NOT_IMPLEMENTED, why));
+        }
+        let offer = pi_app::offer(&self.data, instance_id, model);
+        if listed && !offer.listed {
+            return Err(wrong(&format!(
+                "model \"{model}\" is not offered by instance \"{instance_id}\""
+            )));
+        }
+        if let Some(effort) = effort
+            && !offer.efforts.contains(effort)
+        {
+            return Err(wrong(&format!(
+                "effort \"{effort}\" is not offered by this bot's engine"
+            )));
+        }
+        Ok(())
+    }
+
+    /// The model a conversation is to run on (`checkedTaskModelSwitch` in server/index.ts): one of a Pi engine, from
+    /// whichever engine it ran on.
+    fn picked_model(
+        &self,
+        bot: &Bot,
+        thread: &str,
+        body: &Value,
+        running: bool,
+    ) -> Result<ModelPick, Refused> {
+        let refused = |status, why: &str| Refused::Asked(status, why.to_owned());
+        let wrong = |why: &str| refused(StatusCode::BAD_REQUEST, why);
+        let selection = Self::named_model(body)?;
         let default = body["updateBotDefault"] == true;
         let record = bot.record()?;
         if record.get("approvalGrant").is_some() {
@@ -789,7 +886,8 @@ impl Server {
         let before = task
             .get("modelSelection")
             .unwrap_or(&record["modelSelection"]);
-        let changes = before["instanceId"] != *instance_id || before["model"] != *model;
+        let changes =
+            before["instanceId"] != *selection.instance_id || before["model"] != *selection.model;
         if running && changes {
             let body = json!({
                 "error": "the bot is working — stop it before changing models",
@@ -797,23 +895,7 @@ impl Server {
             });
             return Err(Refused::Told(StatusCode::CONFLICT, body));
         }
-        if !self.runs_pi(&instance_id.as_str().into()) {
-            let why = "changing to an engine other than Pi is not ported to omb-server";
-            return Err(refused(StatusCode::NOT_IMPLEMENTED, why));
-        }
-        let offer = pi_app::offer(&self.data, &instance_id, &model);
-        if body["requireAvailableModel"] == true && !offer.listed {
-            return Err(wrong(&format!(
-                "model \"{model}\" is not offered by instance \"{instance_id}\""
-            )));
-        }
-        if let Some(effort) = &effort
-            && !offer.efforts.contains(effort)
-        {
-            return Err(wrong(&format!(
-                "effort \"{effort}\" is not offered by this bot's engine"
-            )));
-        }
+        self.runs(&selection, body["requireAvailableModel"] == true)?;
         // Security: these levels are one engine's own, so neither is carried to Pi.
         let levels = [
             Some(bot.level(Some(thread))?),
@@ -828,12 +910,6 @@ impl Server {
                 "Confirm switching this model with Ask permissions first (resetApprovalToAsk)";
             return Err(wrong(why));
         }
-        let selection = Selection {
-            instance_id,
-            model,
-            effort,
-            variant: None,
-        };
         Ok(ModelPick { selection, default })
     }
 
@@ -1202,6 +1278,7 @@ enum Change {
     DeleteThread(String, String),
     DeleteThreads(String),
     EditBot(String),
+    NewBot,
 }
 
 impl Change {
@@ -1226,6 +1303,7 @@ impl Change {
             return None;
         }
         match parts[..] {
+            ["bots"] => Some(Self::NewBot),
             ["bots", bot, "read"] => word(bot).map(Self::Read),
             ["bots", bot, "active-branch"] => word(bot).map(Self::Branch),
             ["bots", bot, "messages"] => word(bot).map(Self::Send),
@@ -1410,6 +1488,7 @@ enum Route {
     ConnectedApps,
     Announcements,
     Health,
+    BotDefaults,
     ReadAll,
     ReadOne(String),
     Clear,
@@ -1448,6 +1527,7 @@ impl Route {
             "/api/connectors/connected" => return Some(Self::ConnectedApps),
             "/api/announcements" => return Some(Self::Announcements),
             "/api/health" => return Some(Self::Health),
+            "/api/bot-defaults" => return Some(Self::BotDefaults),
             _ => {}
         }
         if let Some(id) = path.strip_prefix("/api/bots/") {

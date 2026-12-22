@@ -75,13 +75,13 @@ fn list(words: &[impl AsRef<str>]) -> String {
     format!("{}, or {last}", rest.join(", "))
 }
 
-fn one_line(text: &str) -> bool {
+pub fn one_line(text: &str) -> bool {
     !text
         .chars()
         .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
 }
 
-fn text<'a>(
+pub fn text<'a>(
     asked: &'a Map<String, Value>,
     name: &str,
     max: usize,
