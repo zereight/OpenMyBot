@@ -188,6 +188,39 @@ fn models(data: &Path, instance: &str) -> Value {
     }
 }
 
+pub fn is_pi(data: &Path, instance: &str) -> bool {
+    config_file(data).is_ok_and(|config| match config["instances"].get(instance) {
+        Some(entry) => entry["driver"] == "piAgent",
+        None => instance == "pi",
+    })
+}
+
+pub fn is_effort(effort: &str) -> bool {
+    effort == "ultra" || EFFORTS.contains(&effort)
+}
+
+/// What a Pi engine says of a model: whether its saved list has it, and the efforts it takes.
+pub struct Offer {
+    pub listed: bool,
+    pub efforts: Vec<String>,
+}
+
+pub fn offer(data: &Path, instance: &str, model: &str) -> Offer {
+    let list = models(data, instance);
+    let mut options = list["options"].as_array().into_iter().flatten();
+    let option = options.find(|option| option["id"] == model);
+    let efforts = option
+        .and_then(|option| option["effortLevels"].as_array())
+        .map(|levels| {
+            let levels = levels.iter().filter_map(Value::as_str);
+            levels.map(str::to_owned).collect()
+        });
+    Offer {
+        listed: option.is_some() || list["default"] == model,
+        efforts: efforts.unwrap_or_else(|| EFFORTS.map(str::to_owned).to_vec()),
+    }
+}
+
 fn instance(data: &Path, id: &str, entry: &Value) -> Value {
     let cli = entry["config"]["cli"]
         .as_str()

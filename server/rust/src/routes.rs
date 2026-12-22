@@ -27,7 +27,7 @@ use crate::pages::Pages;
 use crate::pi_app;
 use crate::reactions;
 use crate::reply::{self, Reply};
-use crate::roster::{Bot, Roster, ThreadEdit, UNTITLED};
+use crate::roster::{Bot, ModelPick, Roster, Selection, ThreadEdit, UNTITLED};
 use crate::sessions::now;
 use crate::startup;
 use crate::stored::Text;
@@ -355,11 +355,16 @@ impl Server {
         };
         let bot = roster.bot(id).ok_or(missing("no such bot"))?;
         let record = bot.record().map_err(Refused::Failed)?;
-        for held in ["approvalGrant", "newThreadModel"] {
-            if record.get(held).is_some() {
-                let why = format!("a bot with {held} starts no conversation on omb-server");
-                return refused(StatusCode::NOT_IMPLEMENTED, &why);
-            }
+        if record.get("approvalGrant").is_some() {
+            let why = "a bot whose approval level is being confirmed is not ported to omb-server";
+            return refused(StatusCode::NOT_IMPLEMENTED, why);
+        }
+        if let Some(picked) = record.get("newThreadModel")
+            && !self.runs_pi(&picked["instanceId"])
+        {
+            let why =
+                "the model picked for new conversations is not Pi's, which omb-server does not run";
+            return refused(StatusCode::NOT_IMPLEMENTED, why);
         }
         let key = match asked.get("sendId") {
             None => None,
@@ -399,11 +404,10 @@ impl Server {
     /// The bot with its open conversation's newest page, and the conversation the change was about.
     fn with_thread(&self, status: StatusCode, bot: &Bot, thread: &str) -> Result<Reply, Error> {
         let page = self.newest(bot.thread(), Some(DEFAULT_PAGE))?;
-        let task = bot.wire(Some(thread))?;
-        let task: Vec<&RawValue> = serde_json::from_str(task.get("tasks").unwrap_or("[]"))?;
+        let task = bot.wire_thread(thread)?;
         Ok(reply::json(
             status,
-            &json!({ "bot": bot.with_page(&page)?, "task": task[0] }),
+            &json!({ "bot": bot.with_page(&page)?, "task": task }),
         ))
     }
 
@@ -448,7 +452,7 @@ impl Server {
         body: &Value,
     ) -> Result<Reply, Refused> {
         let refused = |status, why: &str| Refused::Asked(status, why.to_owned());
-        let wrong = |why| refused(StatusCode::BAD_REQUEST, why);
+        let wrong = |why: &str| refused(StatusCode::BAD_REQUEST, why);
         let asked = body
             .as_object()
             .ok_or(wrong("body must be a JSON object"))?;
@@ -479,6 +483,19 @@ impl Server {
                     let pinned = value.as_bool().ok_or(wrong("pinned must be a boolean"))?;
                     edit.pinned = Some(pinned);
                 }
+                "modelSelection" => {
+                    let running = self.turns.is_running(thread);
+                    let bot = roster.bot(id).expect("it was just found");
+                    edit.model = Some(self.picked_model(bot, thread, body, running)?);
+                }
+                "updateBotDefault" | "requireAvailableModel" => {
+                    if !value.is_boolean() {
+                        return Err(wrong(&format!("{name} must be a boolean")));
+                    }
+                    if value == true && !asked.contains_key("modelSelection") {
+                        return Err(wrong(&format!("{name} requires modelSelection")));
+                    }
+                }
                 other => {
                     let why =
                         format!("changing a conversation's {other} is not ported to omb-server");
@@ -488,8 +505,116 @@ impl Server {
         }
         roster.edit_thread(&self.data, id, thread, &edit)?;
         let bot = roster.bot(id).expect("a change keeps the bot");
-        self.tell_thread(bot, thread)?;
+        if edit.model.is_some() {
+            self.events.tell(&Whole {
+                kind: "bot",
+                bot: bot.wire(None)?,
+            });
+        } else {
+            self.tell_thread(bot, thread)?;
+        }
         Ok(self.with_thread(StatusCode::OK, bot, thread)?)
+    }
+
+    fn runs_pi(&self, instance: &Value) -> bool {
+        let instance = instance.as_str().unwrap_or_default();
+        pi_app::is_pi(&self.data, instance)
+    }
+
+    /// The model a conversation is to run on (`checkedTaskModelSwitch` in server/index.ts): one of a Pi engine, from
+    /// whichever engine it ran on.
+    fn picked_model(
+        &self,
+        bot: &Bot,
+        thread: &str,
+        body: &Value,
+        running: bool,
+    ) -> Result<ModelPick, Refused> {
+        let refused = |status, why: &str| Refused::Asked(status, why.to_owned());
+        let wrong = |why: &str| refused(StatusCode::BAD_REQUEST, why);
+        let asked = body["modelSelection"]
+            .as_object()
+            .ok_or(wrong("modelSelection must be an object"))?;
+        let named = |name: &str| {
+            let value = asked.get(name).and_then(Value::as_str).unwrap_or_default();
+            let value = value.trim_matches(is_js_space);
+            let why = format!("modelSelection.{name} is required");
+            Some(value.to_owned())
+                .filter(|value| !value.is_empty())
+                .ok_or(wrong(&why))
+        };
+        let (instance_id, model) = (named("instanceId")?, named("model")?);
+        if asked.contains_key("variant") {
+            return Err(wrong("model variants are not offered by this bot's engine"));
+        }
+        let effort = match asked.get("effort") {
+            None => None,
+            Some(Value::String(effort)) if pi_app::is_effort(effort) => Some(effort.clone()),
+            Some(other) => {
+                let shown = other.as_str().map_or(other.to_string(), str::to_owned);
+                return Err(wrong(&format!("effort \"{shown}\" is not recognized")));
+            }
+        };
+        let default = body["updateBotDefault"] == true;
+        let record = bot.record()?;
+        if record.get("approvalGrant").is_some() {
+            let why = "the bot's approval mode is still being confirmed";
+            return Err(refused(StatusCode::CONFLICT, why));
+        }
+        let task = record["tasks"].as_array().into_iter().flatten();
+        let task = task
+            .into_iter()
+            .find(|task| task["threadId"] == thread)
+            .expect("the caller found the conversation");
+        let before = task
+            .get("modelSelection")
+            .unwrap_or(&record["modelSelection"]);
+        let changes = before["instanceId"] != *instance_id || before["model"] != *model;
+        if running && changes {
+            let body = json!({
+                "error": "the bot is working — stop it before changing models",
+                "errorKey": "serverError.model.botBusy",
+            });
+            return Err(Refused::Told(StatusCode::CONFLICT, body));
+        }
+        if !self.runs_pi(&instance_id.as_str().into()) {
+            let why = "changing to an engine other than Pi is not ported to omb-server";
+            return Err(refused(StatusCode::NOT_IMPLEMENTED, why));
+        }
+        let offer = pi_app::offer(&self.data, &instance_id, &model);
+        if body["requireAvailableModel"] == true && !offer.listed {
+            return Err(wrong(&format!(
+                "model \"{model}\" is not offered by instance \"{instance_id}\""
+            )));
+        }
+        if let Some(effort) = &effort
+            && !offer.efforts.contains(effort)
+        {
+            return Err(wrong(&format!(
+                "effort \"{effort}\" is not offered by this bot's engine"
+            )));
+        }
+        // Security: these levels are one engine's own, so neither is carried to Pi.
+        let levels = [
+            Some(bot.level(Some(thread))?),
+            default.then(|| bot.level(None)).transpose()?,
+        ];
+        if levels
+            .iter()
+            .flatten()
+            .any(|level| ["edits", "custom"].contains(level))
+        {
+            let why =
+                "Confirm switching this model with Ask permissions first (resetApprovalToAsk)";
+            return Err(wrong(why));
+        }
+        let selection = Selection {
+            instance_id,
+            model,
+            effort,
+            variant: None,
+        };
+        Ok(ModelPick { selection, default })
     }
 
     fn read_notices(&self, thread: &str) -> Result<(), Error> {
@@ -958,6 +1083,7 @@ async fn body(request: Request<Incoming>) -> Result<Value, Refused> {
 
 pub(crate) enum Refused {
     Asked(StatusCode, String),
+    Told(StatusCode, Value),
     Failed(Error),
 }
 
@@ -965,6 +1091,7 @@ impl Refused {
     fn reply(self, path: &str) -> Reply {
         match self {
             Self::Asked(status, why) => reply::error(status, &why),
+            Self::Told(status, body) => reply::json(status, &body),
             Self::Failed(Error::NotOwned) => reply::error(
                 StatusCode::NOT_IMPLEMENTED,
                 "this omb-server only reads; start it with --own to change the folder",

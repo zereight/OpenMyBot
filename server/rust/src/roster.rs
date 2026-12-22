@@ -252,30 +252,9 @@ impl Roster {
         thread: &str,
         edit: &ThreadEdit,
     ) -> Result<(), Error> {
-        self.change(data, bot, thread, |bot, task| {
-            if let Some(title) = &edit.title {
-                task.put("title", title);
-                task.put("titleMode", &"manual");
-            }
-            if let Some(archived) = &edit.archived {
-                match archived {
-                    Some(at) => task.put("archivedAt", at),
-                    None if task.remove("archivedAt").is_some() => {
-                        task.put("restoredAt", &(now() as u64));
-                    }
-                    None => {}
-                }
-                task.remove("archivedBy");
-            }
-            match edit.pinned {
-                Some(true) => task.put("pinned", &true),
-                Some(false) => drop(task.remove("pinned")),
-                None => {}
-            }
-            if bot.get("threadId") == task.get("threadId") {
-                mirror(bot, task);
-            }
-        })
+        let at = self.at(bot);
+        let edited = self.bots[at].edited(thread, edit)?;
+        self.save(data, at, edited)
     }
 
     /// The owner read a conversation up to `cursor`.
@@ -557,6 +536,80 @@ impl Bot {
         self.with(bot)
     }
 
+    fn edited(&self, thread: &str, edit: &ThreadEdit) -> Result<Self, Error> {
+        let mut own = None;
+        let moved = match &edit.model {
+            None => None,
+            Some(pick) => {
+                let mut bot: Fields = serde_json::from_str(self.json.get())?;
+                if pick.default {
+                    self.keep_levels(&mut bot, thread)?;
+                    bot.put("modelSelection", &pick.selection);
+                }
+                let same = selection(&bot, "modelSelection")?.as_ref() == Some(&pick.selection);
+                own = Some((!same).then_some(&pick.selection));
+                // A new conversation starts on what was picked last.
+                match (same, pick.default) {
+                    (false, false) => bot.put("newThreadModel", &pick.selection),
+                    _ => drop(bot.remove("newThreadModel")),
+                }
+                Some(self.with(bot)?)
+            }
+        };
+        moved.as_ref().unwrap_or(self).changed(thread, |bot, task| {
+            match own {
+                Some(Some(selection)) => task.put("modelSelection", selection),
+                Some(None) => drop(task.remove("modelSelection")),
+                None => {}
+            }
+            if let Some(title) = &edit.title {
+                task.put("title", title);
+                task.put("titleMode", &"manual");
+            }
+            if let Some(archived) = &edit.archived {
+                match archived {
+                    Some(at) => task.put("archivedAt", at),
+                    None if task.remove("archivedAt").is_some() => {
+                        task.put("restoredAt", &(now() as u64));
+                    }
+                    None => {}
+                }
+                task.remove("archivedBy");
+            }
+            match edit.pinned {
+                Some(true) => task.put("pinned", &true),
+                Some(false) => drop(task.remove("pinned")),
+                None => {}
+            }
+            if bot.get("threadId") == task.get("threadId") {
+                mirror(bot, task);
+            }
+        })
+    }
+
+    /// Writes the level every conversation but `thread` runs at into it, before the bot's own model changes
+    /// (`withDefaultModel` in server/store.ts).
+    fn keep_levels(&self, bot: &mut Fields, thread: &str) -> Result<(), Error> {
+        let tasks = bot.get("tasks").unwrap_or("[]").to_owned();
+        let mut tasks: Vec<Fields> = serde_json::from_str(&tasks)?;
+        let others = tasks.iter_mut().zip(&self.about.tasks);
+        for (task, _) in others.filter(|(_, about)| about.thread_id != thread) {
+            let mode = level(bot, task);
+            task.put("approvalMode", &mode);
+            for name in ["autoApprove", "alwaysAllow"] {
+                if let (None, Some(value)) = (task.get(name), bot.get(name)) {
+                    let value: Box<RawValue> = serde_json::from_str(value)?;
+                    task.set(name, value);
+                }
+            }
+            if task.get("alwaysAllow").is_none() {
+                task.put("alwaysAllow", &[(); 0]);
+            }
+        }
+        bot.put("tasks", &tasks);
+        Ok(())
+    }
+
     fn with_thread(&self, thread: &str, key: Option<&str>, open: bool) -> Result<Self, Error> {
         #[derive(Serialize)]
         #[serde(rename_all = "camelCase")]
@@ -568,6 +621,8 @@ impl Bot {
             #[serde(skip_serializing_if = "Option::is_none")]
             creation_key: Option<&'a str>,
             resume_cursors: Map<String, Value>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            model_selection: Option<Selection>,
             approval_mode: &'a str,
             auto_approve: bool,
             always_allow: &'a RawValue,
@@ -575,6 +630,8 @@ impl Bot {
         }
         let mut bot: Fields = serde_json::from_str(self.json.get())?;
         let at = now() as u64;
+        let picked = selection(&bot, "newThreadModel")?;
+        let default = selection(&bot, "modelSelection")?;
         let new = to_raw_value(&New {
             thread_id: thread,
             title: UNTITLED[0],
@@ -582,6 +639,7 @@ impl Bot {
             updated_at: at,
             creation_key: key,
             resume_cursors: Map::new(),
+            model_selection: picked.filter(|picked| Some(picked) != default.as_ref()),
             approval_mode: approval_mode(&bot),
             auto_approve: bot.truthy("autoApprove"),
             always_allow: serde_json::from_str(bot.get("alwaysAllow").unwrap_or("[]"))?,
@@ -610,6 +668,30 @@ impl Bot {
             .iter()
             .position(|task| task.get("creationKey") == Some(key.get()));
         Ok(at.map(|at| self.about.tasks[at].thread_id.clone()))
+    }
+
+    /// One conversation by itself: the main one under the title it was saved with, which a list calls "Main".
+    pub fn wire_thread(&self, thread: &str) -> Result<Box<RawValue>, Error> {
+        let bot: Fields = serde_json::from_str(self.json.get())?;
+        let tasks: Vec<&RawValue> = serde_json::from_str(bot.get("tasks").unwrap_or("[]"))?;
+        let threads = &self.about.tasks;
+        let at = threads.iter().position(|task| task.thread_id == thread);
+        let model = bot.get("modelSelection").unwrap_or("null");
+        let working = self.working.iter().any(|working| working == thread);
+        let task = tasks[at.expect("the caller found the conversation")];
+        wire_thread(task.get(), model, None, working)
+    }
+
+    /// The approval level of a conversation, or of the bot itself.
+    pub fn level(&self, thread: Option<&str>) -> Result<&'static str, Error> {
+        let bot: Fields = serde_json::from_str(self.json.get())?;
+        let tasks: Vec<Fields> = serde_json::from_str(bot.get("tasks").unwrap_or("[]"))?;
+        let at = self
+            .about
+            .tasks
+            .iter()
+            .position(|task| Some(task.thread_id.as_str()) == thread);
+        Ok(at.map_or_else(|| approval_mode(&bot), |at| level(&bot, &tasks[at])))
     }
 
     /// The bot as bots.json has it.
@@ -742,6 +824,12 @@ impl Bot {
     }
 }
 
+/// The approval level a conversation runs at: its own where it says anything of one, else its bot's.
+fn level(bot: &Fields, task: &Fields) -> &'static str {
+    let own = task.get("approvalMode").or(task.get("autoApprove"));
+    approval_mode(if own.is_some() { task } else { bot })
+}
+
 fn approval_mode(bot: &Fields) -> &'static str {
     let modes = ["ask", "edits", "auto", "full", "custom"];
     let named = bot.get("approvalMode").map(|mode| mode.trim_matches('"'));
@@ -797,6 +885,29 @@ pub struct ThreadEdit {
     pub title: Option<String>,
     pub archived: Option<Option<serde_json::Number>>,
     pub pinned: Option<bool>,
+    pub model: Option<ModelPick>,
+}
+
+/// The engine, model and effort the owner picked for a conversation; `default` makes them the bot's own too.
+pub struct ModelPick {
+    pub selection: Selection,
+    pub default: bool,
+}
+
+#[derive(Clone, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Selection {
+    pub instance_id: String,
+    pub model: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub variant: Option<String>,
+}
+
+fn selection(of: &Fields, name: &str) -> Result<Option<Selection>, Error> {
+    let saved = of.get(name).map(serde_json::from_str).transpose()?;
+    Ok(saved)
 }
 
 /// The bot repeats what its open conversation says of these.
@@ -914,6 +1025,44 @@ impl Room {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_default_model_moves_no_conversations_level() {
+        let json = r#"{"id":"b","threadId":"t","name":"B","approvalMode":"ask","alwaysAllow":["k"],"modelSelection":{"instanceId":"pi","model":"a/m"},"newThreadModel":{"instanceId":"pi","model":"a/x"},"tasks":[{"threadId":"t","title":"x","createdAt":1},{"threadId":"u","title":"y","createdAt":2,"approvalMode":"full","modelSelection":{"instanceId":"pi","model":"a/m"}}]}"#;
+        let bot = Bot {
+            about: serde_json::from_str(json).unwrap(),
+            json: RawValue::from_string(json.into()).unwrap(),
+            working: Vec::new(),
+        };
+        let pick = |default| ThreadEdit {
+            model: Some(ModelPick {
+                selection: Selection {
+                    instance_id: "pi".into(),
+                    model: "a/new".into(),
+                    effort: None,
+                    variant: None,
+                },
+                default,
+            }),
+            ..ThreadEdit::default()
+        };
+        let new = json!({ "instanceId": "pi", "model": "a/new" });
+        let record = bot.edited("u", &pick(true)).unwrap().record().unwrap();
+        assert_eq!(record["modelSelection"], new);
+        assert!(record.get("newThreadModel").is_none());
+        assert_eq!(record["tasks"][0]["approvalMode"], "ask");
+        assert_eq!(record["tasks"][0]["alwaysAllow"], json!(["k"]));
+        assert_eq!(record["tasks"][1]["approvalMode"], "full");
+        assert!(record["tasks"][1].get("modelSelection").is_none());
+
+        let picked = bot.edited("t", &pick(false)).unwrap();
+        let record = picked.record().unwrap();
+        assert_eq!(record["modelSelection"]["model"], "a/m");
+        assert_eq!(record["newThreadModel"], new);
+        assert_eq!(record["tasks"][0]["modelSelection"], new);
+        let next = picked.with_thread("n", None, true).unwrap();
+        assert_eq!(next.record().unwrap()["tasks"][0]["modelSelection"], new);
+    }
 
     #[test]
     fn a_main_conversation_put_away_hands_on_and_does_not_take_it_back() {
