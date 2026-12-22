@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use crate::engine::{self, Launch};
 use crate::held::Held;
-use crate::{history, limits, prompt, sessions, skills, stored};
+use crate::{history, limits, prompt, sessions, skills, stored, team};
 
 const CONFIG: [&str; 3] = ["instances", "language", "profile"];
 /// Settings of other engines, of tools this server mounts none of, and of the app around a turn. None of them limits
@@ -393,6 +393,8 @@ pub fn plan(
     system.push_str(&prompt::tools_off(&bot["toolsOff"]));
     system.push_str(&prompt::keeping_memory(&folder));
     system.push_str(prompt::REPLY_HABITS);
+    let section = bot["section"].as_str().unwrap_or_default();
+    system.push_str(&team::told(data, section));
     system.push_str(&prompt::locations(
         &cwd,
         &folder,

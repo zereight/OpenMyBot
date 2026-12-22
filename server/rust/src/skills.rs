@@ -16,6 +16,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::engine::digest;
+use crate::team::Departments;
 
 const MAX_SKILLS: usize = 100;
 const MAX_BYTES: usize = 32_000;
@@ -268,10 +269,8 @@ fn of_department(data: &Path, library: &Path, section: &str) -> Vec<String> {
     if section.is_empty() || !given.values().flatten().all(|name| is_name(name)) {
         return Vec::new();
     }
-    let sections: Value = json(&data.join("section-contexts.json")).unwrap_or_default();
-    let listed = sections["sections"].as_array();
-    let listed = listed.is_some_and(|names| names.iter().any(|name| name == section));
-    let key = sections["memoryKeys"][section].as_str().filter(|_| listed);
+    let departments = Departments::read(data).unwrap_or_default();
+    let key = departments.key(section);
     key.and_then(|key| given.get(key))
         .cloned()
         .unwrap_or_default()

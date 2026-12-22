@@ -30,6 +30,7 @@ mod settings;
 mod skills;
 mod startup;
 mod stored;
+mod team;
 mod tool_text;
 mod turns;
 
