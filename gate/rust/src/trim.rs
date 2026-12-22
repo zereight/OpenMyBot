@@ -310,9 +310,7 @@ pub fn trim_result_text(input: TrimInput) -> Option<Trimmed> {
     if budget == 0 || original_chars <= budget {
         return None;
     }
-    let mut parsed = input
-        .parsed
-        .or_else(|| serde_json::from_str::<Value>(text).ok());
+    let mut parsed = input.parsed.or_else(|| crate::json::parse(text));
     let fields = parsed.as_ref().map(array_fields).unwrap_or_default();
     let held = input.held;
     let banner =

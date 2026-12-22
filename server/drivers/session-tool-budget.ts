@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { OWN_APPS_SERVER } from "../../shared/own-apps.ts";
 import { DATA_DIR } from "../config.ts";
 import { ToolDirectory, type CatalogTool } from "../mcp-directory.ts";
+import { MCP_GATE } from "../proxy-paths.ts";
 import { TOOL_KEEP_HEADROOM, toolListFloorBytes, type ListedTool } from "../tool-list-budget.ts";
 import { readRecordedToolList, TOOL_LIST_RECORD_ENV, TOOL_LIST_SHARE_ENV } from "../tool-list-share.ts";
 import { ownServerToolList, sessionToolShares, withOwnShare, withSessionToolShares } from "./own-mcp-session-budget.ts";
@@ -28,15 +29,12 @@ export const UNKNOWN_LIST_RESERVE = 8_000;
 /** Servers every session lists in full: OpenMyBot's own and the connected apps. The rest may be served through a search. */
 export const CORE_SERVERS: ReadonlySet<string> = new Set(["agents", "computer", "browser", "composio", OWN_APPS_SERVER]);
 
-const RELAY = /(?:^|[\\/])(?:connector-proxy|mcp-gate|mcp-remote-proxy|local-computer-proxy|container-mcp|vps-container-mcp)\.[jt]s$/;
+const RELAY = /(?:^|[\\/])(?:connector-proxy|local-computer-proxy|container-mcp|vps-container-mcp)\.[jt]s$/;
 /** The tool names the native CLI accepts, as `mcp_<server>_<tool>`. */
 const CLI_TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 
-/** The relays that can serve their tools through a search, and the names a search takes. */
-const GATE = /(?:^|[\\/])mcp-gate\.[jt]s$/;
-const REMOTE = /(?:^|[\\/])mcp-remote-proxy\.[jt]s$/;
+/** The names a search takes. */
 const SEARCH_NAME = /^[a-z][a-z0-9_-]{0,31}$/;
-const REMOTE_DIRECTORY_ENV = "OMB_REMOTE_MCP_DIRECTORY";
 
 type Env = Array<{ name: string; value: string }>;
 type Stdio = Extract<AcpMcpServer, { command: string }>;
@@ -86,7 +84,7 @@ export function withSessionToolBudget(servers: AcpMcpServer[], budget: number, o
   const planned: Planned[] = servers.map((server) => {
     const own = ownServerToolList(server);
     if (own) return { server, kind: "own", tools: own };
-    if (!("command" in server) || !server.args.some((arg) => RELAY.test(arg))) return { server, kind: "other" };
+    if (!("command" in server) || !(server.command === MCP_GATE || server.args.some((arg) => RELAY.test(arg)))) return { server, kind: "other" };
     const record = toolListRecordPath(recordsDir, botId, server.name);
     const gated = gatedOwnList(server);
     return { server, kind: "relay", tools: readRecordedToolList(record) ?? gated ?? UNKNOWN_LIST_RESERVE, record, gatedOwn: gated !== null };
@@ -155,27 +153,14 @@ function listOf(entry: Exclude<Planned, { kind: "other" }>): readonly ListedTool
  * tools through a search under its name. */
 function canSearch(server: Stdio): boolean {
   if (CORE_SERVERS.has(server.name) || !SEARCH_NAME.test(server.name) || server.args.includes("--config-env") || gatedOwnList(server)) return false;
-  return server.args.some((arg) => GATE.test(arg)) ? valueOf(server.env, "OMB_GATE_UPSTREAM") !== undefined
-    : server.args.some((arg) => REMOTE.test(arg));
+  return server.command === MCP_GATE && valueOf(server.env, "OMB_GATE_UPSTREAM") !== undefined;
 }
 
 /** A relay serving its tools through a search: it records its whole list where the next session sizes it (not the three
  * tools it lists), and fits those three into `share`. */
 function searchedRelay(server: Stdio, share: number, record: string): AcpMcpServer {
-  const settings = [TOOL_LIST_SHARE_ENV, TOOL_LIST_RECORD_ENV, "OMB_GATE_SEARCH", "OMB_GATE_RECORD", REMOTE_DIRECTORY_ENV];
+  const settings = [TOOL_LIST_SHARE_ENV, TOOL_LIST_RECORD_ENV, "OMB_GATE_SEARCH", "OMB_GATE_RECORD"];
   const kept = server.env.filter(({ name }) => !settings.includes(name));
-  const search = server.args.some((arg) => GATE.test(arg))
-    ? [{ name: "OMB_GATE_SEARCH", value: "always" }, { name: "OMB_GATE_RECORD", value: record }]
-    : [{ name: REMOTE_DIRECTORY_ENV, value: JSON.stringify({ ...earlierToolScope(valueOf(server.env, REMOTE_DIRECTORY_ENV)), name: server.name, always: true, record }) }];
+  const search = [{ name: "OMB_GATE_SEARCH", value: "always" }, { name: "OMB_GATE_RECORD", value: record }];
   return { ...server, env: [...kept, ...search, { name: TOOL_LIST_SHARE_ENV, value: String(share) }] };
-}
-
-/** The tool selection of an earlier search setting, which the search keeps. */
-function earlierToolScope(raw: string | undefined): { toolScope?: unknown } {
-  try {
-    const value = JSON.parse(raw ?? "") as { toolScope?: unknown } | null;
-    return value && typeof value === "object" && value.toolScope !== undefined ? { toolScope: value.toolScope } : {};
-  } catch {
-    return {};
-  }
 }

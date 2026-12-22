@@ -9,7 +9,7 @@ import {
 import { fileURLToPath } from "node:url";
 import { verifyBrowserBundle } from "./prepare-browser.mjs";
 import { pinnedClaudeSdkVersion, pinnedCursorSdkVersion, pinnedDuckdbVersion, pinnedOnePasswordVersion, pinnedResvgVersion, verifyDuckdbTree } from "./prepare-duckdb.mjs";
-import { LIPO_ARCH, isMachO, writeThinMachO } from "./mac-thin.mjs";
+import { LIPO_ARCH, isMachO, machOArchs, writeThinMachO } from "./mac-thin.mjs";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -113,6 +113,21 @@ async function thinMacPlatformTools(resources, arch) {
   }
 }
 
+async function validateRustBinary(resources, name, arch, required) {
+  const binary = path.join(resources, name);
+  const present = await lstat(binary).then(() => true, (error) => {
+    if (error?.code === "ENOENT") return false;
+    throw error;
+  });
+  if (!present && !required) return;
+  if (!present) throw new Error(`The packaged app has no ${name}. Build it first: pnpm build:gate`);
+  await requireRegularFile(binary, 0o755);
+  const archs = await machOArchs(binary);
+  if (archs.join(" ") !== LIPO_ARCH[arch]) {
+    throw new Error(`Packaged ${name} is [${archs.join(" ")}], not ${LIPO_ARCH[arch]}. pnpm build:gate builds it for this Mac's CPU only.`);
+  }
+}
+
 // electron-builder normalizes copied resource directories to 0775. That is
 // unsafe for a root-owned executable path after DEB/AppImage installation, so
 // repair and revalidate the exact tree after resources are copied and before
@@ -137,7 +152,10 @@ export default async function afterPack(context) {
     await verifyBrowserBundle(browserRoot, `${context.electronPlatformName}-${arch}`);
   }
   await validateDuckdb(resources, context.electronPlatformName, arch, Boolean(context.packager));
-  if (context.electronPlatformName === "darwin") await thinMacPlatformTools(resources, arch);
+  if (context.electronPlatformName === "darwin") {
+    await thinMacPlatformTools(resources, arch);
+    for (const name of ["omb-gate", "omb-hook"]) await validateRustBinary(resources, name, arch, Boolean(context.packager));
+  }
 
   if (context.electronPlatformName !== "linux") return;
 

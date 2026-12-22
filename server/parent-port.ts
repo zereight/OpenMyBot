@@ -12,6 +12,10 @@
 // The variable is removed as it is read, so nothing this server starts takes its own parent for the desktop app.
 //
 // Plain Node (`openmausbot serve`, a Cloud home) has neither: `desktopParent` is undefined and nothing is kept.
+//
+// That shell also owns the server's port: it accepts each connection and sends it down the same channel, unread, so
+// the server sees the caller's own address on it as if it had accepted the connection itself.
+import type { Socket } from "node:net";
 
 export type ParentMessageEvent = { data?: unknown };
 export type ParentMessageListener = (event: ParentMessageEvent) => void;
@@ -74,28 +78,54 @@ export function createParentDispatcher(port: ParentPortLike, options: { defer?: 
 
 type ChildChannel = {
   send?: (message: object) => unknown;
-  on(event: "message", listener: (data: unknown) => void): unknown;
+  on(event: "message", listener: (data: unknown, handle?: Socket) => void): unknown;
   once(event: "disconnect", listener: () => void): unknown;
 };
 
-/** Node's child channel as the desktop port, claimed once by the server a shell started with OMB_DESKTOP_CHANNEL=child. */
+export interface HandedConnections {
+  /** From here on the shell accepts connections and each one is handed to `accept`; `fromWindow` is one the shell's own
+   * window made, which the shell knows from the kernel and no caller can claim. */
+  serve(accept: (connection: Socket, fromWindow: boolean) => void): void;
+}
+
+/** Node's child channel as the desktop port and the source of the server's connections, claimed once by the server a
+ * shell started with OMB_DESKTOP_CHANNEL=child. */
 export function claimChildChannel(
   child: ChildChannel,
   env: NodeJS.ProcessEnv,
   shellGone: () => void = () => { process.kill(process.pid, "SIGTERM"); },
-): ParentPortLike | undefined {
+): { port: ParentPortLike; connections: HandedConnections } | undefined {
   const named = env.OMB_DESKTOP_CHANNEL === "child";
   delete env.OMB_DESKTOP_CHANNEL;
   const send = child.send?.bind(child);
   if (!named || !send) return undefined;
   child.once("disconnect", shellGone);
+  let accept: Parameters<HandedConnections["serve"]>[0] = (connection) => { connection.destroy(); };
   return {
-    on(_event, listener) { child.on("message", (data) => listener({ data })); },
-    postMessage(message) { send(message); },
+    port: {
+      on(_event, listener) {
+        child.on("message", (data, handle) => {
+          if (handle) accept(handle, (data as { window?: unknown }).window === true);
+          else listener({ data });
+        });
+      },
+      postMessage(message) { send(message); },
+    },
+    connections: {
+      serve(to) {
+        accept = to;
+        send({ type: "openmausbot:serving" });
+      },
+    },
   };
 }
 
-const port = (process as NodeJS.Process & { parentPort?: ParentPortLike }).parentPort ?? claimChildChannel(process, process.env);
+const electronPort = (process as NodeJS.Process & { parentPort?: ParentPortLike }).parentPort;
+const shell = electronPort ? undefined : claimChildChannel(process, process.env);
+const port = electronPort ?? shell?.port;
 
 /** Private to whoever started this server as the desktop app's: Electron's utility process, or a shell's child channel. */
 export const desktopParent: DesktopParent | undefined = port ? createParentDispatcher(port) : undefined;
+
+/** Set when the shell that started this server owns its port: the server then listens on nothing of its own there. */
+export const handedConnections: HandedConnections | undefined = shell?.connections;

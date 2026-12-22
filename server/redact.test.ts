@@ -11,8 +11,8 @@ const flat = (value: unknown) => JSON.stringify(value);
 describe("redactSecrets", () => {
   it("omits private MCP descriptors even when a credential uses an ordinary header name", () => {
     const descriptor = JSON.stringify({ url: "https://example.test/mcp", headers: { "x-tenant": "private-synthetic-value" } });
-    const record = `OMB_REMOTE_MCP_CONFIG_${"0".repeat(64)}`;
-    const logged = redactSecrets({ params: { mcpServers: [{ env: [{ name: "OMB_GATE_UPSTREAM", value: descriptor }] }] }, env: { OMB_REMOTE_MCP_SERVER: descriptor, [record]: JSON.stringify({ OMB_REMOTE_MCP_SERVER: descriptor }) } });
+    const record = `OMB_GATE_CONFIG_${"0".repeat(64)}`;
+    const logged = redactSecrets({ params: { mcpServers: [{ env: [{ name: "OMB_GATE_UPSTREAM", value: descriptor }] }] }, env: { OMB_GATE_UPSTREAM: descriptor, [record]: JSON.stringify({ OMB_GATE_UPSTREAM: descriptor }) } });
     expect(flat(logged)).not.toContain("private-synthetic-value");
     expect(flat(logged)).toContain("OMB_GATE_UPSTREAM");
     expect(flat(logged)).toContain(record);

@@ -10,7 +10,8 @@ import { describe, expect, it } from "vitest";
 import { DATA_TOOLS } from "../data/tools.ts";
 import { ToolDirectory, type CatalogTool } from "../mcp-directory.ts";
 import { fitToolList } from "../mcp-tool-schema.ts";
-import { SPAWNED_PROXIES } from "../proxy-paths.ts";
+import { expectOwnServersAsGates } from "../testing/own-servers-as-gates.ts";
+import { MCP_GATE, SPAWNED_PROXIES } from "../proxy-paths.ts";
 import { TOOL_SHARE_HEADER } from "../routes/own-mcp-http-path.ts";
 import { cliDrops } from "../testing/cli-tool-drop.ts";
 import { whopLikeCatalog } from "../testing/whop-like-catalog.ts";
@@ -44,7 +45,7 @@ const harness = (kind: string): Stdio => ({ name: kind, command: process.execPat
   env: pairs({ OMB_HARNESS_URL: HARNESS, [`OMB_MCP_TOKEN_${kind.toUpperCase()}`]: `${kind}-capability`, [TOOL_SCHEMA_PROFILE_ENV]: "gemini" }) });
 const relay = (name: string, script: string): Stdio => ({ name, command: process.execPath, args: [script], env: pairs({ OMB_BOT_ID: "b1", [TOOL_SCHEMA_PROFILE_ENV]: "gemini" }) });
 const composio = relay("composio", SPAWNED_PROXIES.connectors);
-const workspace = relay("workspace", SPAWNED_PROXIES.mcpGate);
+const workspace: Stdio = { ...relay("workspace", "unused"), command: MCP_GATE, args: [] };
 /** The same server behind a gate that names its upstream, so it can be served through a tool search. */
 const searchableWorkspace: Stdio = { ...workspace, env: [...workspace.env, { name: "OMB_GATE_UPSTREAM", value: "{}" }] };
 
@@ -61,8 +62,7 @@ function shown(planned: AcpMcpServer[]): Record<string, ListedTool[]> {
   return Object.fromEntries(planned.map((server) => {
     const env = envOf(server);
     if (server.name in OWN) return [server.name, toolsForShareProfile(OWN[server.name]!, env[TOOL_SCHEMA_PROFILE_ENV]) as ListedTool[]];
-    const remote = env.OMB_REMOTE_MCP_DIRECTORY ? JSON.parse(env.OMB_REMOTE_MCP_DIRECTORY) as { always?: boolean; record?: string } : undefined;
-    const search = env.OMB_GATE_SEARCH === "always" ? { record: env.OMB_GATE_RECORD } : remote?.always ? remote : undefined;
+    const search = env.OMB_GATE_SEARCH === "always" ? { record: env.OMB_GATE_RECORD } : undefined;
     if (search?.record) recordToolList(search.record, LISTS[server.name]!);
     const listed = search ? new ToolDirectory(LISTS[server.name]! as readonly CatalogTool[]).listed({ server: server.name }) : LISTS[server.name]!;
     const tools = toolsForSessionShare(listed, env);
@@ -226,19 +226,22 @@ describe("the session's tool budget over every server", () => {
     }
   });
 
-  it("a URL server's proxy searches too, keeping its tool selection; core servers and other names never do", () => {
+  it("a URL server's gate searches too, keeping its tool selection; core servers and other names never do", () => {
     const recordsDir = mkdtempSync(join(tmpdir(), "stb-"));
-    const scope = { allow: ["mcp:notes:*"] };
-    const notes = { ...relay("notes", SPAWNED_PROXIES.mcpRemote), env: [...relay("notes", SPAWNED_PROXIES.mcpRemote).env, { name: "OMB_REMOTE_MCP_DIRECTORY", value: JSON.stringify({ name: "notes", toolScope: scope }) }] };
-    const odd = { ...relay("Odd Name", SPAWNED_PROXIES.mcpRemote) };
+    const scope = JSON.stringify({ allow: ["mcp:notes:*"] });
+    const remote = (name: string, extra: Record<string, string> = {}): Stdio => ({ name, command: MCP_GATE, args: [], env: pairs({
+      OMB_BOT_ID: "b1", [TOOL_SCHEMA_PROFILE_ENV]: "gemini", OMB_GATE_BUDGET: "0", OMB_GATE_UPSTREAM: JSON.stringify({ remote: { type: "http", url: "https://mcp.example.com/mcp", headers: {} } }), ...extra,
+    }) });
+    const notes = remote("notes", { OMB_GATE_TOOL_SCOPE: scope });
+    const odd = remote("Odd Name");
     LISTS.notes = fitToolList(whopLikeCatalog(200), gemini) as ListedTool[];
     LISTS["Odd Name"] = fitToolList(whopLikeCatalog(5), gemini) as ListedTool[];
     try {
       shown(plan([...session, notes, odd], recordsDir).planned);
       const { planned } = plan([...session, notes, odd], recordsDir);
-      expect(JSON.parse(envOf(planned[4]!).OMB_REMOTE_MCP_DIRECTORY!)).toEqual({ toolScope: scope, name: "notes", always: true, record: toolListRecordPath(recordsDir, "b1", "notes") });
+      expect(envOf(planned[4]!)).toMatchObject({ OMB_GATE_SEARCH: "always", OMB_GATE_RECORD: toolListRecordPath(recordsDir, "b1", "notes"), OMB_GATE_TOOL_SCOPE: scope });
       expect(envOf(planned[4]!)[TOOL_LIST_RECORD_ENV]).toBeUndefined();
-      expect(envOf(planned[5]!).OMB_REMOTE_MCP_DIRECTORY).toBeUndefined();
+      expect(envOf(planned[5]!).OMB_GATE_SEARCH).toBeUndefined();
       expect(envOf(planned[3]!).OMB_GATE_SEARCH).toBeUndefined();
     } finally {
       delete LISTS.notes;
@@ -307,7 +310,9 @@ describe("the session's tool budget over every server", () => {
       else expect(envOf(browser)[TOOL_SCHEMA_PROFILE_ENV]).toMatch(/^listShare:\d+$/);
       expect(Number(envOf(sent.find((server) => server.name === "composio")!)[TOOL_LIST_SHARE_ENV])).toBeGreaterThan(0);
     }
-    expect(acpSessionMcpServers(session, "stdio", { agentInfo: { name: "antigravity-acp" } }, antigravityCliTakesHttpMcp, antigravityCliToolBudget)).toBe(session);
+    expectOwnServersAsGates(acpSessionMcpServers(session, "stdio", { agentInfo: { name: "antigravity-acp" } }, antigravityCliTakesHttpMcp, antigravityCliToolBudget), session);
+    const gated = acpSessionMcpServers(session, "stdio", init, antigravityCliTakesHttpMcp, antigravityCliToolBudget).find((server) => server.name === "browser")!;
+    expect(JSON.parse(envOf(gated).OMB_GATE_UPSTREAM!).remote.headers[TOOL_SHARE_HEADER]).toMatch(/^listShare:\d+$/);
   });
 
   it("is within the budget in the definitions the CLI writes, every own list included", () => {
@@ -328,7 +333,7 @@ describe("the session's tool budget over every server", () => {
       },
     } as SendTurnInput;
     const built = acpMcpServers(turn, { engine: "antigravityAgent" });
-    expect(built.every((server) => "command" in server && server.args[0] === SPAWNED_PROXIES.mcpGate)).toBe(true);
+    expect(built.every((server) => "command" in server && server.command === MCP_GATE)).toBe(true);
     const sent = acpSessionMcpServers(built, "advertised", { agentInfo: { name: "Antigravity ACP Server" } }, antigravityCliTakesHttpMcp, antigravityCliToolBudget);
     const share = (name: string) => Number(envOf(sent.find((server) => server.name === name)!)[TOOL_LIST_SHARE_ENV]);
     for (const [name, tools] of Object.entries(OWN)) expect(share(name)).toBeGreaterThanOrEqual(toolListFloorBytes(tools));

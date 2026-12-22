@@ -38,6 +38,7 @@ import {
 import { resolveAntigravityRuntime } from "./antigravity-runtime.ts";
 import * as antigravityTemp from "./antigravity-temp.ts";
 import { VERIFICATION_TEMP_KEY, antigravityTempDir, sweepAntigravityTemp } from "./antigravity-temp.ts";
+import { MCP_GATE } from "../proxy-paths.ts";
 import {
   AntigravityDriver,
   ANTIGRAVITY_WAIT_NOTE,
@@ -987,8 +988,7 @@ describe("Antigravity driver over shared ACP", () => {
     // Under a schema profile (the Gemini engine) the person's stdio server goes through the MCP gate.
     const docs = mcp.find((server) => server.name === "docs");
     expect(docs).toBeDefined();
-    expect(docs!.command).toBe(process.execPath);
-    expect(docs!.args[0]).toContain("mcp-gate");
+    expect(docs!.command).toBe(MCP_GATE);
     const upstream = JSON.parse(docs!.env.find((entry) => entry.name === "OMB_GATE_UPSTREAM")!.value) as { command: string; args: string[]; env: Record<string, string> };
     expect(upstream).toEqual({ command: "docs-mcp", args: ["serve"], env: { TOKEN: "scoped" } });
     // Checked on every OS, so the macOS and Linux runs prove the dump carries TEMP.

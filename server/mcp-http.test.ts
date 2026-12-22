@@ -1,8 +1,6 @@
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { McpHttpError, McpRpcError, RemoteMcpClient, bypassesProxy, plainHttpProxyFetch } from "./mcp-http.ts";
+import { McpHttpError, McpRpcError, RemoteMcpClient } from "./mcp-http.ts";
 import { startFakeHttpMcp, type FakeHttpMcp } from "./testing/fake-http-mcp-server.ts";
 
 let fake: FakeHttpMcp | undefined;
@@ -242,54 +240,5 @@ describe("HTTP error response details", () => {
     const failure = await client.request("tools/list", {}, AbortSignal.timeout(5_000)).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(McpHttpError);
     expect((failure as McpHttpError).responseDetail).toBe("Bad\n  secret  token");
-  });
-});
-
-describe("which plain http requests go through HTTP_PROXY", () => {
-  it("skips loopback and NO_PROXY hosts the way curl does", () => {
-    const at = (url: string, list = "") => bypassesProxy(new URL(url), list);
-    for (const url of ["http://localhost:3000/mcp", "http://127.0.0.1/mcp", "http://127.8.0.1/mcp", "http://[::1]:8080/mcp", "http://app.localhost/mcp"]) expect(at(url)).toBe(true);
-    expect(at("http://mcp.corp.internal/mcp")).toBe(false);
-    expect(at("http://mcp.corp.internal/mcp", "corp.internal")).toBe(true);
-    expect(at("http://mcp.corp.internal/mcp", ".corp.internal")).toBe(true);
-    expect(at("http://mcp.corp.internal/mcp", "*.corp.internal")).toBe(true);
-    expect(at("http://mcp.corp.internal/mcp", "*")).toBe(true);
-    expect(at("http://mcp.corp.internal/mcp", "other.internal, ,corp.internal:8080")).toBe(false);
-    expect(at("http://mcp.corp.internal:8080/mcp", "corp.internal:8080")).toBe(true);
-    expect(at("http://notcorp.internal/mcp", "corp.internal")).toBe(false);
-    expect(at("http://[fd00::1]/mcp", "[fd00::1]")).toBe(true);
-  });
-
-  it("is only set up when an HTTP proxy is", () => {
-    expect(plainHttpProxyFetch({})).toBeUndefined();
-    expect(plainHttpProxyFetch({ HTTPS_PROXY: "http://proxy.example.test:3128" })).toBeUndefined();
-    expect(plainHttpProxyFetch({ HTTP_PROXY: "proxy.example.test:3128" })).toBeTypeOf("function");
-  });
-
-  it("leaves https and exempt requests to fetch", async () => {
-    const seen: string[] = [];
-    const fallback = (async (input: string | URL | Request) => { seen.push(String(input)); return new Response("{}"); }) as typeof fetch;
-    const viaProxy = plainHttpProxyFetch({ HTTP_PROXY: "http://127.0.0.1:9", NO_PROXY: "corp.internal" }, fallback)!;
-    await viaProxy("https://mcp.example.test/mcp");
-    await viaProxy("http://mcp.corp.internal/mcp");
-    await viaProxy("http://127.0.0.1:4000/mcp");
-    expect(seen).toEqual(["https://mcp.example.test/mcp", "http://mcp.corp.internal/mcp", "http://127.0.0.1:4000/mcp"]);
-  });
-
-  it("sends the proxy its login decoded, with a % that starts no escape kept as typed", async () => {
-    const received: Array<string | undefined> = [];
-    const proxy = createServer((req, res) => { received.push(req.headers["proxy-authorization"]); res.end(); });
-    await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
-    try {
-      const at = `127.0.0.1:${(proxy.address() as AddressInfo).port}`;
-      for (const login of ["user:pa%ss", "100%user:pa%25ss", "us%40er:p"]) {
-        await (await plainHttpProxyFetch({ HTTP_PROXY: `http://${login}@${at}` })!("http://mcp.example.test/mcp")).text();
-      }
-      const basic = (login: string) => `Basic ${Buffer.from(login).toString("base64")}`;
-      expect(received).toEqual([basic("user:pa%ss"), basic("100%user:pa%ss"), basic("us@er:p")]);
-    } finally {
-      proxy.closeAllConnections();
-      await new Promise<void>((resolve) => proxy.close(() => resolve()));
-    }
   });
 });

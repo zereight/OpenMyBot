@@ -1,19 +1,19 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { once } from "node:events";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { MCP_GATE } from "./proxy-paths.ts";
 import { removeTempDir } from "./testing/cleanup.ts";
 import { createPageSchema } from "./testing/oversized-tool-schema.ts";
+import { TOOL_LIMIT_ENV } from "./tool-count-limit.ts";
+import { definitionListBytes, type ListedTool } from "./tool-list-budget.ts";
+import { TOOL_LIST_RECORD_ENV, TOOL_LIST_SHARE_ENV } from "./tool-list-share.ts";
 import { schemaBytes, TOOL_SCHEMA_PROFILE_ENV } from "./tool-schema-profile.ts";
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const RUST_GATE = process.env.OMB_GATE_BIN;
-const GATE = RUST_GATE ? [RUST_GATE] : [process.execPath, "--experimental-strip-types", "--no-warnings", join(HERE, "mcp-gate.ts")];
 
 /** Answers tools/call with whatever its script says and echoes anything else, to prove pass-through. */
 const UPSTREAM = `
@@ -87,7 +87,7 @@ describe("mcp-gate", () => {
     writeFileSync(script, JSON.stringify(reply));
     const upstreamJs = join(scratch, "upstream.cjs");
     writeFileSync(upstreamJs, source);
-    gate = spawn(GATE[0]!, [...GATE.slice(1), ...args], {
+    gate = spawn(MCP_GATE, args, {
       stdio: ["pipe", "pipe", "pipe"],
       env: {
         ...process.env,
@@ -382,7 +382,7 @@ describe("mcp-gate", () => {
     writeFileSync(script, JSON.stringify({ content: [{ type: "text", text: "ok" }] }));
     const upstreamJs = join(scratch, "upstream.cjs");
     writeFileSync(upstreamJs, UPSTREAM);
-    gate = spawn(GATE[0]!, GATE.slice(1), {
+    gate = spawn(MCP_GATE, [], {
       stdio: ["pipe", "pipe", "pipe"],
       env: {
         ...process.env,
@@ -462,6 +462,17 @@ describe("mcp-gate", () => {
     gate!.stdin.end();
     expect((await closed)[0]).toBe(1);
     expect(lines).toEqual([]);
+  });
+
+  it("reads frames nested thousands of levels deep on a restricted connection", async () => {
+    const nested = (depth: number) => `${'{"child":'.repeat(depth)}"leaf"${"}".repeat(depth)}`;
+    const rows = Array.from({ length: 300 }, (_, i) => ({ id: `p${i}`, blurb: "x".repeat(300) }));
+    const text = `{"rows":${JSON.stringify(rows)},"tree":${nested(2_000)}}`;
+    start({ content: [{ type: "text", text }], structuredContent: JSON.parse(nested(2_000)) }, { OMB_GATE_TOOL_SCOPE: JSON.stringify({ allow: ["mcp:shop:*"] }) });
+    gate!.stdin.write(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"tree","arguments":${nested(2_000)}}}\n`);
+    const answer = JSON.parse(await nextLine());
+    expect(answer.result.content[0].text.startsWith("⚠️ SHAPED by OpenMyBot:")).toBe(true);
+    expect(readFileSync(join(scratch, "spill", readdirSync(join(scratch, "spill"))[0]!), "utf8")).toBe(text);
   });
 
   it("rejects invalid call parameters and unreadable client frames locally", async () => {
@@ -590,6 +601,24 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     start(catalog, { OMB_GATE_BUDGET: "0" }, LISTING_UPSTREAM);
     send({ jsonrpc: "2.0", id: 1, method: "tools/list" });
     expect(JSON.parse(await nextLine()).result).toEqual(catalog);
+  });
+
+  it("lists no more tools than the model's tool limit, as one page", async () => {
+    const tools = ["read", "write", "search"].map((name) => ({ name, inputSchema: { type: "object" } }));
+    start({ tools, nextCursor: "more" }, { OMB_GATE_BUDGET: "0", [TOOL_LIMIT_ENV]: "2" }, LISTING_UPSTREAM);
+    send({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    expect(JSON.parse(await nextLine()).result).toEqual({ tools: tools.slice(0, 2) });
+  });
+
+  it("fits a whole list into the session's share and records it as the server sent it", async () => {
+    const tools = ["read", "write"].map((name) => ({ name, description: `${name} a file. ${"More words. ".repeat(40)}`, inputSchema: { type: "object", properties: { path: { type: "string", description: "Where. ".repeat(40) } } } }));
+    const record = join(scratch, "records", "listed.json");
+    start({ tools }, { OMB_GATE_BUDGET: "0", [TOOL_LIST_SHARE_ENV]: "400", [TOOL_LIST_RECORD_ENV]: record }, LISTING_UPSTREAM);
+    send({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const listed = JSON.parse(await nextLine()).result.tools as ListedTool[];
+    expect(listed.map((tool) => tool.name)).toEqual(["read", "write"]);
+    expect(definitionListBytes(listed)).toBeLessThanOrEqual(400);
+    expect(JSON.parse(readFileSync(record, "utf8"))).toEqual({ tools });
   });
 
   it("keeps each listed tool's _meta through a tool selection, so a deferred tool stays deferred", async () => {

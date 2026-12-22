@@ -36,6 +36,9 @@ import { engineHostPath } from "./container-host-path.ts";
 import { SPAWNED_PROXIES } from "./proxy-paths.ts";
 import { runtimeHealthy } from "./container-runtime-probe.ts";
 import { canProbeLocalVmDesktop } from "./local-vm-availability.ts";
+import { CONTAINER, CUA_EXECUTABLE, CUA_SOCKET, DISPLAY, cuaExecArgs } from "./container-cua-exec.ts";
+
+export { CONTAINER, CUA_EXECUTABLE, CUA_SOCKET, DISPLAY, cuaExecArgs };
 
 // Its own group: a timeout also ends the docker CLI plugins and credential helpers it started.
 const run = execFileInGroupAsync;
@@ -58,7 +61,6 @@ export const IMAGE_REPOSITORY = "localhost/openmausbot/cua-local-vm";
 export const IMAGE_LAYER_VERSION = "10";
 export const IMAGE_LAYER_LABEL = "com.openmausbot.image-layer";
 export const IMAGE = `${IMAGE_REPOSITORY}:driver-${CUA_DRIVER_VERSION}-v${IMAGE_LAYER_VERSION}`;
-export const CONTAINER = "openmausbot-computer";
 export const MANAGED_LABEL = "com.openmausbot.local-vm";
 export const DRIVER_LABEL = "com.openmausbot.cua-driver";
 export const BASE_IMAGE_LABEL = "com.openmausbot.cua-base";
@@ -66,9 +68,6 @@ export const WORKSPACE_LABEL = "com.openmausbot.workspace";
 export const TARGET_LABEL = "com.openmausbot.local-vm-target";
 export const VM_WORKSPACE_DIR = join(DATA_DIR, "vm-home");
 export const VM_WORKSPACE_GUEST = "/home/cua/workspace";
-export const DISPLAY = ":1";
-export const CUA_SOCKET = "/run/user/1000/openmausbot-cua.sock";
-export const CUA_EXECUTABLE = "/usr/local/libexec/openmausbot/cua-driver";
 
 const RUNTIMES = ["docker", "podman", "container"] as const;
 export type Runtime = (typeof RUNTIMES)[number];
@@ -451,29 +450,6 @@ function viewerUrl(password: string | null, port: number | null): string {
   if (!password) return base;
   const fragment = new URLSearchParams({ autoconnect: "true", resize: "scale", password });
   return `${base}#${fragment.toString()}`;
-}
-
-export function cuaExecArgs(
-  args: string[],
-  options: { container?: string; interactive?: boolean } = {},
-): string[] {
-  return [
-    "exec",
-    ...(options.interactive ? ["-i"] : []),
-    "-u",
-    "cua",
-    "-e",
-    "HOME=/home/cua",
-    "-e",
-    `DISPLAY=${DISPLAY}`,
-    "-e",
-    "CUA_DRIVER_INSTALL_CHANNEL=python_package",
-    "-e",
-    "CUA_DRIVER_RS_TELEMETRY_ENABLED=false", "-e", "CUA_DRIVER_RS_UPDATE_CHECK=false",
-    options.container ?? CONTAINER,
-    CUA_EXECUTABLE,
-    ...args,
-  ];
 }
 
 export async function containerComputerStatus(

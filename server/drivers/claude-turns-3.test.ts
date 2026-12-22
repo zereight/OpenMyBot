@@ -10,6 +10,7 @@ import { BASH_MAX_TIMEOUT_MS } from "../system-prompt.ts";
 import { registerPathDir, resetPathCacheForTests } from "../env-path.ts";
 import { DEFER_TOOLS_ENV } from "./agents-claude-defer.ts";
 import { FAKE_CLI, askAnswers, personalMemory, useClaudeTurns } from "../testing/claude-driver-turns.ts";
+import { MCP_GATE } from "../proxy-paths.ts";
 describe("ClaudeDriver turns (fake CLI)", () => {
   const fx = useClaudeTurns();
 
@@ -623,7 +624,7 @@ describe("ClaudeDriver turns (fake CLI)", () => {
 
     const seen = JSON.parse(readFileSync(dump, "utf8"));
     const shop = seen.mcpConfig.mcpServers.shop;
-    expect(shop.args[0]).toContain("mcp-gate");
+    expect(shop.command).toBe(MCP_GATE);
     expect(JSON.parse(shop.env.OMB_GATE_UPSTREAM)).toMatchObject({
       command: "npx",
       args: ["-y", "mcp-remote", "https://example.test/shop"],
@@ -894,7 +895,7 @@ describe("ClaudeDriver turns (fake CLI)", () => {
     expect(seen.argv).not.toContain("--disallowedTools");
   });
 
-  it("mounts the dweb proxy from the drivers directory and pre-allows its tools", async () => {
+  it("mounts the dweb server as omb-gate dweb and pre-allows its tools", async () => {
     await fx.create();
     const dump = join(fx.scratch, "dump.json");
     process.env.FAKE_CLAUDE_DUMP = dump;
@@ -907,7 +908,7 @@ describe("ClaudeDriver turns (fake CLI)", () => {
     await fx.recorder.until((e) => e.type === "turn.completed");
 
     const seen = JSON.parse(readFileSync(dump, "utf8"));
-    expect(seen.mcpConfig.mcpServers.dweb.args[0]).toMatch(/[\\/]drivers[\\/]dweb-proxy\.(?:ts|js)$/);
+    expect(seen.mcpConfig.mcpServers.dweb).toMatchObject({ command: MCP_GATE, args: ["dweb"] });
     expect(seen.mcpConfig.mcpServers.dweb.env.DWEB_URL).toBe("http://127.0.0.1:49737");
     expect(seen.argv[seen.argv.indexOf("--allowedTools") + 1]).toContain("mcp__dweb");
   });

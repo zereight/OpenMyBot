@@ -12,6 +12,7 @@ import { APP_EXTENSION_KEY } from "../shared/app.ts";
 import { CSP_META_PREFIX } from "../shared/app-frame/document.ts";
 import { APP_ONLY_REFUSAL } from "./mcp-app-observer.ts";
 import { removeTempDir } from "./testing/cleanup.ts";
+import { MCP_GATE } from "./proxy-paths.ts";
 
 const FAKE_APP = fileURLToPath(new URL("./testing/fake-stdio-app-server.ts", import.meta.url));
 const BOARD_URI = "ui://fake-app/board.html";
@@ -53,10 +54,10 @@ it("learns a server's apps, observes its tool call into an app row, and runs its
       return Boolean(mounts?.agents && mounts?.board);
     }, { timeout: 15_000 }).toBe(true);
     const token: string = mounts.agents.env.OMB_COMMS_TOKEN;
-    expect(mounts.board.args[0]).toContain("mcp-gate");
+    expect(mounts.board.command).toBe(MCP_GATE);
     expect(JSON.parse(mounts.board.env.OMB_GATE_APPS)).toEqual({ server: "board", harnessUrl: fixture.info.url, token, extension: true });
 
-    engineSide = spawn(mounts.board.command, ["--experimental-strip-types", "--no-warnings", ...mounts.board.args], { stdio: "pipe", env: { ...process.env, ...mounts.board.env } });
+    engineSide = spawn(mounts.board.command, mounts.board.args, { stdio: "pipe", env: { ...process.env, ...mounts.board.env } });
     const lines = createInterface({ input: engineSide.stdout })[Symbol.asyncIterator]();
     const ask = async (id: number, method: string, params?: unknown) => {
       engineSide!.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, ...(params ? { params } : {}) })}\n`);

@@ -14,7 +14,7 @@ import type {
 import { newEventId, newId } from "../contracts.ts";
 import { augmentedPath } from "../env-path.ts";
 import { describeSpawnFailure, execCli, killCliTree, spawnCli } from "../procs.ts";
-import { SPAWNED_PROXIES } from "../proxy-paths.ts";
+import { builtHookHelper } from "../proxy-paths.ts";
 import { redactSecretsInText } from "../redact.ts";
 import { commandSummary, toolDetailPreview } from "../tool-summary.ts";
 import type { EffortLevel } from "../../shared/wire.ts";
@@ -265,7 +265,7 @@ export const FreehandDriver: ProviderDriver<FreehandConfig> = {
         const mcpServers = Object.fromEntries(turnStdioMcpServers(turn).map((server) =>
           [server.name, { command: server.command, args: server.args, env: server.env }]));
         const guardCommand = guardrails.nativeRulesPath
-          ? `${process.platform === "win32" ? "" : "ELECTRON_RUN_AS_NODE=1 "}${toolGuardShellCommand(SPAWNED_PROXIES.freehandGuard, guardrails.nativeRulesPath, process.platform, process.execPath)}`
+          ? toolGuardShellCommand(builtHookHelper(), "freehand-guard", guardrails.nativeRulesPath)
           : undefined;
         writeFreehandHome({ home, userHome: userHome(), instructions: halves.stable ?? turn.system ?? "", mcpServers, preBashHook: guardCommand });
 

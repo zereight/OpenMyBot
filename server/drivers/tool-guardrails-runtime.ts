@@ -6,7 +6,6 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import { activeToolGuardrails, hasMcpToolGuardrails, hasNativeToolGuardrails, parseToolGuardrails } from "../../shared/tool-guardrails.ts";
 import { writeFileAtomicIfChanged } from "../atomic.ts";
 import { DATA_DIR } from "../config.ts";
-import type { GuardrailPolicy } from "../tool-guardrail-policy-file.ts";
 import { GUARDRAIL_LOG_FOLDER, type GuardrailLogTarget } from "../tool-guardrail-log.ts";
 import { FREEHAND_HOMES_DIR } from "./freehand-home.ts";
 
@@ -34,7 +33,7 @@ export function turnGuardrailFiles(turn: { threadId: string; botId?: string; too
   mkdirSync(POLICY_DIR, { recursive: true, mode: 0o700 });
   const rulesPath = join(POLICY_DIR, `${createHash("sha256").update(`${turn.botId ?? ""}\0${turn.threadId}`).digest("hex").slice(0, 32)}.json`);
   const log = guardrailLogTarget(turn.botId);
-  const policy: GuardrailPolicy = { rules: parsed.rules, protectedPaths: guardrailProtectedPaths(), ...(log ? { log } : {}) };
+  const policy = { rules: parsed.rules, protectedPaths: guardrailProtectedPaths(), ...(log ? { log } : {}) };
   writeFileAtomicIfChanged(rulesPath, JSON.stringify(policy), { mode: 0o600, durable: false });
   return {
     rulesPath,
@@ -43,8 +42,8 @@ export function turnGuardrailFiles(turn: { threadId: string; botId?: string; too
   };
 }
 
-export function toolGuardShellCommand(helperPath: string, rulesPath: string, platform: NodeJS.Platform, execPath: string): string {
-  const argv = [execPath, helperPath, "--rules", rulesPath];
+export function toolGuardShellCommand(helperPath: string, guard: "tool-guard" | "freehand-guard", rulesPath: string, platform: NodeJS.Platform = process.platform): string {
+  const argv = [helperPath, guard, "--rules", rulesPath];
   return platform === "win32"
     ? argv.map((part) => `"${part.replace(/"/g, '\\"')}"`).join(" ")
     : argv.map((part) => `'${part.replace(/'/g, "'\\''")}'`).join(" ");
@@ -55,8 +54,8 @@ interface CodexToolGuard {
   command: string;
 }
 
-export function codexToolGuard(helperPath: string, rulesPath: string, platform: NodeJS.Platform = process.platform, execPath = process.execPath): CodexToolGuard {
-  const command = toolGuardShellCommand(helperPath, rulesPath, platform, execPath);
+export function codexToolGuard(helperPath: string, rulesPath: string, platform: NodeJS.Platform = process.platform): CodexToolGuard {
+  const command = toolGuardShellCommand(helperPath, "tool-guard", rulesPath, platform);
   // Codex runs a session-flag hook only when hooks.state holds its trust hash: sha256 of the sorted-key JSON of the
   // hook's normalized identity (codex-rs hooks/src/engine/discovery.rs `hook_hash`, checked against Codex CLI 0.172.0).
   const identity = { event_name: "pre_tool_use", hooks: [{ async: false, command, timeout: TOOL_GUARD_TIMEOUT_SECONDS, type: "command" }], matcher: ".*" };

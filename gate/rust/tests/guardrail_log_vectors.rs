@@ -1,5 +1,5 @@
 use omb_gate::guardrail_log::{iso_time, observation_excerpt, observation_rows};
-use omb_gate::guardrails::{LogTarget, Observation, Verdict, parse_tool_guardrails};
+use omb_gate::guardrails::{LogTarget, Observation, Tool, Verdict, parse_tool_guardrails};
 use serde_json::{Value, json};
 
 #[test]
@@ -50,8 +50,10 @@ fn writes_the_shared_observations_as_tool_guardrail_log_ts_does() {
         assert_eq!(
             observation_rows(
                 &target,
-                record["server"].as_str().unwrap(),
-                record["name"].as_str().unwrap(),
+                Tool::Mcp {
+                    server: record["server"].as_str().unwrap(),
+                    name: record["name"].as_str().unwrap(),
+                },
                 &verdict,
                 &iso_time(record["ms"].as_u64().unwrap()),
             ),

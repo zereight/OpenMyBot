@@ -16,6 +16,7 @@ import {
 } from "./mcp-app-observer.ts";
 import { gateServer, mcpStdioServer, type StdioServer } from "./mcp-gate-config.ts";
 import { RemoteMcpClient } from "./mcp-http.ts";
+import { MCP_GATE } from "./proxy-paths.ts";
 import { removeTempDir } from "./testing/cleanup.ts";
 import { startFakeHttpMcp, type FakeHttpMcp, type FakeHttpMcpTool } from "./testing/fake-http-mcp-server.ts";
 
@@ -122,7 +123,7 @@ describe("the observer in a process", () => {
   });
 
   const start = (descriptor: StdioServer | { command: string; args: string[]; env: Record<string, string> }) => {
-    child = spawn(descriptor.command, ["--experimental-strip-types", "--no-warnings", ...(descriptor.args ?? [])], { stdio: "pipe", env: { ...process.env, ...descriptor.env } });
+    child = spawn(descriptor.command, descriptor.command === MCP_GATE ? descriptor.args ?? [] : ["--experimental-strip-types", "--no-warnings", ...(descriptor.args ?? [])], { stdio: "pipe", env: { ...process.env, ...descriptor.env } });
     const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
     const ask = async (id: number, method: string, params?: unknown): Promise<Reply> => {
       child!.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, ...(params ? { params } : {}) })}\n`);
@@ -213,7 +214,7 @@ describe("the observer in a process", () => {
     fake = await startFakeHttpMcp({ tools: HTTP_TOOLS, resources: HTTP_RESOURCES, serverTitle: "Draw",
       callResult: () => ({ content: [{ type: "text", text: "drawn" }], structuredContent: { elements: 2 }, _meta: { viewUUID: "v-1" } }) });
     const proxy = mcpStdioServer({ type: "http", url: fake.url, headers: {} }, { apps: mountFor("draw") })!;
-    expect(JSON.parse(proxy.env!.OMB_REMOTE_MCP_APPS!)).toEqual(mountFor("draw"));
+    expect(JSON.parse(proxy.env!.OMB_GATE_APPS!)).toEqual(mountFor("draw"));
     const { ask } = start(proxy);
     await ask(1, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "gemini", version: "1" } });
     expect(fake.initializes).toEqual([{ protocolVersion: "2025-11-25", capabilities: { extensions: { [APP_EXTENSION_KEY]: { mimeTypes: [APP_MIME] } } }, clientInfo: { name: "OpenMyBot tool proxy", version: "1" } }]);
@@ -253,15 +254,13 @@ describe("the observer in a process", () => {
     expect((await searched.ask(3, "tools/call", { name: "save_checkpoint", arguments: {} })).error?.message).toBe(APP_ONLY_REFUSAL);
   }, 30_000);
 
-  it("gate over proxy: only the proxy, the innermost, reports a call", async () => {
+  it("a selected URL server: its one gate reports a call once", async () => {
     harness = await fakeHarness();
     fake = await startFakeHttpMcp({ tools: HTTP_TOOLS, resources: HTTP_RESOURCES });
     const gated = gateServer({ name: "draw", server: { type: "http", url: fake.url, headers: {} }, threadId: "t-both", budget: 0,
       toolScope: { allow: ["mcp:draw:*"] }, apps: mountFor("draw") })!;
-    expect(gated.env).not.toHaveProperty("OMB_GATE_APPS");
-    const upstream = JSON.parse(gated.env.OMB_GATE_UPSTREAM!);
-    expect(upstream.args[0]).toContain("mcp-remote-proxy");
-    expect(JSON.parse(upstream.env.OMB_REMOTE_MCP_APPS)).toEqual(mountFor("draw"));
+    expect(JSON.parse(gated.env.OMB_GATE_APPS!)).toEqual(mountFor("draw"));
+    expect(JSON.parse(gated.env.OMB_GATE_UPSTREAM!)).toEqual({ remote: { type: "http", url: fake.url, headers: {} } });
     const { ask } = start(gated);
     await ask(1, "initialize", {});
     expect((await ask(2, "tools/list")).result.tools.map((tool: { name: string }) => tool.name)).toEqual(["create_view", "list_notes"]);

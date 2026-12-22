@@ -2,6 +2,9 @@
 import { z } from "zod";
 
 import { DEFAULT_DESKTOP_RESOURCES, MAX_DESKTOP_CPUS, MAX_DESKTOP_MEMORY_GB, MIN_DESKTOP_CPUS, MIN_DESKTOP_MEMORY_GB, type DesktopResources } from "./container-limits.ts";
+import { isValidSshAlias } from "./vps-docker-args.ts";
+
+export { isValidSshAlias };
 
 export const vpsIdleConfigSchema = z.object({ timeoutMinutes: z.number().int().min(5).max(1_440).optional() }).strict();
 
@@ -9,7 +12,6 @@ export function vpsIdleTimeoutMinutes(cfg: { vpsIdle?: z.infer<typeof vpsIdleCon
   return cfg.vpsIdle?.timeoutMinutes ?? 480;
 }
 
-const SSH_ALIAS = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 
 /** What each bot's VPS desktop may use on the default server. */
 export function vpsResources(cfg: { vps?: VpsConfig }): DesktopResources {
@@ -19,9 +21,6 @@ export function vpsResources(cfg: { vps?: VpsConfig }): DesktopResources {
   };
 }
 
-export function isValidSshAlias(value: unknown): value is string {
-  return typeof value === "string" && SSH_ALIAS.test(value);
-}
 
 /** A named host from the user's SSH config; authentication stays with SSH. `memoryGb` (no swap beyond it, 4 when unset) and `cpus` (2 when unset) cap each bot's VPS desktop; a running desktop takes a change when it is next provisioned or started. */
 export type VpsConfig = { sshAlias?: string; memoryGb?: number; cpus?: number };

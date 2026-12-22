@@ -65,7 +65,7 @@ import { codexQuestionReply, openAsyncQuestion, type CodexAsk } from "./codex-qu
 import { codexReleaseUpdate, codexUpdateCommand } from "./codex-update.ts";
 export { codexUpdateCommand };
 import { customApprovalParams, namedApprovalParams, permissionProfileUnsupported, withResolvedSandbox, type CodexApprovalParams } from "./codex-approval-config.ts"; import { CodexConnection, codexConfigDigest, codexContractDiff, codexIdentityInputs, codexOwnLogin, codexSpawnContract, codexWarmSessions, type CodexIdentityInputs } from "./codex-warm.ts"; import { codexCompactSession } from "./codex-compact.ts"; import { AGENTS_TOOL_TIMEOUT_SECONDS } from "./agents-tool-limit.ts"; import { COMPUTER_PROXY_TIMEOUT_MS } from "../harness-budget.ts";
-import { canUseMcpServer } from "../../shared/tool-scope.ts"; import { codexToolGuard, codexToolGuardLoaded, turnGuardrailFiles } from "./tool-guardrails-runtime.ts"; import { SPAWNED_PROXIES } from "../proxy-paths.ts";
+import { canUseMcpServer } from "../../shared/tool-scope.ts"; import { codexToolGuard, codexToolGuardLoaded, turnGuardrailFiles } from "./tool-guardrails-runtime.ts"; import { builtHookHelper } from "../proxy-paths.ts";
 import { assertToolScopeSupported } from "../../shared/tool-scope-support.ts";
 import { appMountFor, gateServer, mcpStdioServer } from "../mcp-gate-config.ts"; import { OWN_APPS_SERVER } from "../../shared/own-apps.ts";
 import { CALL_TOOL, DESCRIBE_TOOL, SEARCH_TOOL, directoryCallTarget } from "../mcp-directory.ts"; import { codexToolSearch } from "./codex-tool-search.ts"; import { noteToolUse } from "../tool-usage.ts"; import { codexCommandOutput, codexPatchProgress } from "./tool-progress.ts";
@@ -96,8 +96,8 @@ function decodeConfig(raw: unknown): CodexConfig {
   };
 }
 
-const PRIVATE_ENV_FAMILIES = ["OMB_GATE_CONFIG_", "OMB_REMOTE_MCP_CONFIG_"];
-const PROXY_LITERAL_ENV = ["NODE_USE_ENV_PROXY", "NO_PROXY", "no_proxy"];
+const PRIVATE_ENV_FAMILIES = ["OMB_GATE_CONFIG_"];
+const PROXY_LITERAL_ENV = ["NO_PROXY", "no_proxy"];
 const SHELL_ESSENTIALS = new Set(["PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "TERM", "LANG", "TZ"]);
 
 const DENY_TIMEOUT_NOTE =
@@ -435,8 +435,7 @@ export const CodexDriver: ProviderDriver<CodexConfig> = {
         const launchedLogin = chatgptTurn ? storedCodexLogin(env) : null; if (ownLogin) keepChatsOutOfCodexHistory(env, instanceId);
         if (authBridge) Object.assign(env, authBridge.env); else if (planToken) env.OPENMAUSBOT_CHATGPT_TOKEN = planToken;
         const guardrails = turnGuardrailFiles(turn), strictMcp = turn.toolScope !== undefined || guardrails.mcpRulesPath !== undefined;
-        const codexHookGuard = guardrails.nativeRulesPath ? codexToolGuard(SPAWNED_PROXIES.toolGuard, guardrails.nativeRulesPath) : null;
-        if (codexHookGuard && process.versions.electron) env.ELECTRON_RUN_AS_NODE = "1";
+        const codexHookGuard = guardrails.nativeRulesPath ? codexToolGuard(builtHookHelper(), guardrails.nativeRulesPath) : null;
         const appServerArgs = ["app-server", ...(plan ? chatgptPlanCodexArgs(!!authBridge) : config.endpoint ? endpointCodexArgs(config.endpoint) : config.managed ? managedCodexArgs(config.managed) : codexSelectedProviderArgs(env, turn.model)), ...codexToolSurfaceArgs(), ...CODEX_PLAN_TOOL_ARGS,
           // Native shell snapshots can restore variables the shell policy removed.
           ...(!strictMcp && !authBridge ? [] : ["-c", "features.shell_snapshot=false"]),
@@ -462,7 +461,7 @@ export const CodexDriver: ProviderDriver<CodexConfig> = {
           const hash = createHash("sha256").update(mountName).digest("hex");
           // Codex starts MCP children with only a few env names.
           const proxy = !strictMcp && "url" in server
-            ? mcpStdioServer(server, { nodeEnv: { ELECTRON_RUN_AS_NODE: "1" }, ...(directory ? { directory: { name, ...directory } } : {}), configEnvName: `OMB_REMOTE_MCP_CONFIG_${hash}`, sourceEnv: env, apps })
+            ? mcpStdioServer(server, { name, ...(directory ? { directory: { name, ...directory } } : {}), configEnvName: `OMB_GATE_CONFIG_${hash}`, sourceEnv: env, apps })
             : gateServer({ name, server, threadId, budget: 0, toolScope: turn.toolScope, toolGuardrailsFile: guardrails.mcpRulesPath, nodeEnv: { ELECTRON_RUN_AS_NODE: "1" }, configEnvName: `OMB_GATE_CONFIG_${hash}`, directory, sourceEnv: env, apps });
           if (proxy && directory) directoryMounts.add(mountName);
           if (!proxy) return null;

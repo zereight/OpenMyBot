@@ -2,7 +2,7 @@
 // Browsers never get loopback trust: a page a bot opens is a browser on this machine too.
 import type { IncomingHttpHeaders, IncomingMessage } from "node:http";
 import { timingSafeEqual } from "node:crypto";
-import { isIP } from "node:net";
+import { isIP, type Socket } from "node:net";
 import { normalizeClientPlatform, type SessionClientPlatform } from "../shared/session-device.ts";
 import type { SessionEndCode } from "../shared/session-end.ts";
 
@@ -763,6 +763,19 @@ const CLI_OWNER_ROUTE = /^\/api\/auth\/pairing$/;
 
 const DESKTOP_OWNER_HEADER = "x-openmausbot-desktop-owner";
 
+const windowConnections = new WeakSet<Socket>();
+
+/** A connection the Rust shell's own window made (parent-port.ts): the app's own pages on it are the desktop owner's. */
+export function acceptWindowConnection(connection: Socket): void {
+  windowConnections.add(connection);
+}
+
+/** Security: the window can hold other sites' pages in frames, on the same connections, so only a request the browser
+ * itself says came from this server's own page, or is the window's own navigation, counts. */
+function fromDesktopWindow(req: IncomingMessage): boolean {
+  return windowConnections.has(req.socket) && req.headers["sec-fetch-site"] !== undefined && fromOwnPage(req);
+}
+
 function mutatingPublicRoute(method: string, path: string): boolean {
   const upper = method.toUpperCase();
   // A legacy GET that syncs upstream state and can resume a paused turn: classify by effect, not verb.
@@ -870,7 +883,7 @@ export function resolveRequestAuth(req: IncomingMessage, options: ResolveOptions
       return { auth: { kind: "loopback", scopes: LOOPBACK_SCOPES, companionDevice: headerValue(req.headers["x-openmausbot-companion-device"]) }, status: 401, error: "" };
     }
     const desktopOwner = options.loopbackMutationToken !== undefined &&
-      secureTokenMatch(headerValue(req.headers[DESKTOP_OWNER_HEADER]), options.loopbackMutationToken) && fromOwnPage(req);
+      ((secureTokenMatch(headerValue(req.headers[DESKTOP_OWNER_HEADER]), options.loopbackMutationToken) && fromOwnPage(req)) || fromDesktopWindow(req));
     if (fromBrowser(req) && !desktopOwner && !options.trustLocalBrowser) return deny(401, userError("serverError.auth.browserNotSignedIn"));
     if (options.loopbackMutationToken !== undefined && mutatingPublicRoute(method, path) && !desktopOwner) {
       return deny(403, userError("serverError.auth.desktopOrPaired"));

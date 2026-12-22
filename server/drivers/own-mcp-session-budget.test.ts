@@ -10,7 +10,7 @@ import { CLOUD_COMPUTER_TOOLS } from "../cloud-computer-tools.ts";
 import { DATA_TOOLS } from "../data/tools.ts";
 import { EMAIL_TOOLS } from "../email/tools.ts";
 import { PHONE_TOOLS } from "../phones/tools.ts";
-import { SPAWNED_PROXIES } from "../proxy-paths.ts";
+import { MCP_GATE, SPAWNED_PROXIES } from "../proxy-paths.ts";
 import { AGENTS_ENV_HEADER, TOOL_SHARE_HEADER } from "../routes/own-mcp-http-path.ts";
 import { cliDrops } from "../testing/cli-tool-drop.ts";
 import {
@@ -21,6 +21,7 @@ import type { SendTurnInput } from "../contracts.ts";
 import { agentsToolList } from "./agents-mcp.ts";
 import { antigravityCliToolBudget } from "./antigravity-acp.ts";
 import { acpSessionMcpServers } from "./own-mcp-http.ts";
+import { expectOwnServersAsGates } from "../testing/own-servers-as-gates.ts";
 import { sessionToolShares, withSessionToolShares, BROWSER_CATALOG as BROWSER_TOOLS } from "./own-mcp-session-budget.ts";
 import { UNKNOWN_LIST_RESERVE } from "./session-tool-budget.ts";
 import { TOOL_LIST_SHARE_ENV } from "../tool-list-share.ts";
@@ -174,7 +175,7 @@ describe("which sessions share a budget", () => {
     for (const init of [oldRuntime, {}, null, { agentInfo: { name: "Google Antigravity" } }]) expect(antigravityCliToolBudget(init)).toBeUndefined();
     expect(acpSessionMcpServers(servers, "advertised", oldRuntime, takesUrls, antigravityCliToolBudget))
       .toEqual(acpSessionMcpServers(servers, "advertised", oldRuntime, takesUrls));
-    expect(acpSessionMcpServers(servers, "stdio", oldRuntime, takesUrls, antigravityCliToolBudget)).toBe(servers);
+    expectOwnServersAsGates(acpSessionMcpServers(servers, "stdio", oldRuntime, takesUrls, antigravityCliToolBudget), servers);
   });
 
   it("reaches each own server by URL: the agents share in its settings header, each harness server's in its own header", () => {
@@ -213,7 +214,7 @@ describe("on Antigravity, beside the Gemini engines' schema profile", () => {
 
   it("starts from the gemini profile on every server, the person's behind the gate", () => {
     expect(built.map((server) => envOf(server)[TOOL_SCHEMA_PROFILE_ENV])).toEqual(["gemini", "gemini", "gemini", "gemini"]);
-    expect((built[3] as { args: string[] }).args[0]).toBe(SPAWNED_PROXIES.mcpGate);
+    expect((built[3] as { command: string }).command).toBe(MCP_GATE);
   });
 
   it("the native CLI: one trim of OpenMyBot's own servers, the session's shares in place of gemini, and the person's gate given the rest", () => {
@@ -243,7 +244,7 @@ describe("on Antigravity, beside the Gemini engines' schema profile", () => {
 
   it("the pinned runtime: every server keeps the gemini profile, and the agents list is gemini's fit alone", () => {
     const sent = acpSessionMcpServers(built, "advertised", oldRuntime, () => false, antigravityCliToolBudget);
-    expect(sent).toBe(built);
+    expectOwnServersAsGates(sent, built);
     const env = envOf(sent[0]!);
     expect(agentsToolList(env).listed).toEqual(agentsToolList({ ...env, [TOOL_SCHEMA_PROFILE_ENV]: "" }).listed);
     expect(toolSchemaProfileFromEnv(env)?.id).toBe("gemini");

@@ -1,10 +1,10 @@
 // A ChatGPT plan run's sign-in, renewed while Codex works: Codex asks its `auth.command` for a token whenever it needs
 // one, and that command reads the current token from a local bridge only this run holds the secret for.
-import { SPAWNED_PROXIES } from "../proxy-paths.ts";
+import { builtHookHelper } from "../proxy-paths.ts";
 import { startChatGptTokenBridge } from "./chatgpt-plan-token-bridge.ts";
 
 /** What a bridged run adds to Codex's environment; none of it may reach the agent's shell. */
-export const PLAN_TOKEN_BRIDGE_ENV = ["OMB_CODEX_AUTH_SOCKET", "OMB_CODEX_AUTH_SECRET", "ELECTRON_RUN_AS_NODE"];
+export const PLAN_TOKEN_BRIDGE_ENV = ["OMB_CODEX_AUTH_SOCKET", "OMB_CODEX_AUTH_SECRET"];
 
 export interface PlanTokenBridge {
   socketPath: string;
@@ -20,8 +20,8 @@ export function chatgptPlanCodexArgs(renewing = false): string[] {
     "-c", 'model_providers.openai_chatgpt_plan.name="ChatGPT plan"',
     "-c", 'model_providers.openai_chatgpt_plan.base_url="https://api.openai.com/v1"',
     ...(renewing ? [
-      "-c", `model_providers.openai_chatgpt_plan.auth.command=${JSON.stringify(process.execPath)}`,
-      "-c", `model_providers.openai_chatgpt_plan.auth.args=[${JSON.stringify(SPAWNED_PROXIES.chatgptPlanToken)}]`,
+      "-c", `model_providers.openai_chatgpt_plan.auth.command=${JSON.stringify(builtHookHelper())}`,
+      "-c", 'model_providers.openai_chatgpt_plan.auth.args=["plan-token"]',
       "-c", "model_providers.openai_chatgpt_plan.auth.refresh_interval_ms=30000",
       "-c", "model_providers.openai_chatgpt_plan.auth.timeout_ms=60000",
     ] : ["-c", 'model_providers.openai_chatgpt_plan.env_key="OPENMAUSBOT_CHATGPT_TOKEN"']),
@@ -77,6 +77,5 @@ export async function startPlanTokenBridge(accessToken: () => Promise<string>, s
     bridge.close();
     throw error;
   }
-  // The token command runs on this app's own runtime, which in the desktop app is Electron.
-  return { socketPath: bridge.socketPath, env: { ...bridge.env, ELECTRON_RUN_AS_NODE: "1" }, close: () => bridge.close() };
+  return { socketPath: bridge.socketPath, env: bridge.env, close: () => bridge.close() };
 }

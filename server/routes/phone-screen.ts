@@ -2,7 +2,7 @@ import { isPhoneTransport } from "../../electron/android-transport.mjs";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 
 import { STREAM_CLOSE } from "../browser/viewers/stream-v2.ts";
-import { parseDevices, resolveAdbPath } from "../drivers/phone-proxy.ts";
+import { parseDevices, resolveAdbPath } from "../phone-screen/adb-devices.ts";
 import type { PhoneHold } from "../phone-screen/hold.ts";
 import { ADB_MISSING, createPhoneScreenHub, type PhoneInput } from "../phone-screen/hub.ts";
 import { ensureScrcpyServer } from "../phone-screen/scrcpy-server-file.ts";

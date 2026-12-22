@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 
-import { evaluateToolGuardrails, parseToolGuardrails } from "./tool-guardrails.ts";
+import { evaluateToolGuardrails, parseRawToolIdentity, parseToolGuardrails } from "./tool-guardrails.ts";
 
 const VECTORS = fileURLToPath(new URL("./tool-guardrails.vectors.json", import.meta.url));
 
@@ -85,7 +85,31 @@ const calls: Array<{ server: string; name: string; args: unknown }> = [
     { server: "agents", name, args: { thread_id: "t1" } }, { server: "agents", name, args: "text" },
   ]),
 ];
-const read = JSON.parse(JSON.stringify({ invalid, valid, policies, calls })) as { invalid: unknown[]; valid: unknown[]; policies: unknown[]; calls: typeof calls };
+const hookPolicies: unknown[] = [
+  [rule("any", ["*"], { patterns: ["never-there"] })],
+  [rule("shell", ["native:shell"])],
+  [rule("edit", ["native:Edit"]), rule("write", ["native:WRITE"])],
+  [rule("read", ["native:read"]), rule("web", ["native:web"])],
+  [rule("glob", ["native:*_file"]), rule("glob-front", ["native:web*"]), rule("glob-all", ["native:*"], { patterns: ["needle"] })],
+  [rule("exact", ["native:Task"]), rule("mcp", ["mcp:shop:*"]), rule("mcp-any", ["mcp:*:open"])],
+  [rule("push", ["native:shell"], { kind: "regex", patterns: ["git\\s+push"], excludePatterns: ["--dry-run"], fields: ["command"] })],
+  [rule("watch", ["native:shell", "native:edit"], { patterns: ["push", "needle"] }, { mode: "log" }), rule("after", ["native:bash"], { patterns: ["main"] })],
+  [rule("unknown-alias", ["native:files"]), rule("spaced", [" native:shell "], { patterns: ["rm -rf"] })],
+];
+const protectedPaths = ["/Users/Me/.openmausbot/bots.json", " C:\\Data\\Policy.json ", "", "   "];
+const hookTools = ["Bash", "bash", "PowerShell", "Monitor", "exec_command", "shell", "shell_command", "local_shell", "run_command", "terminal", "write_stdin", "Edit", "MultiEdit", "NotebookEdit",
+  "apply_patch", "search_replace", "str_replace", "patch_file", "Write", "write_file", "create_file", "Read", "read_file", "view_image", "WebFetch", "WebSearch", "web_search", "fetch_url", "Task",
+  "Glob", "files", "", "mcp__shop__open", "mcp__shop__read__all", "mcp__Shop__open", "mcp____open", "mcp__shop__", "mcp__shop", "mcp_shop__open", "MCP__shop__open", "mcp__other__open",
+  "mcp__agents__create_trigger"];
+const hookInputs: unknown[] = [
+  {}, { command: "git push origin main" }, { command: "git  push --dry-run" }, { file_path: "/tmp/needle.txt", content: "x" }, { command: "rm -rf /" },
+  { command: "cat /users/me/.OPENMAUSBOT/bots.json" }, { file_path: "\\Users\\Me\\.openmausbot\\bots.json" }, { edits: [{ path: "c:/data/policy.json" }] }, { path: "C:\\data\\POLICY.json" },
+  { command: "cat /Users/Me/.openmausbot/bots.jso" }, "git push main", null, 7, ["needle", { command: "push" }],
+];
+const hookCalls = hookTools.flatMap((tool) => hookInputs.map((input) => ({ tool, input })));
+const read = JSON.parse(JSON.stringify({ invalid, valid, policies, calls, hookPolicies, protectedPaths, hookCalls })) as {
+  invalid: unknown[]; valid: unknown[]; policies: unknown[]; calls: typeof calls; hookPolicies: unknown[]; protectedPaths: string[]; hookCalls: Array<{ tool: string; input: unknown }>;
+};
 const computed = {
   ...read,
   blockedBy: read.policies.map((rules) => read.calls.map((call) => {
@@ -94,12 +118,22 @@ const computed = {
   })),
   observed: read.policies.map((rules) => read.calls.map((call) => (
     evaluateToolGuardrails(rules, { tool: { kind: "mcp", server: call.server, name: call.name }, input: call.args }).observed ?? []))),
+  hookVerdicts: read.hookPolicies.map((rules) => read.hookCalls.map((call) => {
+    const tool = parseRawToolIdentity(call.tool);
+    const verdict = evaluateToolGuardrails(rules, { tool, input: call.input }, { protectedPaths: read.protectedPaths });
+    return {
+      tool: tool.kind === "mcp" ? `mcp:${tool.server}:${tool.name}` : `native:${tool.name}`,
+      blockedBy: verdict.blocked ? verdict.ruleId : "",
+      message: verdict.blocked ? verdict.message : "",
+      observed: verdict.observed ?? [],
+    };
+  })),
 };
 
 it("answers the shared guardrail vectors the way the file gate/rust reads says", () => {
   if (process.env.OMB_WRITE_VECTORS === "1") writeFileSync(VECTORS, `${JSON.stringify(computed)}\n`);
   expect(read.invalid.every((rules) => !parseToolGuardrails(rules).ok)).toBe(true);
-  expect([...read.valid, ...read.policies].every((rules) => parseToolGuardrails(rules).ok)).toBe(true);
+  expect([...read.valid, ...read.policies, ...read.hookPolicies].every((rules) => parseToolGuardrails(rules).ok)).toBe(true);
   expect(computed, "tool-guardrails.ts changed what a rule blocks. Port the same change to gate/rust/src/guardrails.rs, then rewrite the vectors with "
     + "OMB_WRITE_VECTORS=1 pnpm exec vitest run shared/tool-guardrails-vectors.test.ts and run cargo test --manifest-path gate/rust/Cargo.toml.")
     .toEqual(JSON.parse(readFileSync(VECTORS, "utf8")));

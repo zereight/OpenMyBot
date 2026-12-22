@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   customServerGate, gateQueryTools, gateServer, hasOwnResultBudget, limitUngatedOutput, mcpStdioServer, resultBudget, serverResultBudget,
   UNGATED_MCP_OUTPUT_TOKENS,
 } from "./mcp-gate-config.ts";
 import { DEFAULT_RESULT_BUDGET } from "./mcp-trim.ts";
+import { MCP_GATE } from "./proxy-paths.ts";
 
 const server = { command: "example-mcp", args: ["--stdio"], env: { TOKEN: "disposable-test-token" } };
 const input = { name: "notes", server, threadId: "disposable-thread", budget: 0 };
@@ -44,92 +45,81 @@ describe("result budget", () => {
   });
 });
 
+describe("one of OpenMyBot's own servers behind a gate", () => {
+  const agents = { command: process.execPath, args: ["/app/server/drivers/agents-proxy.js"], env: { OMB_HARNESS_URL: "http://127.0.0.1:8799", OMB_COMMS_TOKEN: "turn-token", OMB_BOT_ID: "b1" } };
+  const upstreamOf = (gated: { env: Record<string, string> } | null) => JSON.parse(gated!.env.OMB_GATE_UPSTREAM);
+
+  it("is reached at its endpoint on this server, the command kept to say whose server it is", () => {
+    const upstream = upstreamOf(gateServer({ name: "agents", server: agents, threadId: "t", budget: 0, toolScope: { allow: ["mcp:agents:list_bots"] } }));
+    expect(upstream).toMatchObject({ command: agents.command, args: agents.args });
+    expect(upstream.remote).toMatchObject({ type: "http", url: "http://127.0.0.1:8799/api/internal/mcp-http/agents", headers: { authorization: "Bearer turn-token" } });
+    expect(upstream.envHeaders).toEqual({ "x-omb-tool-limit": "OMB_TOOL_LIMIT", "x-omb-tool-share": "OMB_TOOL_SCHEMA_PROFILE" });
+    const browser = { command: process.execPath, args: ["/app/server/harness-mcp-proxy.js", "browser"], env: { OMB_HARNESS_URL: "http://127.0.0.1:8799", OMB_MCP_TOKEN_BROWSER: "browser-token" } };
+    expect(upstreamOf(gateServer({ name: "browser", server: browser, threadId: "t", budget: 2_000 })).remote)
+      .toEqual({ type: "http", url: "http://127.0.0.1:8799/api/internal/mcp-http/browser", headers: { authorization: "Bearer browser-token" } });
+  });
+
+  it("stays a process where there is no endpoint to reach: another computer's harness, a server of the person's, or the opt-out", () => {
+    const elsewhere = { ...agents, env: { ...agents.env, OMB_HARNESS_URL: "https://bots.example.test" } };
+    expect(upstreamOf(gateServer({ name: "agents", server: elsewhere, threadId: "t", budget: 2_000 }))).not.toHaveProperty("remote");
+    expect(upstreamOf(gateServer({ ...input, budget: 2_000 }))).toEqual(server);
+    vi.stubEnv("OMB_OWN_MCP_STDIO", "1");
+    try { expect(upstreamOf(gateServer({ name: "agents", server: agents, threadId: "t", budget: 2_000 }))).not.toHaveProperty("remote"); }
+    finally { vi.unstubAllEnvs(); }
+  });
+});
+
 describe("tool directory configuration", () => {
-  it("asks the remote proxy for a directory only when the caller does", () => {
-    expect(mcpStdioServer(remote)!.env).not.toHaveProperty("OMB_REMOTE_MCP_DIRECTORY");
+  it("mounts a URL server as the gate that speaks to it, with a search only when the caller asks", () => {
+    const plain = mcpStdioServer(remote, { sourceEnv: {} })!;
+    expect(plain).toEqual({ command: MCP_GATE, args: [], env: { OMB_GATE_UPSTREAM: JSON.stringify({ remote }), OMB_GATE_BUDGET: "0" } });
     const scope = { allow: ["mcp:whop:*"], deny: ["mcp:whop:payments_create"] };
-    const searched = mcpStdioServer(remote, { directory: { name: "whop", toolScope: scope } })!;
-    expect(searched.args).toHaveLength(1);
-    expect(searched.args![0]).toContain("mcp-remote-proxy");
-    expect(JSON.parse(searched.env!.OMB_REMOTE_MCP_DIRECTORY)).toEqual({ name: "whop", toolScope: scope });
-    expect(JSON.parse(mcpStdioServer(remote, { directory: { name: "whop" } })!.env!.OMB_REMOTE_MCP_DIRECTORY)).toEqual({ name: "whop" });
+    const searched = mcpStdioServer(remote, { sourceEnv: {}, directory: { name: "whop", toolScope: scope } })!;
+    expect(searched.env).toEqual({ OMB_GATE_NAME: "whop", OMB_GATE_UPSTREAM: JSON.stringify({ remote }), OMB_GATE_BUDGET: "0", OMB_GATE_TOOL_SCOPE: JSON.stringify(scope), OMB_GATE_SEARCH: "auto" });
+    expect(mcpStdioServer(remote, { sourceEnv: {}, directory: { name: "whop", always: true, record: "/tmp/whop.json" } })!.env).toMatchObject({ OMB_GATE_SEARCH: "always", OMB_GATE_RECORD: "/tmp/whop.json" });
+    expect(mcpStdioServer(remote, { sourceEnv: {}, name: "whop" })!.env!.OMB_GATE_NAME).toBe("whop");
     expect(mcpStdioServer(server, { directory: { name: "notes" } })).toBe(server);
   });
 
   it("keeps a shared environment's settings in one private record", () => {
-    const record = `OMB_REMOTE_MCP_CONFIG_${"0".repeat(64)}`;
-    const proxy = mcpStdioServer(remote, { sourceEnv: {}, nodeEnv: { ELECTRON_RUN_AS_NODE: "1" }, directory: { name: "whop" }, configEnvName: record })!;
-    expect(proxy.args!.slice(1)).toEqual(["--config-env", record]);
-    expect(Object.keys(proxy.env!).sort()).toEqual(["ELECTRON_RUN_AS_NODE", record]);
-    const settings = JSON.parse(proxy.env![record]);
-    expect(JSON.parse(settings.OMB_REMOTE_MCP_SERVER)).toEqual(remote);
-    expect(JSON.parse(settings.OMB_REMOTE_MCP_DIRECTORY)).toEqual({ name: "whop" });
-    expect(proxy.args!.join(" ")).not.toContain("disposable-remote-token");
+    const record = `OMB_GATE_CONFIG_${"0".repeat(64)}`;
+    const mount = mcpStdioServer(remote, { sourceEnv: {}, directory: { name: "whop" }, configEnvName: record })!;
+    expect(mount.args).toEqual(["--config-env", record]);
+    expect(Object.keys(mount.env!)).toEqual([record]);
+    const settings = JSON.parse(mount.env![record]);
+    expect(JSON.parse(settings.OMB_GATE_UPSTREAM)).toEqual({ remote });
+    expect(settings).toMatchObject({ OMB_GATE_NAME: "whop", OMB_GATE_SEARCH: "auto" });
+    expect(mount.args!.join(" ")).not.toContain("disposable-remote-token");
   });
 
-  it("hands the proxy the network settings its engine might strip, and makes fetch use them", () => {
+  it("hands the gate the network settings its engine might strip, as they are", () => {
     const sourceEnv = { HTTPS_PROXY: "http://proxy.example.test:3128", no_proxy: "localhost", NODE_EXTRA_CA_CERTS: "/etc/corp-ca.pem",
-      SSL_CERT_FILE: "/etc/ssl/cert.pem", PATH: "/usr/bin", UNRELATED_SECRET: "not-for-the-proxy" };
-    const proxy = mcpStdioServer(remote, { sourceEnv })!;
-    expect(proxy.env).toMatchObject({ HTTPS_PROXY: "http://proxy.example.test:3128", NODE_EXTRA_CA_CERTS: "/etc/corp-ca.pem", SSL_CERT_FILE: "/etc/ssl/cert.pem", NODE_USE_ENV_PROXY: "1" });
-    expect(proxy.env!.NO_PROXY).toBe("localhost,127.0.0.1,::1,[::1]");
-    expect(proxy.env!.no_proxy).toBe("localhost,127.0.0.1,::1,[::1]");
-    const merged = mcpStdioServer(remote, { sourceEnv: { HTTP_PROXY: "http://proxy.example.test:3128", NO_PROXY: "corp.internal, .example.org", no_proxy: "build.local" } })!;
-    expect(merged.env!.NO_PROXY).toBe("build.local,corp.internal,.example.org,localhost,127.0.0.1,::1,[::1]");
-    expect(merged.env!.no_proxy).toBe(merged.env!.NO_PROXY);
-    expect(proxy.env).not.toHaveProperty("UNRELATED_SECRET");
-    expect(proxy.env).not.toHaveProperty("PATH");
-    expect(mcpStdioServer(remote, { sourceEnv: { NODE_EXTRA_CA_CERTS: "/etc/corp-ca.pem" } })!.env).toEqual({ NODE_EXTRA_CA_CERTS: "/etc/corp-ca.pem", OMB_REMOTE_MCP_SERVER: JSON.stringify(remote) });
-    const record = `OMB_REMOTE_MCP_CONFIG_${"0".repeat(64)}`;
-    expect(Object.keys(mcpStdioServer(remote, { sourceEnv, configEnvName: record })!.env!).sort()).toEqual(
-      ["HTTPS_PROXY", "NODE_EXTRA_CA_CERTS", "NODE_USE_ENV_PROXY", "NO_PROXY", "SSL_CERT_FILE", "no_proxy", record].sort());
+      SSL_CERT_FILE: "/etc/ssl/cert.pem", PATH: "/usr/bin", UNRELATED_SECRET: "not-for-the-gate", NODE_USE_ENV_PROXY: "1" };
+    const network = { HTTPS_PROXY: "http://proxy.example.test:3128", no_proxy: "localhost", NODE_EXTRA_CA_CERTS: "/etc/corp-ca.pem", SSL_CERT_FILE: "/etc/ssl/cert.pem" };
+    expect(mcpStdioServer(remote, { sourceEnv })!.env).toEqual({ ...network, OMB_GATE_UPSTREAM: JSON.stringify({ remote }), OMB_GATE_BUDGET: "0" });
+    const record = `OMB_GATE_CONFIG_${"0".repeat(64)}`;
+    expect(Object.keys(mcpStdioServer(remote, { sourceEnv, configEnvName: record })!.env!).sort()).toEqual([...Object.keys(network), record].sort());
     const gated = gateServer({ name: "whop", server: remote, threadId: "disposable-thread", budget: 0, toolScope: { allow: [] }, sourceEnv })!;
-    expect(JSON.parse(gated.env.OMB_GATE_UPSTREAM).env).toMatchObject({ HTTPS_PROXY: "http://proxy.example.test:3128", NODE_USE_ENV_PROXY: "1" });
+    expect(gated.env).toMatchObject(network);
+    expect(gated.env).not.toHaveProperty("UNRELATED_SECRET");
+    expect(gateServer({ ...input, toolScope: { allow: [] }, sourceEnv })!.env).not.toHaveProperty("HTTPS_PROXY");
   });
 
-  // Node 24's fetch hangs on a plain http:// request through an env proxy; https:// goes through CONNECT.
-  it("switches the proxy on for an https server only; an http server is reached directly", () => {
-    const http = { ...remote, url: "http://mcp.example.test/mcp" };
-    for (const sourceEnv of [{ HTTP_PROXY: "http://proxy.example.test:3128" }, { HTTPS_PROXY: "http://proxy.example.test:3128", no_proxy: "corp.internal" }]) {
-      const secure = mcpStdioServer(remote, { sourceEnv })!.env!;
-      expect(secure.NODE_USE_ENV_PROXY).toBe("1");
-      // Node matches an IPv6 host bracketed: only "[::1]" exempts https://[::1]
-      expect(secure.NO_PROXY!.split(",")).toEqual(expect.arrayContaining(["localhost", "127.0.0.1", "::1", "[::1]"]));
-      expect(secure.no_proxy).toBe(secure.NO_PROXY);
-      const plain = mcpStdioServer(http, { sourceEnv })!.env!;
-      expect(plain.NODE_USE_ENV_PROXY).toBe("0");
-      expect(plain.NO_PROXY).toBeUndefined();
-      expect(plain.no_proxy).toBe(sourceEnv.no_proxy);
-      for (const descriptor of [
-        gateServer({ name: "whop", server: http, threadId: "disposable-thread", budget: 0, toolScope: { allow: [] }, sourceEnv })!,
-        gateServer({ name: "whop", server: http, threadId: "disposable-thread", budget: 0, toolScope: { allow: [] }, directory: true, sourceEnv })!,
-      ]) expect(JSON.parse(descriptor.env.OMB_GATE_UPSTREAM).env.NODE_USE_ENV_PROXY).toBe("0");
-      expect(JSON.parse(gateServer({ name: "whop", server: remote, threadId: "disposable-thread", budget: 0, toolScope: { allow: [] }, sourceEnv })!.env.OMB_GATE_UPSTREAM).env.NODE_USE_ENV_PROXY).toBe("1");
-    }
-    expect(mcpStdioServer(http, { sourceEnv: { NODE_USE_ENV_PROXY: "1" } })!.env!.NODE_USE_ENV_PROXY).toBe("0");
-    expect(mcpStdioServer(http, { sourceEnv: {} })!.env).not.toHaveProperty("NODE_USE_ENV_PROXY");
-    expect(mcpStdioServer({ ...remote, type: "sse", url: "http://mcp.example.test/sse" }, { sourceEnv: { HTTPS_PROXY: "http://p:1" } })!.env!.NODE_USE_ENV_PROXY).toBe("0");
-    expect(mcpStdioServer({ ...remote, type: "sse", url: "https://mcp.example.test/sse" }, { sourceEnv: { HTTPS_PROXY: "http://p:1" } })!.env!.NODE_USE_ENV_PROXY).toBe("1");
-  });
-
-  it("refuses settings the proxy could not read", () => {
-    expect(() => mcpStdioServer(remote, { configEnvName: "OMB_REMOTE_MCP_SERVER" })).toThrow(/private MCP proxy/);
+  it("refuses settings the gate could not read", () => {
+    expect(() => mcpStdioServer(remote, { configEnvName: "OMB_GATE_UPSTREAM" })).toThrow(/private MCP gate/);
     expect(() => mcpStdioServer(remote, { directory: { name: "Not A Name" } })).toThrow(/tool search/);
     expect(() => mcpStdioServer(remote, { directory: { name: "whop", toolScope: { allow: null } as never } })).toThrow(/tool search/);
   });
 
-  it("puts a scoped directory inside the gate, which looks through call_tool", () => {
+  it("gives a scoped URL server one gate that searches and narrows", () => {
     const scope = { allow: ["mcp:whop:payments_list"] };
     const gated = gateServer({ name: "whop", server: remote, threadId: "disposable-thread", budget: 0, toolScope: scope, directory: true })!;
-    expect(gated.args[0]).toContain("mcp-gate");
-    expect(gated.env.OMB_GATE_DIRECTORY).toBe("1");
-    const upstream = JSON.parse(gated.env.OMB_GATE_UPSTREAM);
-    expect(upstream.args[0]).toContain("mcp-remote-proxy");
-    expect(JSON.parse(upstream.env.OMB_REMOTE_MCP_DIRECTORY)).toEqual({ name: "whop", toolScope: scope });
+    expect(gated.command).toBe(MCP_GATE);
+    expect(gated.env).toMatchObject({ OMB_GATE_SEARCH: "auto", OMB_GATE_TOOL_SCOPE: JSON.stringify(scope), OMB_GATE_UPSTREAM: JSON.stringify({ remote }) });
+    expect(gated.env).not.toHaveProperty("OMB_GATE_DIRECTORY");
     const plain = gateServer({ name: "whop", server: remote, threadId: "disposable-thread", budget: 0, toolScope: scope })!;
-    expect(plain.env).not.toHaveProperty("OMB_GATE_DIRECTORY");
-    expect(JSON.parse(plain.env.OMB_GATE_UPSTREAM).env).not.toHaveProperty("OMB_REMOTE_MCP_DIRECTORY");
-    expect(gateServer({ ...input, toolScope: { allow: [] }, directory: true })!.env).not.toHaveProperty("OMB_GATE_DIRECTORY");
+    expect(plain.env).not.toHaveProperty("OMB_GATE_SEARCH");
+    expect(gateServer({ ...input, toolScope: { allow: [] }, directory: true })!.env.OMB_GATE_SEARCH).toBe("auto");
     expect(gateServer({ name: "whop", server: remote, threadId: "disposable-thread", budget: 8_000, directory: true })).toBeNull();
   });
 
@@ -141,7 +131,7 @@ describe("tool directory configuration", () => {
     const gated = gateServer({ name: "whop", server: remote, threadId: "disposable-thread", budget: 40_000, gateRemote: true, directory: true })!;
     expect(gated.env.OMB_GATE_BUDGET).toBe("40000");
     expect(gated.env).not.toHaveProperty("OMB_GATE_TOOL_SCOPE");
-    expect(JSON.parse(gated.env.OMB_GATE_UPSTREAM).args[0]).toContain("mcp-remote-proxy");
+    expect(JSON.parse(gated.env.OMB_GATE_UPSTREAM)).toEqual({ remote });
     // 0 = never trim: nothing to gate
     expect(gateServer({ name: "whop", server: remote, threadId: "disposable-thread", budget: 0, gateRemote: true })).toBeNull();
   });

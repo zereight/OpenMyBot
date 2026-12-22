@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { SendTurnInput } from "../contracts.ts";
-import { SPAWNED_PROXIES } from "../proxy-paths.ts";
+import { MCP_GATE } from "../proxy-paths.ts";
 import { AGENTS_ENV_HEADER } from "../routes/own-mcp-http-path.ts";
 import { TOOL_LIMIT_ENV, TOOL_LIMIT_HEADER } from "../tool-count-limit.ts";
 import { TEXT_ONLY_TOOLS_ENV } from "../mcp-text-only.ts";
@@ -77,15 +77,16 @@ describe("the MCP servers a Kimi Code turn gets", () => {
     expect(servers.map((server) => server.name)).toEqual(["agents", "browser", "data", "notes", "docs"]);
     for (const server of servers) expect([server.name, env(server)[TOOL_SCHEMA_PROFILE_ENV]]).toEqual([server.name, "moonshot"]);
     const notes = servers.find((server) => server.name === "notes") as { command: string; args: string[] };
-    expect(notes.args).toEqual([SPAWNED_PROXIES.mcpGate]);
+    expect(notes.command).toBe(MCP_GATE);
     expect(JSON.parse(env(servers[3]!).OMB_GATE_UPSTREAM!)).toEqual({ command: "npx", args: ["-y", "notes-mcp"], env: { NOTES_KEY: "k" } });
-    expect((servers[4] as { args: string[] }).args).toEqual([SPAWNED_PROXIES.mcpRemote]);
+    expect((servers[4] as { command: string }).command).toBe(MCP_GATE);
+    expect(JSON.parse(env(servers[4]!).OMB_GATE_UPSTREAM!)).toEqual({ remote: { type: "http", url: "https://mcp.example.com/mcp", headers: {} } });
   });
 
   it("keeps the profile on every server behind a tool-selection gate too", () => {
     const servers = acpMcpServers(turn({ toolScope: { allow: ["mcp:*"] } }), { engine: "kimiAgent" });
     for (const server of servers) {
-      expect((server as { args: string[] }).args).toEqual([SPAWNED_PROXIES.mcpGate]);
+      expect((server as { command: string }).command).toBe(MCP_GATE);
       expect(env(server)[TOOL_SCHEMA_PROFILE_ENV]).toBe("moonshot");
     }
   });
@@ -112,8 +113,8 @@ describe("the MCP servers of a turn whose model takes a limited number of tools"
     const agents = JSON.parse(Buffer.from(header(servers[0]!, AGENTS_ENV_HEADER)!, "base64url").toString("utf8"));
     expect(agents[TOOL_LIMIT_ENV]).toBe(String(agentsTools));
     expect([header(servers[1]!, TOOL_LIMIT_HEADER), header(servers[2]!, TOOL_LIMIT_HEADER)]).toEqual(["4", "3"]);
-    const notes = servers[3] as { args: string[] };
-    expect(notes.args).toEqual([SPAWNED_PROXIES.mcpGate]);
+    const notes = servers[3] as { command: string; args: string[] };
+    expect(notes.command).toBe(MCP_GATE);
     expect(env(servers[3]!)[TOOL_LIMIT_ENV]).toBe("3");
     expect(JSON.parse(env(servers[3]!).OMB_GATE_UPSTREAM!)).toEqual({ command: "npx", args: ["-y", "notes-mcp"], env: { NOTES_KEY: "k" } });
   });

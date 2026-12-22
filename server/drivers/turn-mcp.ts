@@ -2,17 +2,17 @@
 // family and Muse Code so the owner's tool selection applies alike.
 import type { SendTurnInput } from "../contracts.ts";
 import { canUseMcpServer } from "../../shared/tool-scope.ts";
-import { harnessMcpTokenEnv } from "../harness-mcp-token.ts";
 import { TEXT_ONLY_TOOLS_ENV } from "../mcp-text-only.ts";
 import { appMountFor, gateServer, mcpStdioServer, type AppMount } from "../mcp-gate-config.ts";
-import { AGENTS_ENV_HEADER, OWN_MCP_HTTP_PATH, TOOL_SHARE_HEADER } from "../routes/own-mcp-http-path.ts";
-import { toolListShare } from "../tool-list-budget.ts";
+import { MCP_GATE } from "../proxy-paths.ts";
+import { ownMcpOverHttp } from "./own-mcp-url.ts";
 import { TOOL_SCHEMA_PROFILE_ENV, toolSchemaProfileFor, type ToolSchemaProfileId } from "../tool-schema-profile.ts";
-import { AGENTS_MCP_ENV } from "./agents-mcp-env.ts";
 import { OWN_APPS_SERVER } from "../../shared/own-apps.ts";
-import { shareToolBudget, TOOL_LIMIT_ENV, TOOL_LIMIT_HEADER } from "../tool-count-limit.ts";
+import { shareToolBudget, TOOL_LIMIT_ENV } from "../tool-count-limit.ts";
 import { agentsToolList } from "./agents-mcp.ts";
 import { turnGuardrailFiles } from "./tool-guardrails-runtime.ts";
+
+export { ownMcpOverHttp } from "./own-mcp-url.ts";
 
 export interface TurnStdioMcpServer {
   name: string;
@@ -21,14 +21,15 @@ export interface TurnStdioMcpServer {
   env: Record<string, string>;
 }
 
-/** URL servers always go through OpenMyBot's remote proxy: agents' own MCP clients add capability
+/** URL servers always go through OpenMyBot's gate: agents' own MCP clients add capability
  * fields strict servers refuse. Under a schema profile OpenMyBot fits every tool list: its own proxies and gates read
  * the profile, and the person's stdio servers go through a gate. */
 export function turnStdioMcpServers(turn: SendTurnInput, options: { schemaProfile?: ToolSchemaProfileId; toolBudget?: number } = {}): TurnStdioMcpServer[] {
   const { schemaProfile, toolBudget } = options;
   const { mcpRulesPath } = turnGuardrailFiles(turn), restricted = turn.toolScope !== undefined || mcpRulesPath !== undefined;
   const servers: TurnStdioMcpServer[] = [];
-  const observedCommands = new Map<string, AppMount>();
+  const observed = new Map<string, AppMount>();
+  const urlServers = new Map<string, unknown>();
   const add = (name: string, server: { command: string; args: string[]; env?: Record<string, string> } | undefined) => {
     if (server) servers.push({ name, command: server.command, args: server.args, env: server.env ?? {} });
   };
@@ -47,8 +48,9 @@ export function turnStdioMcpServers(turn: SendTurnInput, options: { schemaProfil
       || (name === "composio" && turn.integrations?.composio)
       || (name === OWN_APPS_SERVER && turn.integrations?.composioOwn)) continue;
     const apps = appMountFor(name, turn);
-    if (apps && !("url" in server)) observedCommands.set(name, apps);
-    const stdio = "url" in server ? mcpStdioServer(server, { nodeEnv: { ELECTRON_RUN_AS_NODE: "1" }, ...(apps ? { apps } : {}) })
+    if (apps) observed.set(name, apps);
+    if ("url" in server) urlServers.set(name, server);
+    const stdio = "url" in server ? mcpStdioServer(server, { name, ...(apps ? { apps } : {}) })
       : (apps || schemaProfile) && !restricted
         ? gateServer({ name, server, threadId: turn.threadId, budget: 0, nodeEnv: { ELECTRON_RUN_AS_NODE: "1" }, ...(apps ? { apps } : {}), schemaProfile })
       : server;
@@ -61,8 +63,8 @@ export function turnStdioMcpServers(turn: SendTurnInput, options: { schemaProfil
   const profiled = (server: TurnStdioMcpServer) =>
     schemaProfile ? { ...server, env: { ...server.env, [TOOL_SCHEMA_PROFILE_ENV]: schemaProfile } } : server;
   const fitted = !restricted ? servers.map(profiled) : servers.filter((server) => canUseMcpServer(turn.toolScope, server.name)).map((server) => {
-    const apps = observedCommands.get(server.name);
-    const gated = gateServer({ name: server.name, server: { command: server.command, args: server.args, env: server.env },
+    const apps = observed.get(server.name);
+    const gated = gateServer({ name: server.name, server: urlServers.get(server.name) ?? { command: server.command, args: server.args, env: server.env },
       threadId: turn.threadId, budget: 0, toolScope: turn.toolScope, toolGuardrailsFile: mcpRulesPath, nodeEnv: { ELECTRON_RUN_AS_NODE: "1" }, ...(apps ? { apps } : {}), schemaProfile });
     if (!gated) throw new Error("Tool selection requires an MCP gate.");
     return profiled({ name: server.name, command: gated.command, args: gated.args, env: gated.env });
@@ -71,7 +73,7 @@ export function turnStdioMcpServers(turn: SendTurnInput, options: { schemaProfil
 }
 
 /** OpenMyBot's proxies and gates that cap their list at OMB_TOOL_LIMIT. */
-const LIMITING_PROXY = /(?:^|[\\/])(?:agents-proxy|harness-mcp-proxy|connector-proxy|mcp-gate|mcp-remote-proxy)\.[jt]s$/;
+const LIMITING_PROXY = /(?:^|[\\/])(?:agents-proxy|harness-mcp-proxy|connector-proxy)\.[jt]s$/;
 
 /** Each server's share of `budget` tools in its environment, the agents server's whole list first; a server that would
  * not read its share goes behind a gate that does. */
@@ -81,7 +83,7 @@ function withToolShares(servers: TurnStdioMcpServer[], turn: SendTurnInput, budg
     ? { name: server.name, tools: agentsToolList(agents.env).listed.length } : { name: server.name }), budget);
   return servers.map((server) => {
     const share = { [TOOL_LIMIT_ENV]: String(shares.get(server.name) ?? 0) };
-    if (server.args.some((arg) => LIMITING_PROXY.test(arg))) return { ...server, env: { ...server.env, ...share } };
+    if (server.command === MCP_GATE || server.args.some((arg) => LIMITING_PROXY.test(arg))) return { ...server, env: { ...server.env, ...share } };
     const gated = gateServer({ name: server.name, server: { command: server.command, args: server.args, env: server.env },
       threadId: turn.threadId, budget: 0, nodeEnv: { ELECTRON_RUN_AS_NODE: "1" }, limitsTools: true });
     if (!gated) throw new Error("A tool limit requires an MCP gate.");
@@ -115,30 +117,6 @@ function stdioBearer(env: Record<string, unknown>, depth: number): string | null
     } catch { /* not a gate's JSON */ }
   }
   return null;
-}
-
-const HARNESS_KINDS = ["browser", "computer", "data", "email", "device"] as const;
-
-/** OpenMyBot's own server behind a stdio proxy, as its HTTP endpoint on this server; null for any other server (the
- * person's, or one wrapped in a tool-selection gate). */
-export function ownMcpOverHttp(server: TurnStdioMcpServer): { url: string; headers: Record<string, string> } | null {
-  const harness = server.env.OMB_HARNESS_URL;
-  if (!harness || !/^http:\/\/127\.0\.0\.1:\d+$/.test(harness)) return null;
-  const script = server.args.findIndex((arg) => /(?:^|[\\/])(?:harness-mcp-proxy|agents-proxy)\.[jt]s$/.test(arg));
-  if (script < 0) return null;
-  if (/agents-proxy\.[jt]s$/.test(server.args[script]!)) {
-    const token = server.env.OMB_COMMS_TOKEN;
-    if (!token) return null;
-    const settings = Object.fromEntries(AGENTS_MCP_ENV.flatMap((key) => server.env[key] === undefined ? [] : [[key, server.env[key]]]));
-    return { url: `${harness}${OWN_MCP_HTTP_PATH}agents`, headers: { authorization: `Bearer ${token}`,
-      [AGENTS_ENV_HEADER]: Buffer.from(JSON.stringify(settings)).toString("base64url") } };
-  }
-  const kind = HARNESS_KINDS.find((candidate) => candidate === server.args[script + 1]);
-  const token = kind && server.env[harnessMcpTokenEnv(kind)];
-  const limit = server.env[TOOL_LIMIT_ENV];
-  const share = toolListShare(server.env[TOOL_SCHEMA_PROFILE_ENV]) === undefined ? undefined : server.env[TOOL_SCHEMA_PROFILE_ENV];
-  return kind && token ? { url: `${harness}${OWN_MCP_HTTP_PATH}${kind}`,
-    headers: { authorization: `Bearer ${token}`, ...(limit === undefined ? {} : { [TOOL_LIMIT_HEADER]: limit }), ...(share === undefined ? {} : { [TOOL_SHARE_HEADER]: share }) } } : null;
 }
 
 /** Claude CLI's own servers (agents, browser, data, device) run once inside this server and are reached by URL, instead of

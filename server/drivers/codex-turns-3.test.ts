@@ -106,21 +106,21 @@ describe("CodexDriver turns (fake app-server)", () => {
       const seen = JSON.parse(readFileSync(dump, "utf8"));
       const argv = launchSettings(seen).join(" ");
       const envVars = (mount: string) => JSON.parse(launchSettings(seen).find((arg: string) => arg.startsWith(`mcp_servers.${mount}.env_vars=`))!.split("=").slice(1).join("="));
-      expect(envVars("whop")).toEqual(expect.arrayContaining(["ELECTRON_RUN_AS_NODE", fx.record("whop")]));
-      expect(argv).toContain("mcp-remote-proxy");
+      expect(envVars("whop")).toEqual(expect.arrayContaining([fx.record("whop")]));
+      expect(argv).toContain("omb-gate");
       expect(argv).not.toContain("mcp_servers.whop.url");
       expect(argv).not.toContain("tok-whop");
       const settings = JSON.parse(seen.env[fx.record("whop")]);
-      expect(JSON.parse(settings.OMB_REMOTE_MCP_SERVER)).toEqual(whop);
-      expect(JSON.parse(settings.OMB_REMOTE_MCP_DIRECTORY)).toEqual({ name: "whop" });
-      expect(envVars("legacy")).toEqual(expect.arrayContaining(["ELECTRON_RUN_AS_NODE", fx.record("legacy")]));
+      expect(JSON.parse(settings.OMB_GATE_UPSTREAM)).toEqual({ remote: whop });
+      expect(settings).toMatchObject({ OMB_GATE_NAME: "whop", OMB_GATE_SEARCH: "auto" });
+      expect(envVars("legacy")).toEqual(expect.arrayContaining([fx.record("legacy")]));
       expect(launchSettings(seen)).not.toContain('mcp_servers.notes.command="npx"');
       const gate = JSON.parse(seen.env[envVars("notes").find((name: string) => name.startsWith("OMB_GATE_CONFIG_"))]);
       expect(gate).toMatchObject({ OMB_GATE_NAME: "notes", OMB_GATE_SEARCH: "auto" });
       expect(JSON.parse(gate.OMB_GATE_UPSTREAM)).toMatchObject({ command: "npx", args: ["-y", "@x/notes-mcp"] });
       expect(seen.argv).toContain("features.shell_snapshot=false");
       const thread = seen.calls.find((call: { method: string }) => call.method === "thread/start");
-      expect(thread.params.config["shell_environment_policy.exclude"]).toEqual(["OPENMAUSBOT_CHATGPT_TOKEN", "OMB_GATE_CONFIG_*", "OMB_REMOTE_MCP_CONFIG_*", "ELECTRON_RUN_AS_NODE"]);
+      expect(thread.params.config["shell_environment_policy.exclude"]).toEqual(["OPENMAUSBOT_CHATGPT_TOKEN", "OMB_GATE_CONFIG_*", "ELECTRON_RUN_AS_NODE"]);
       expect(argv).not.toContain("mcp_servers.whop.default_tools_approval_mode");
     });
 
@@ -203,7 +203,7 @@ describe("CodexDriver turns (fake app-server)", () => {
       expect(fx.recorder.events.filter((e) => e.type === "runtime.error" && e.turnId === turnId)).toHaveLength(1);
     });
 
-    it("passes the person's proxy settings to the proxy, which Codex would otherwise drop", async () => {
+    it("passes the person's proxy settings to the gate, which Codex would otherwise drop", async () => {
       plan();
       await fx.create({ authMode: "chatgpt-plan", environment: { HTTPS_PROXY: "http://proxy.example.test:3128", NODE_EXTRA_CA_CERTS: "/etc/corp-ca.pem" } });
       const dump = join(fx.scratch, "plan-proxy-env.json");
@@ -214,12 +214,8 @@ describe("CodexDriver turns (fake app-server)", () => {
       const seen = JSON.parse(readFileSync(dump, "utf8"));
       const envVars = JSON.parse(launchSettings(seen).find((arg: string) => arg.startsWith("mcp_servers.whop.env_vars="))!.split("=").slice(1).join("="));
       expect(envVars).toEqual(expect.arrayContaining(["HTTPS_PROXY", "NODE_EXTRA_CA_CERTS"]));
-      expect(envVars).not.toContain("NODE_USE_ENV_PROXY");
-      expect(launchSettings(seen)).toContain('mcp_servers.whop.env={ "NODE_USE_ENV_PROXY" = "1", "NO_PROXY" = "localhost,127.0.0.1,::1,[::1]", "no_proxy" = "localhost,127.0.0.1,::1,[::1]" }');
-      expect(seen.env.NODE_USE_ENV_PROXY).toBeUndefined();
-      // Node 24's fetch hangs on a plain http request through an env proxy.
-      expect(launchSettings(seen)).toContain('mcp_servers.plain.env={ "NODE_USE_ENV_PROXY" = "0" }');
-      expect(JSON.parse(launchSettings(seen).find((arg: string) => arg.startsWith("mcp_servers.plain.env_vars="))!.split("=").slice(1).join("="))).not.toContain("NODE_USE_ENV_PROXY");
+      expect(launchSettings(seen).some((arg: string) => arg.startsWith("mcp_servers.whop.env=") || arg.startsWith("mcp_servers.plain.env="))).toBe(false);
+      expect(JSON.parse(launchSettings(seen).find((arg: string) => arg.startsWith("mcp_servers.plain.env_vars="))!.split("=").slice(1).join("="))).toEqual(expect.arrayContaining(["HTTPS_PROXY", "NODE_EXTRA_CA_CERTS"]));
       expect(seen.env.HTTPS_PROXY).toBe("http://proxy.example.test:3128");
       const exclusions = seen.calls.find((call: { method: string }) => call.method === "thread/start").params.config["shell_environment_policy.exclude"];
       expect(exclusions).not.toContain("HTTPS_PROXY");
@@ -276,8 +272,9 @@ describe("CodexDriver turns (fake app-server)", () => {
       expect(fx.recorder.events.at(-1)).toMatchObject({ ok: true });
       const seen = JSON.parse(readFileSync(dump, "utf8"));
       const gate = JSON.parse(seen.env[`OMB_GATE_CONFIG_${createHash("sha256").update("whop").digest("hex")}`]);
-      expect(gate.OMB_GATE_DIRECTORY).toBe("1");
-      expect(JSON.parse(JSON.parse(gate.OMB_GATE_UPSTREAM).env.OMB_REMOTE_MCP_DIRECTORY)).toEqual({ name: "whop", toolScope: { allow: ["native:*", "mcp:whop:*"], deny: ["mcp:whop:payments_create"] } });
+      expect(gate.OMB_GATE_SEARCH).toBe("auto");
+      expect(JSON.parse(gate.OMB_GATE_TOOL_SCOPE)).toEqual({ allow: ["native:*", "mcp:whop:*"], deny: ["mcp:whop:payments_create"] });
+      expect(JSON.parse(gate.OMB_GATE_UPSTREAM)).toEqual({ remote: whop });
       expect(seen.argv.join(" ")).not.toContain("tok-whop");
     });
 

@@ -17,7 +17,7 @@ const HELP = `Memory of a running desktop app, by process role. Reads only; prin
 
 footprintMB is phys_footprint from macOS's footprint(1): what the process alone costs. rssMB counts pages shared
 with other processes again in each, so it overstates a helper started from the app's own binary.
-A role is the Chromium process type, the script a helper runs (mcp-gate.js), or the executable's name
+A role is the Chromium process type, the script a helper runs (agents-proxy.js), or the executable's name
 (the title a process gave itself, where it has one).
 Each number is given as the median and the max over the samples; a role missing from a sample counts as 0.`;
 

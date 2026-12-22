@@ -3,7 +3,7 @@ use std::sync::LazyLock;
 
 use regress::{Match, Regex};
 
-use crate::json::utf16_len;
+use crate::json::{is_js_space, utf16_len};
 
 const KEY_PREFIXES: [&str; 22] = [
     r"\bom[dg]_[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])",
@@ -187,20 +187,6 @@ fn mask_spans(text: &str, spans: Vec<Range<usize>>) -> String {
     }
     out.push_str(piece(text, last..text.len()));
     out
-}
-
-fn is_js_space(ch: char) -> bool {
-    matches!(
-        ch,
-        '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
-            ..='\u{200a}'
-                | '\u{2028}'
-                | '\u{2029}'
-                | '\u{202f}'
-                | '\u{205f}'
-                | '\u{3000}'
-                | '\u{feff}'
-    )
 }
 
 fn mask_pem_blocks(text: &str, patterns: &Patterns) -> String {

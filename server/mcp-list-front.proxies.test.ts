@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { gatedLocalComputer } from "./local-computer.ts";
 import { LIST_CACHE_ENV, LIST_WAIT_ENV, writeListRecord, type ListRecord } from "./mcp-list-front.ts";
-import { SPAWNED_PROXIES } from "./proxy-paths.ts";
+import { MCP_GATE, SPAWNED_PROXIES } from "./proxy-paths.ts";
 
 /** A server that answers nothing until `$RELEASE` exists, then answers as a small MCP server would; `$EXIT_ON_RELEASE`
  * makes it exit instead. Every frame it gets is appended to `$FRAMES`. */
@@ -40,7 +40,6 @@ createInterface({ input: process.stdin }).on("line", (line) => { const msg = JSO
 `;
 
 const tool = (name: string) => ({ name, description: name, inputSchema: { type: "object", properties: {} } });
-const RUST_GATE = process.env.OMB_GATE_BIN;
 let dir: string;
 let proc: ChildProcessWithoutNullStreams | undefined;
 let http: Server | undefined;
@@ -88,10 +87,10 @@ const record = (names: string[], serverInfo = { name: "held", version: "1" }): L
 const savedNames = (file: string) => (JSON.parse(readFileSync(file, "utf8")) as any).answers["tools/list"].result.tools.map((one: { name: string }) => one.name);
 
 describe("the gate in front of a person's own server", () => {
-  const gate = (file: string, env: Record<string, string> = {}) => {
+  const gate = (file: string, env: Record<string, string> = {}, more: Record<string, string> = {}) => {
     const upstream = { command: process.execPath, args: ["-e", HELD_SERVER], env: { FRAMES: join(dir, "frames"), RELEASE: join(dir, "release"), ...env } };
-    const settings = { OMB_GATE_NAME: "mine", OMB_GATE_UPSTREAM: JSON.stringify(upstream), OMB_GATE_BUDGET: "0", [LIST_CACHE_ENV]: file };
-    return RUST_GATE ? client(RUST_GATE, [], settings) : client(process.execPath, ["--experimental-strip-types", SPAWNED_PROXIES.mcpGate], { ...settings, OMB_GATE_SEARCH: "auto" });
+    const settings = { OMB_GATE_NAME: "mine", OMB_GATE_UPSTREAM: JSON.stringify(upstream), OMB_GATE_BUDGET: "0", OMB_GATE_SEARCH: "auto", [LIST_CACHE_ENV]: file, ...more };
+    return client(MCP_GATE, [], settings);
   };
   const upstreamFrames = () => (existsSync(join(dir, "frames")) ? readFileSync(join(dir, "frames"), "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line)) : []);
 
@@ -107,6 +106,19 @@ describe("the gate in front of a person's own server", () => {
     writeFileSync(join(dir, "release"), "");
     expect((await cli.frame((one) => one.id === 2)).result.content[0].text).toBe("ran alpha cache-env:false");
     expect(upstreamFrames().map((one) => one.method)).toEqual(["initialize", "notifications/initialized", "tools/list", "tools/call"]);
+  });
+
+  it("in front of an MCP app's server, waits for the live handshake whatever is saved, and saves nothing", async () => {
+    const file = join(dir, "lists", "bot", "a.b.json");
+    writeListRecord(file, record(["saved"]), []);
+    const cli = gate(file, { TOOLS: "alpha" }, { OMB_GATE_APPS: JSON.stringify({ server: "mine", harnessUrl: "http://127.0.0.1:9", token: "t", extension: false }) });
+    cli.send({ id: 0, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" } } });
+    cli.send({ id: 1, method: "tools/list" });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(cli.frames).toEqual([]);
+    writeFileSync(join(dir, "release"), "");
+    expect((await cli.frame((one) => one.id === 1)).result.tools.map((one: { name: string }) => one.name)).toEqual(["alpha"]);
+    expect(savedNames(file)).toEqual(["saved"]);
   });
 
   it("with nothing saved, waits for the server as before and saves its answers for next time", async () => {

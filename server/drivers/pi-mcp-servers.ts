@@ -4,7 +4,7 @@ import { OWN_APPS_SERVER } from "../../shared/own-apps.ts";
 import type { SendTurnInput } from "../contracts.ts";
 import { appMountFor, customServerGate, gateServer, mcpStdioServer } from "../mcp-gate-config.ts";
 import { remoteMcpSpec } from "../mcp-http.ts";
-import { SPAWNED_PROXIES } from "../proxy-paths.ts";
+import { MCP_GATE } from "../proxy-paths.ts";
 import { turnGuardrailFiles } from "./tool-guardrails-runtime.ts";
 import { CALL_TOOL } from "../mcp-directory.ts";
 import type { PiToolMenu } from "./pi-mcp-extension.ts";
@@ -58,11 +58,7 @@ export function buildMcpServers(turn: SendTurnInput): Record<string, unknown> | 
   if (turn.integrations?.agents) servers.agents = { ...turn.integrations.agents };
   if (turn.integrations?.phone) servers.phone = { ...turn.integrations.phone };
   if (turn.integrations?.dweb) {
-    servers.dweb = {
-      command: process.execPath,
-      args: [SPAWNED_PROXIES.dweb],
-      env: { ...NODE_ENV_FLAG, DWEB_URL: turn.integrations.dweb.url },
-    };
+    servers.dweb = { command: MCP_GATE, args: ["dweb"], env: { DWEB_URL: turn.integrations.dweb.url } };
   }
   if (turn.integrations?.browser) servers.browser = { ...turn.integrations.browser };
   for (const name of ["data", "email", "device"] as const) if (turn.integrations?.[name]) servers[name] = { ...turn.integrations[name] };
@@ -71,8 +67,8 @@ export function buildMcpServers(turn: SendTurnInput): Record<string, unknown> | 
     if (parsed.scope !== undefined && !canUseMcpServer(parsed.scope, name)) { delete servers[name]; continue; }
     // pi registers every tool it is given and has no tool search of its own.
     const directory = remoteMcpSpec(server) !== undefined;
-    const gated = gateServer({ name, server, toolScope: parsed.scope, toolGuardrailsFile: mcpRulesPath, threadId: turn.threadId, nodeEnv: NODE_ENV_FLAG, directory, ...customServerGate(name, name in (turn.integrations?.custom ?? {}), turn.integrations?.customResultBudgets), apps: appMountFor(name, turn) });
-    const stdio = gated ?? mcpStdioServer(server, { nodeEnv: NODE_ENV_FLAG, ...(directory ? { directory: { name } } : {}) });
+    const gated = gateServer({ name, server, toolScope: parsed.scope, toolGuardrailsFile: mcpRulesPath, threadId: turn.threadId, nodeEnv: NODE_ENV_FLAG, directory, connectorsAtEndpoint: true, ...customServerGate(name, name in (turn.integrations?.custom ?? {}), turn.integrations?.customResultBudgets), apps: appMountFor(name, turn) });
+    const stdio = gated ?? mcpStdioServer(server, { name, ...(directory ? { directory: { name } } : {}) });
     if (!stdio) throw new Error("Pi MCP server configuration is invalid");
     const original = server as { scope?: string };
     // A turn can't run without the agents server: give it the start time every other engine gives it. No other server

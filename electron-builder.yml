@@ -130,6 +130,10 @@ mac:
     # ${arch} resolves per built arch — each bundle carries its own natives
     - from: dist-native/${arch}/cua-driver
       to: cua-driver
+    - from: gate/rust/target/release/omb-gate
+      to: omb-gate
+    - from: gate/rust/target/release/omb-hook
+      to: omb-hook
     - from: dist-native/${arch}/cua-sdk
       to: cua-sdk
     - from: dist-native/cloudflared/darwin-${arch}/cloudflared

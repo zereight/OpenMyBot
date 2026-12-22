@@ -25,7 +25,7 @@ export function makeTestTls(dir: string): TestTls | undefined {
     "[v3]", "basicConstraints = critical,CA:TRUE", "keyUsage = critical,digitalSignature,keyCertSign",
     "extendedKeyUsage = serverAuth", `subjectAltName = DNS:localhost,DNS:${TEST_TLS_HOST},IP:127.0.0.1,IP:::1`, "",
   ].join("\n"));
-  const made = spawnSync("openssl", ["req", "-x509", "-config", config, "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
+  const made = spawnSync("openssl", ["req", "-x509", "-config", config, "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-pkeyopt", "ec_param_enc:named_curve",
     "-nodes", "-keyout", keyPath, "-out", certPath, "-days", "2"], { stdio: "pipe", timeout: 30_000 });
   if (made.error || made.status !== 0) return undefined;
   return { key: readFileSync(keyPath, "utf8"), cert: readFileSync(certPath, "utf8"), certPath };

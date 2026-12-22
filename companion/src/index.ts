@@ -23,6 +23,7 @@ import {
   type ServiceInfo,
 } from "./mdns.ts";
 import { notifyDeviceRevoked } from "./harness-notice.ts";
+import { claimParentPort } from "./parent-port.ts";
 import { createProxyHandler } from "./proxy.ts";
 import { parseE2EMessage, parseRelayConfig, relayBaseUrlOverride, standaloneTransportKey, type RelayConfig } from "./e2e/config.ts";
 import { b64u } from "./e2e/credentials.ts";
@@ -36,13 +37,7 @@ import { gzipTunnelReplies } from "./tunnel-gzip.ts";
 import { normalizedPhoneSecretPublicKey } from "./phone-secret-key.ts";
 import { machineNameFromConfig } from "./machine-name.ts";
 
-// Only Electron supplies this port; Electron children fail closed until initialized.
-const parentPort = (process as NodeJS.Process & {
-  parentPort?: {
-    on(event: "message", listener: (event: { data?: unknown }) => void): void;
-    postMessage(message: unknown): void;
-  };
-}).parentPort;
+const parentPort = claimParentPort(process, process.env, () => { process.kill(process.pid, "SIGTERM"); });
 let mutationToken: string | null = null;
 let controlToken = initialControlToken(process.env, Boolean(parentPort));
 let controlTokenReceived = (): void => {};

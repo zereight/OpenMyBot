@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { OWN_APPS_SERVER } from "../shared/own-apps.ts";
 import { LIST_CACHE_ENV } from "./mcp-list-front.ts";
 import { listCacheFile, listIdentity, withListCaches } from "./mcp-list-cache.ts";
-import { SPAWNED_PROXIES } from "./proxy-paths.ts";
+import { MCP_GATE, SPAWNED_PROXIES } from "./proxy-paths.ts";
 
 const T1 = "11111111-aaaa-4aaa-8aaa-111111111111";
 const T2 = "22222222-bbbb-4bbb-8bbb-222222222222";
@@ -12,7 +12,7 @@ const connectors = (threadId: string, token: string, slugs = "gmail") => ({ comm
   OMB_CONNECTOR_UPSTREAM_URL: "http://127.0.0.1:8799/api/internal/connectors/mcp", OMB_CONNECTOR_UPSTREAM_HEADERS: JSON.stringify({ authorization: `Bearer ${token}` }),
   OMB_CONNECTOR_TOKEN: token, OMB_BOT_ID: "bot", OMB_THREAD_ID: threadId, OMB_CONNECTOR_SERVICE_SLUGS: slugs,
 } });
-const gated = (threadId: string, upstreamEnv: Record<string, string>, scope?: unknown) => ({ command: "/node", args: [SPAWNED_PROXIES.mcpGate], env: {
+const gated = (threadId: string, upstreamEnv: Record<string, string>, scope?: unknown) => ({ command: MCP_GATE, args: [], env: {
   OMB_GATE_NAME: "mine", OMB_GATE_UPSTREAM: JSON.stringify({ command: "npx", args: ["-y", "mine-mcp"], env: upstreamEnv }),
   OMB_GATE_SPILL_DIR: `/data/tool-results/${threadId}`, OMB_GATE_BUDGET: "32000", ...(scope ? { OMB_GATE_TOOL_SCOPE: JSON.stringify(scope) } : {}),
 } });

@@ -1,14 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { fileURLToPath } from "node:url";
+import { builtHookHelper } from "../proxy-paths.ts";
 import { startChatGptTokenBridge } from "./chatgpt-plan-token-bridge.ts";
 
 const exec = promisify(execFile);
-const helper = fileURLToPath(new URL("./chatgpt-plan-token-command.ts", import.meta.url));
 const bridges: Awaited<ReturnType<typeof startChatGptTokenBridge>>[] = [];
 const start = async (get: () => Promise<string>) => { const bridge = await startChatGptTokenBridge(get); bridges.push(bridge); return bridge; };
-const request = (env: Record<string, string>) => exec(process.execPath, [helper], { env: { ...process.env, ...env } });
+const request = (env: Record<string, string>) => exec(builtHookHelper(), ["plan-token"], { env: { ...process.env, ...env } });
 afterEach(() => { for (const bridge of bridges.splice(0)) bridge.close(); });
 
 describe("ChatGPT run token bridge", () => {

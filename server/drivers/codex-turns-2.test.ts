@@ -633,18 +633,18 @@ describe("CodexDriver turns (fake app-server)", () => {
     expect(argv).not.toContain("mcp_servers.docs.url");
     expect(argv).not.toContain("bearer_token_env_var");
     expect(argv).not.toContain("env_http_headers");
-    expect(argv).toContain("mcp-remote-proxy");
+    expect(argv).toContain("omb-gate");
     expect(argv).not.toContain("tok-docs");
     expect(argv).not.toContain("docs.example");
     const settings = JSON.parse(seen.env[fx.record("docs")]);
-    expect(JSON.parse(settings.OMB_REMOTE_MCP_SERVER)).toEqual(docs);
-    expect(settings.OMB_REMOTE_MCP_DIRECTORY).toBeUndefined();
+    expect(JSON.parse(settings.OMB_GATE_UPSTREAM)).toEqual({ remote: docs });
+    expect(settings.OMB_GATE_SEARCH).toBeUndefined();
     expect(Object.keys(seen.env).filter((name) => name.startsWith("OMB_MCP_HEADER_"))).toEqual([]);
-    expect(JSON.parse(seen.env[fx.record("legacy")]).OMB_REMOTE_MCP_SERVER).toBe(JSON.stringify(legacy));
+    expect(JSON.parse(seen.env[fx.record("legacy")]).OMB_GATE_UPSTREAM).toBe(JSON.stringify({ remote: legacy }));
     expect(argv).not.toContain("mcp_servers.docs.default_tools_approval_mode");
     expect(seen.argv).toContain("features.shell_snapshot=false");
     const thread = seen.calls.find((call: { method: string }) => call.method === "thread/start");
-    expect(thread.params.config["shell_environment_policy.exclude"]).toEqual(["OMB_REMOTE_MCP_CONFIG_*", "ELECTRON_RUN_AS_NODE"]);
+    expect(thread.params.config["shell_environment_policy.exclude"]).toEqual(["OMB_GATE_CONFIG_*"]);
   });
 
   it("mounts app servers through their observers and leaves the others as they were", async () => {
@@ -665,11 +665,11 @@ describe("CodexDriver turns (fake app-server)", () => {
     expect(JSON.parse(gate.OMB_GATE_UPSTREAM)).toEqual(board);
     expect(gate).not.toHaveProperty("OMB_GATE_TOOL_SCOPE");
     expect(argv).not.toContain("board-secret");
-    expect(JSON.parse(JSON.parse(seen.env[fx.record("draw")]).OMB_REMOTE_MCP_APPS)).toEqual({ server: "draw", ...mount, extension: false });
+    expect(JSON.parse(JSON.parse(seen.env[fx.record("draw")]).OMB_GATE_APPS)).toEqual({ server: "draw", ...mount, extension: false });
     expect(argv).toContain('mcp_servers.notes.command="notes-mcp"');
     expect(seen.argv).toContain("features.shell_snapshot=false");
     const thread = seen.calls.find((call: { method: string }) => call.method === "thread/start");
-    expect(thread.params.config["shell_environment_policy.exclude"]).toEqual(expect.arrayContaining(["OMB_GATE_CONFIG_*", "OMB_REMOTE_MCP_CONFIG_*"]));
+    expect(thread.params.config["shell_environment_policy.exclude"]).toEqual(expect.arrayContaining(["OMB_GATE_CONFIG_*"]));
   });
 
   // The fake starts each mount as codex-cli 0.160.1 does, whose handshake a strict server refuses.
@@ -743,7 +743,7 @@ describe("CodexDriver turns (fake app-server)", () => {
       expect(await fx.recorder.until((event) => event.type === "turn.completed" && event.turnId === turnId)).toMatchObject({ ok: true });
       const seen = JSON.parse(readFileSync(dump, "utf8"));
       const thread = seen.calls.find((call: { method: string }) => call.method === (resumeCursor ? "thread/resume" : "thread/start"));
-      expect(thread.params.config["shell_environment_policy.exclude"]).toEqual(["USER_SECRET_*", "OMB_REMOTE_MCP_CONFIG_*", "ELECTRON_RUN_AS_NODE"]);
+      expect(thread.params.config["shell_environment_policy.exclude"]).toEqual(["USER_SECRET_*", "OMB_GATE_CONFIG_*"]);
     }
     const { turnId } = await fx.instance.adapter.sendTurn({ threadId: "no-header-shell", text: "go" });
     await fx.recorder.until((event) => event.type === "turn.completed" && event.turnId === turnId);
@@ -772,7 +772,7 @@ describe("CodexDriver turns (fake app-server)", () => {
     const seen = JSON.parse(readFileSync(dump, "utf8"));
     expect(seen.argv).toContain("features.shell_snapshot=false");
     expect(seen.calls.find((call: { method: string }) => call.method === "thread/start").params.config["shell_environment_policy.exclude"]).toEqual([
-      "USER_SECRET_*", "OMB_REMOTE_MCP_CONFIG_*",
+      "USER_SECRET_*", "OMB_GATE_CONFIG_*",
       "ELECTRON_RUN_AS_NODE", "GITHUB_PERSONAL_ACCESS_TOKEN", "OMB_COMMS_TOKEN", "OMB_CONNECTORS_TOKEN", "OMB_PHONE_TOKEN", "OVERRIDDEN",
     ]);
   });
@@ -785,7 +785,7 @@ describe("CodexDriver turns (fake app-server)", () => {
     } } });
     expect(await fx.recorder.until((event) => event.type === "turn.completed")).toMatchObject({ ok: true });
     const thread = JSON.parse(readFileSync(dump, "utf8")).calls.find((call: { method: string }) => call.method === "thread/start");
-    expect(thread.params.config["shell_environment_policy.exclude"]).toEqual(["OMB_REMOTE_MCP_CONFIG_*", "ELECTRON_RUN_AS_NODE"]);
+    expect(thread.params.config["shell_environment_policy.exclude"]).toEqual(["OMB_GATE_CONFIG_*"]);
   });
 
   it("reads an MCP tool's name to the closing quote, so a lookalike is not auto-approved as web search", async () => {

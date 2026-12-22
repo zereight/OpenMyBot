@@ -17,8 +17,8 @@ const HELP = `Opens your own data in the Rust shell (shell/rust) instead of the 
 
 The data folder is OMB_DATA_DIR, or ~/.openmausbot. Quit the desktop app first: the script refuses while a
 program has the data folder open or the port is taken. Before starting it copies the folder's top-level .json
-files (bots, routines, settings) to backups/try-rust-shell-<time> inside it. To go back, close the shell's
-window and open the desktop app again; nothing else needs undoing.`;
+files (bots, routines, settings) to backups/try-rust-shell-<time> inside it. To go back, quit the shell
+(Cmd+Q) and open the desktop app again; nothing else needs undoing.`;
 
 const { values } = parseArgs({ options: {
   port: { type: "string", default: "8799" }, "dry-run": { type: "boolean", default: false },

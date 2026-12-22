@@ -66,21 +66,11 @@ const ENTRY_POINTS = [
   "proxy-paths.ts",
   "local-computer.ts",
   "local-computer-proxy.ts",
-  // the hook helper Claude Code runs at PostToolUse/PreCompact/SessionStart/Stop
-  "hooks/omb-hook.ts",
-  "hooks/omb-browser-guard.ts",
-  "hooks/omb-tool-guard.ts",
-  "hooks/omb-freehand-guard.ts",
   "container-mcp.ts",
   "vps-container-mcp.ts",
   "connector-proxy.ts",
-  "mcp-gate.ts",
-  "mcp-remote-proxy.ts",
   "harness-mcp-proxy.ts",
   "drivers/agents-proxy.ts",
-  "drivers/dweb-proxy.ts",
-  "drivers/phone-proxy.ts",
-  "drivers/chatgpt-plan-token-command.ts",
   // Grok Build's engine process: it loads @cursor/sdk from the native module tree at run time
   "drivers/grok-build/bridge.ts",
   // the bot box self-check run by hand or installer

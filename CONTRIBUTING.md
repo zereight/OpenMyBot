@@ -27,6 +27,7 @@ the harness server itself is portable Node and the test suite runs on macOS, Lin
 ```sh
 git clone https://github.com/milind-soni/OpenMausBot && cd OpenMyBot
 pnpm install
+pnpm build:gate     # the MCP gate (gate/rust); needs Rust's cargo
 
 pnpm dev:server    # harness server → 127.0.0.1:8799
 pnpm dev           # app → http://127.0.0.1:5199
@@ -42,6 +43,7 @@ pnpm package:mac   # DMG + ZIP; requires Swift/Xcode tools
 pnpm package:linux # Linux x64 .deb + .rpm + AppImage; no Swift required
 pnpm release:local build   # macOS: pull main, package the app into release/local-stage/
 pnpm release:local install # macOS: swap it in for release/<mac-arm64|mac>/OpenMausBot.app (quit the app first)
+                           # both take --rust for the app on the Rust shell (shell/rust/README.md)
 ```
 
 To reproduce a failing CI test job, follow [Vitest shards](docs/ci.md#vitest-shards).

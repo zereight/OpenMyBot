@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { SPAWNED_PROXIES } from "../proxy-paths.ts";
 import { mountMcpServer } from "./codex-mcp-mount.ts";
 import { acpOwnMcpTransport, acpSessionMcpServers, claudeOwnMcpOverHttp, loopbackUnproxied, OWN_MCP_HTTP_ENV, ownMcpHttpEnabled, withLoopbackNoProxy } from "./own-mcp-http.ts";
+import { expectOwnServersAsGates } from "../testing/own-servers-as-gates.ts";
 import type { AcpMcpServer } from "./turn-mcp.ts";
 
 const HARNESS = "http://127.0.0.1:8799";
@@ -107,7 +108,7 @@ describe("an ACP engine", () => {
     expect(acpOwnMcpTransport({ ownMcpOverHttp: "advertised", mcpServersFromLaunch: true }, {}, false)).toBe("stdio");
   });
 
-  it("sends a session its own servers by URL only when that session's agent said it takes them, the person's as they were", () => {
+  it("sends a session its own servers by URL only when that session's agent said it takes them, else as gates that reach them; the person's as they were", () => {
     const pairs = (record: Record<string, string>) => Object.entries(record).map(([name, value]) => ({ name, value }));
     const harnessServer = (kind: string) => ({ name: kind, command: process.execPath, args: [SPAWNED_PROXIES.harnessMcp, kind],
       env: pairs({ OMB_HARNESS_URL: HARNESS, [`OMB_MCP_TOKEN_${kind.toUpperCase()}`]: `${kind}-capability` }) });
@@ -120,14 +121,14 @@ describe("an ACP engine", () => {
       { name: "notes", command: "npx", args: ["notes"], env: [] },
     ];
     const http = { agentCapabilities: { mcpCapabilities: { http: true, sse: false } } };
-    expect(acpSessionMcpServers(servers, "advertised", { agentCapabilities: {} })).toBe(servers);
-    expect(acpSessionMcpServers(servers, "advertised", { agentCapabilities: { mcpCapabilities: { http: "yes" } } })).toBe(servers);
-    expect(acpSessionMcpServers(servers, "stdio", http)).toBe(servers);
+    expectOwnServersAsGates(acpSessionMcpServers(servers, "advertised", { agentCapabilities: {} }), servers);
+    expectOwnServersAsGates(acpSessionMcpServers(servers, "advertised", { agentCapabilities: { mcpCapabilities: { http: "yes" } } }), servers);
+    expectOwnServersAsGates(acpSessionMcpServers(servers, "stdio", http), servers);
     const sent = acpSessionMcpServers(servers, "advertised", http);
     // An agent that takes URLs without advertising them (the Antigravity CLI), still never under the stdio setting.
     expect(acpSessionMcpServers(servers, "advertised", { agentCapabilities: {} }, () => true)).toEqual(sent);
-    expect(acpSessionMcpServers(servers, "advertised", { agentCapabilities: {} }, () => false)).toBe(servers);
-    expect(acpSessionMcpServers(servers, "stdio", { agentCapabilities: {} }, () => true)).toBe(servers);
+    expectOwnServersAsGates(acpSessionMcpServers(servers, "advertised", { agentCapabilities: {} }, () => false), servers);
+    expectOwnServersAsGates(acpSessionMcpServers(servers, "stdio", { agentCapabilities: {} }, () => true), servers);
     // A Windows install mounts them as the app's own executable with backslashed script paths.
     const unpacked = "C:\\Users\\A B\\AppData\\Local\\Programs\\OpenMyBot\\resources\\app.asar.unpacked\\dist-server";
     const windows: AcpMcpServer[] = [

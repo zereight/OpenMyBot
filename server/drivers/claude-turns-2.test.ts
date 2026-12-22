@@ -11,6 +11,7 @@ import { autoCompactWindow, hookTokenFile } from "./claude.ts";
 import { DEFER_TOOLS_ENV } from "./agents-claude-defer.ts";
 import { OWN_MCP_HTTP_ENV } from "./own-mcp-http.ts";
 import { dumpedPid, personalMemory, useClaudeTurns } from "../testing/claude-driver-turns.ts";
+import { MCP_GATE } from "../proxy-paths.ts";
 describe("ClaudeDriver turns (fake CLI)", () => {
   const fx = useClaudeTurns();
 
@@ -762,7 +763,7 @@ describe("ClaudeDriver turns (fake CLI)", () => {
     const seen = JSON.parse(readFileSync(dump, "utf8"));
     expect(seen.mcpConfig.mcpServers.docs).toEqual({ type: "http", url: "https://docs.example/mcp", headers: { Authorization: "Bearer tok-docs" } });
     expect(seen.mcpConfig.mcpServers.legacy).toEqual({ type: "sse", url: "https://old.example/sse", headers: {} });
-    expect(JSON.stringify(seen.mcpConfig)).not.toContain("mcp-remote-proxy");
+    expect(JSON.stringify(seen.mcpConfig)).not.toContain("OMB_GATE_UPSTREAM");
     expect(JSON.stringify(seen.argv)).not.toContain("tok-docs");
   });
 
@@ -790,7 +791,7 @@ describe("ClaudeDriver turns (fake CLI)", () => {
 
   // Claude Code advertises no MCP Apps UI extension and keeps tool results to itself, so only OMB's
   // remote proxy can observe a URL app server.
-  it("mounts a url app server through the proxy and a url server without apps natively, unchanged", async () => {
+  it("mounts a url app server through the gate and a url server without apps natively, unchanged", async () => {
     await fx.create();
     const dump = join(fx.scratch, "app-mcp.json");
     process.env.FAKE_CLAUDE_DUMP = dump;
@@ -806,11 +807,11 @@ describe("ClaudeDriver turns (fake CLI)", () => {
     const seen = JSON.parse(readFileSync(dump, "utf8"));
     expect(seen.mcpConfig.mcpServers.docs).toEqual(docs);
     const proxy = seen.mcpConfig.mcpServers.draw;
-    expect(proxy.args[0]).toContain("mcp-remote-proxy");
-    expect(JSON.parse(proxy.env.OMB_REMOTE_MCP_SERVER)).toEqual(draw);
-    expect(JSON.parse(proxy.env.OMB_REMOTE_MCP_APPS)).toEqual({ server: "draw", harnessUrl: "http://127.0.0.1:8799", token: "comms-fixture", extension: true });
+    expect(proxy.command).toBe(MCP_GATE);
+    expect(JSON.parse(proxy.env.OMB_GATE_UPSTREAM)).toEqual({ remote: draw });
+    expect(JSON.parse(proxy.env.OMB_GATE_APPS)).toEqual({ server: "draw", harnessUrl: "http://127.0.0.1:8799", token: "comms-fixture", extension: true });
     const gate = seen.mcpConfig.mcpServers.board;
-    expect(gate.args[0]).toContain("mcp-gate");
+    expect(gate.command).toBe(MCP_GATE);
     expect(JSON.parse(gate.env.OMB_GATE_APPS)).toMatchObject({ server: "board", extension: true });
     expect(JSON.stringify(seen.argv)).not.toContain("tok-draw");
     expect(JSON.stringify(seen.argv)).not.toContain("comms-fixture");
@@ -838,11 +839,9 @@ describe("ClaudeDriver turns (fake CLI)", () => {
     });
     await fx.recorder.until((e) => e.type === "turn.completed");
     const docs = JSON.parse(readFileSync(dump, "utf8")).mcpConfig.mcpServers.docs;
-    expect(docs.args[0]).toContain("mcp-gate");
-    expect(docs.env).not.toHaveProperty("OMB_GATE_DIRECTORY");
-    const upstream = JSON.parse(docs.env.OMB_GATE_UPSTREAM);
-    expect(upstream.args[0]).toContain("mcp-remote-proxy");
-    expect(upstream.env).not.toHaveProperty("OMB_REMOTE_MCP_DIRECTORY");
+    expect(docs.command).toBe(MCP_GATE);
+    expect(docs.env).not.toHaveProperty("OMB_GATE_SEARCH");
+    expect(JSON.parse(docs.env.OMB_GATE_UPSTREAM)).toEqual({ remote: { type: "http", url: "https://docs.example/mcp", headers: { Authorization: "Bearer tok-docs" } } });
   });
 
   it("preserves only the selected account's auth settings in a private file", async () => {

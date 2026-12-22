@@ -22,9 +22,81 @@ const MAX_EXAMPLE_LENGTH: usize = 2000;
 const MAX_WALK_DEPTH: usize = 12;
 const MAX_WALK_NODES: usize = 512;
 
+const NATIVE_ALIASES: [(&str, &[&str]); 5] = [
+    (
+        "shell",
+        &[
+            "bash",
+            "powershell",
+            "monitor",
+            "exec_command",
+            "shell",
+            "shell_command",
+            "local_shell",
+            "run_command",
+            "terminal",
+            "write_stdin",
+        ],
+    ),
+    (
+        "edit",
+        &[
+            "edit",
+            "multiedit",
+            "notebookedit",
+            "apply_patch",
+            "search_replace",
+            "str_replace",
+            "patch_file",
+        ],
+    ),
+    (
+        "write",
+        &[
+            "write",
+            "write_file",
+            "create_file",
+            "notebookedit",
+            "apply_patch",
+        ],
+    ),
+    ("read", &["read", "read_file", "view_image"]),
+    ("web", &["webfetch", "websearch", "web_search", "fetch_url"]),
+];
+const SELF_PROTECTED_ALIASES: [&str; 3] = ["shell", "edit", "write"];
+
+/// The tool a call names: one of the engine's own, or one an MCP server offers.
+#[derive(Clone, Copy)]
+pub enum Tool<'a> {
+    Native(&'a str),
+    Mcp { server: &'a str, name: &'a str },
+}
+
+impl Tool<'_> {
+    /// The tool as rule selectors name it: `native:<name>` or `mcp:<server>:<name>`.
+    pub fn label(&self) -> String {
+        match self {
+            Tool::Native(name) => format!("native:{name}"),
+            Tool::Mcp { server, name } => format!("mcp:{server}:{name}"),
+        }
+    }
+}
+
+/// The tool a hook's wire name means: `mcp__<server>__<name>` is an MCP server's, anything else the engine's own.
+pub fn parse_raw_tool_identity(tool_name: &str) -> Tool<'_> {
+    tool_name
+        .strip_prefix("mcp__")
+        .and_then(|rest| rest.split_once("__"))
+        .filter(|(server, name)| is_server_name(server) && !name.is_empty())
+        .map_or(Tool::Native(tool_name), |(server, name)| Tool::Mcp {
+            server,
+            name,
+        })
+}
+
 enum Selector {
     Any,
-    Native,
+    Native(String),
     Mcp {
         server: Option<String>,
         pattern: String,
@@ -94,7 +166,7 @@ fn parse_selector(selector: &str) -> Option<Selector> {
         return Some(Selector::Any);
     }
     if let Some(pattern) = selector.strip_prefix("native:") {
-        return valid_pattern_segment(pattern).then_some(Selector::Native);
+        return valid_pattern_segment(pattern).then(|| Selector::Native(pattern.to_owned()));
     }
     if selector == "mcp:*" {
         return Some(Selector::Mcp {
@@ -644,14 +716,28 @@ fn matches_arguments(matcher: &Match, input: &Value) -> bool {
         && (matcher.patterns.is_empty() || matcher.patterns.iter().any(hit))
 }
 
-fn selects(selector: &Selector, server: &str, name: &str, input: &Value) -> bool {
-    match selector {
-        Selector::Any => true,
-        Selector::Native => false,
-        Selector::Mcp {
-            server: wanted,
-            pattern,
-        } => {
+fn matches_native_pattern(pattern: &str, tool_name: &str) -> bool {
+    if matches_glob(pattern, tool_name) {
+        return true;
+    }
+    let (pattern, name) = (pattern.to_lowercase(), tool_name.to_lowercase());
+    NATIVE_ALIASES
+        .iter()
+        .any(|(alias, members)| *alias == pattern && members.contains(&name.as_str()))
+}
+
+fn selects(selector: &Selector, tool: Tool, input: &Value) -> bool {
+    match (selector, tool) {
+        (Selector::Any, _) => true,
+        (Selector::Native(pattern), Tool::Native(name)) => matches_native_pattern(pattern, name),
+        (Selector::Native(_), Tool::Mcp { .. }) | (Selector::Mcp { .. }, Tool::Native(_)) => false,
+        (
+            Selector::Mcp {
+                server: wanted,
+                pattern,
+            },
+            Tool::Mcp { server, name },
+        ) => {
             if wanted.as_deref().is_some_and(|wanted| wanted != server) {
                 return false;
             }
@@ -698,8 +784,26 @@ pub struct Verdict<'a> {
     pub observed: Vec<Observation>,
 }
 
-/// The first enforced rule that matches a call to an MCP server's tool, and every log-mode rule that matches it.
-pub fn evaluate<'a>(rules: &'a [Rule], server: &str, name: &str, input: &Value) -> Verdict<'a> {
+/// Whether a call to one of the engine's shell, edit or write tools names a file the policy protects.
+fn touches_protected_path(tool: Tool, input: &Value, protected_paths: &[String]) -> bool {
+    let Tool::Native(name) = tool else {
+        return false;
+    };
+    if !SELF_PROTECTED_ALIASES
+        .iter()
+        .any(|alias| matches_native_pattern(alias, name))
+    {
+        return false;
+    }
+    let text = match_text(input, &[]).replace('\\', "/").to_lowercase();
+    protected_paths.iter().any(|path| {
+        let path = js_trim(path).replace('\\', "/").to_lowercase();
+        !path.is_empty() && text.contains(&path)
+    })
+}
+
+/// The first enforced rule that matches a call, and every log-mode rule that matches it.
+fn evaluate<'a>(rules: &'a [Rule], tool: Tool, input: &Value) -> Verdict<'a> {
     let mut verdict = Verdict {
         blocking: None,
         observed: Vec::new(),
@@ -709,7 +813,7 @@ pub fn evaluate<'a>(rules: &'a [Rule], server: &str, name: &str, input: &Value) 
             || !rule
                 .tools
                 .iter()
-                .any(|selector| selects(selector, server, name, input))
+                .any(|selector| selects(selector, tool, input))
             || !rule
                 .matcher
                 .as_ref()
@@ -748,6 +852,37 @@ pub struct LogTarget {
 pub struct Policy {
     pub rules: Vec<Rule>,
     pub log: Option<LogTarget>,
+    protected_paths: Vec<String>,
+    self_protection: Rule,
+}
+
+impl Policy {
+    pub fn new(rules: Vec<Rule>, protected_paths: Vec<String>, log: Option<LogTarget>) -> Self {
+        Policy {
+            rules,
+            log,
+            protected_paths,
+            self_protection: Rule {
+                id: "guardrail-self-protection".into(),
+                message: "Modifying OpenMyBot guardrail policy files is not allowed.".into(),
+                enabled: true,
+                logs: false,
+                tools: Vec::new(),
+                matcher: None,
+            },
+        }
+    }
+
+    /// What the policy says about a call: its own files are protected first, then its rules are read.
+    pub fn evaluate(&self, tool: Tool, input: &Value) -> Verdict<'_> {
+        if touches_protected_path(tool, input, &self.protected_paths) {
+            return Verdict {
+                blocking: Some(&self.self_protection),
+                observed: Vec::new(),
+            };
+        }
+        evaluate(&self.rules, tool, input)
+    }
 }
 
 /// The policy file the server wrote for a turn, read again for every call.
@@ -760,13 +895,16 @@ pub fn read_policy_file(path: &str) -> Result<Policy, String> {
     if !rules.iter().any(|rule| rule.enabled) {
         return Err("Guardrail policy file has no active rules.".into());
     }
-    if !raw
+    let protected_paths = raw
         .get("protectedPaths")
         .and_then(Value::as_array)
-        .is_some_and(|paths| paths.iter().all(Value::is_string))
-    {
-        return Err("Guardrail policy file has invalid protected paths.".into());
-    }
+        .and_then(|paths| {
+            paths
+                .iter()
+                .map(|path| path.as_str().map(str::to_owned))
+                .collect::<Option<Vec<String>>>()
+        })
+        .ok_or("Guardrail policy file has invalid protected paths.")?;
     let log = match raw.get("log") {
         None => None,
         Some(target) => {
@@ -783,5 +921,5 @@ pub fn read_policy_file(path: &str) -> Result<Policy, String> {
             Some(LogTarget { bot_id, dir })
         }
     };
-    Ok(Policy { rules, log })
+    Ok(Policy::new(rules, protected_paths, log))
 }

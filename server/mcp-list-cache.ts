@@ -11,9 +11,9 @@ import { OWN_APPS_SERVER } from "../shared/own-apps.ts";
 import { DATA_DIR } from "./config.ts";
 import type { SendTurnInput } from "./contracts.ts";
 import { LIST_CACHE_ENV } from "./mcp-list-front.ts";
-import { SPAWNED_PROXIES } from "./proxy-paths.ts";
+import { MCP_GATE, SPAWNED_PROXIES } from "./proxy-paths.ts";
 
-const PROXIES: readonly string[] = [SPAWNED_PROXIES.mcpGate, SPAWNED_PROXIES.connectors, SPAWNED_PROXIES.localComputer];
+const PROXIES: readonly string[] = [SPAWNED_PROXIES.connectors, SPAWNED_PROXIES.localComputer];
 const SECRET_NAME = /key|token|secret|pass|auth|cookie|credential|session|bearer|header/i;
 const SECRET_VALUE = /\b[a-f0-9]{32,}\b|\bsk-[A-Za-z0-9_-]{16,}|\bBearer\s+\S{8,}/i;
 const BOT_ID = /^[\w-]{1,64}$/;
@@ -47,7 +47,7 @@ export function listCacheFile(dataDir: string, botId: string, name: string, serv
 
 function proxied(server: unknown): server is { command: string; args: string[]; env?: Record<string, string> } {
   const spec = server as { command?: unknown; args?: unknown } | null;
-  return typeof spec?.command === "string" && Array.isArray(spec.args) && spec.args.slice(0, 2).some((arg) => PROXIES.includes(arg as string));
+  return typeof spec?.command === "string" && Array.isArray(spec.args) && (spec.command === MCP_GATE || spec.args.slice(0, 2).some((arg) => PROXIES.includes(arg as string)));
 }
 
 /** The names of a turn's slow mounts: its connected apps, the host computer, and the bot's own servers (`owned`). Not a

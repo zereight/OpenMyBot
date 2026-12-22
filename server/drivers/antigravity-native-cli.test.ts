@@ -27,6 +27,7 @@ import { antigravityCliUpdate, installAntigravityRuntime, resolveAntigravityRunt
 import { antigravityManagedRuntime } from "../engine-updates-host.ts";
 import { createEngineUpdater } from "../engine-updates.ts";
 import { ANTIGRAVITY_WAIT_NOTE, AntigravityDriver } from "./antigravity.ts";
+import { MCP_GATE } from "../proxy-paths.ts";
 
 // The opt-in, before any module reads it: this file tests the native CLI switched on.
 vi.hoisted(() => { process.env.OMB_ANTIGRAVITY_NATIVE_CLI = "1"; });
@@ -512,13 +513,16 @@ describe.skipIf(WINDOWS)("a native CLI set as the engine's own path", () => {
       expect(byName.browser).toEqual({ type: "http", name: "browser", url: `${harness}/api/internal/mcp-http/browser`,
         headers: [{ name: "authorization", value: "Bearer synthetic-browser-capability" }, { name: "x-omb-tool-share", value: expect.stringMatching(/^listShare:\d+$/) }] });
     } else {
-      expect(byName.agents).toMatchObject({ command: process.execPath, args: agents.args });
-      expect(byName.browser).toMatchObject({ command: process.execPath, args: browser.args });
+      for (const [own, mounted] of [[byName.agents, agents], [byName.browser, browser]] as const) {
+        expect(own).toMatchObject({ command: MCP_GATE, args: [] });
+        const reached = JSON.parse(own!.env!.find((entry) => entry.name === "OMB_GATE_UPSTREAM")!.value) as { command: string; args: string[]; remote: { url: string } };
+        expect(reached).toMatchObject({ command: process.execPath, args: mounted.args });
+      }
+      expect(JSON.parse(byName.browser!.env!.find((entry) => entry.name === "OMB_GATE_UPSTREAM")!.value)).toMatchObject({ remote: { type: "http", url: `${harness}/api/internal/mcp-http/browser` } });
       expect(JSON.stringify([byName.agents, byName.browser])).not.toContain("listShare:");
     }
     expect(byName.composio).toMatchObject({ command: process.execPath, args: composio.args });
-    expect(byName.notes!.command).toBe(process.execPath);
-    expect(byName.notes!.args![0]).toContain("mcp-gate");
+    expect(byName.notes!.command).toBe(MCP_GATE);
     const upstream = JSON.parse(byName.notes!.env!.find((entry) => entry.name === "OMB_GATE_UPSTREAM")!.value) as { command: string; args: string[]; env: Record<string, string> };
     expect(upstream).toEqual({ command: process.execPath, args: notes.args, env: {} });
   }, 90_000);

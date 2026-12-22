@@ -130,6 +130,34 @@ export interface BridgeOptions {
   respawn?: { stopped: string };
   /** The file of the child's last answers, which the agent gets at once while the child starts (mcp-list-front.ts). */
   listCache?: string;
+  /** The mount's own settings (the schema profile, the session's share of the tool list, the list wait); this process's
+   * environment when unset. */
+  settings?: NodeJS.ProcessEnv;
+}
+
+/** Where a bridge's lines and its end go: a process's stdio and exit code, or the program the bridge runs inside. */
+export interface BridgeHost {
+  toClient(line: string): void;
+  /** A line for the person reading the logs, with its newline. */
+  log(text: string): void;
+  /** Stop reading the client: nothing more will be forwarded. */
+  detach(): void;
+  /** The child ended with `code` and nothing was wrong before it. */
+  ended(code: number): void;
+  /** The bridge could not go on. */
+  failed(): void;
+  /** Nothing more can be delivered: leave now, with `code`. */
+  abandon(code: number): void;
+}
+
+/** A bridge as the program that holds it drives it. */
+export interface McpBridge {
+  /** What the client wrote, in any chunks. */
+  push(chunk: Buffer | string): void;
+  /** The client wrote its last. */
+  end(): void;
+  /** The client is stopping the bridge. */
+  stop(signal: "SIGTERM" | "SIGINT"): void;
 }
 
 /** MCP stdio is one JSON-RPC frame per line, so line boundaries are the only safe place to inspect or inject. */
@@ -346,7 +374,28 @@ export function spawnBridgeChild(
   return proc;
 }
 
+/** The bridge on this process's stdio: its exit code is the child's. */
 export function runMcpBridge(options: BridgeOptions): void {
+  const bridge = createMcpBridge(options, {
+    toClient: (line) => process.stdout.write(line + "\n"),
+    log: (text) => process.stderr.write(text),
+    detach: () => {
+      process.stdin.off("data", onStdin);
+      process.stdin.pause();
+    },
+    // process.exit() here would discard buffered stdout mid-frame: set exitCode and let stdio drain.
+    ended: (code) => { process.exitCode = process.exitCode ?? code; },
+    failed: () => { process.exitCode = 1; },
+    abandon: (code) => process.exit(code),
+  });
+  const onStdin = (chunk: Buffer) => bridge.push(chunk);
+  process.stdin.on("data", onStdin);
+  process.stdin.on("end", () => bridge.end());
+  for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => bridge.stop(signal));
+}
+
+export function createMcpBridge(options: BridgeOptions, host: BridgeHost): McpBridge {
+  const settings = options.settings ?? process.env;
   const env = options.env ?? { ...process.env, PATH: augmentedPath() };
   const { command, args } = resolveCliSpawn(options.command, options.args, env);
   const respawn = options.respawn;
@@ -360,12 +409,12 @@ export function runMcpBridge(options: BridgeOptions): void {
   const tap = options.journal
     ? createJournalTap({ post: postJournal(options.journal.url, options.journal.token) })
     : null;
-  const front = createListFront({ file: options.listCache, label: options.label, waitMs: listWaitFromEnv(), secrets: secretValues({ ...env, ...process.env }),
-    toClient: (line) => process.stdout.write(line + "\n"), toServer: (line) => fromClient(line) });
+  const front = createListFront({ file: options.listCache, label: options.label, waitMs: listWaitFromEnv(settings), secrets: secretValues({ ...env, ...settings }),
+    toClient: (line) => host.toClient(line), toServer: (line) => fromClient(line) });
   const reply = createReplyQueue(tap, (written) => front.fromServer(written));
   const answer = (line: string) => reply(line, line);
-  const logList = (line: string) => process.stderr.write(`${options.label}: ${line}\n`);
-  const toolLists = createToolListNormalizer(toolSchemaProfileFromEnv(), logList, options.ownTools, (tools) => toolsForSessionShare(tools, process.env, logList));
+  const logList = (line: string) => host.log(`${options.label}: ${line}\n`);
+  const toolLists = createToolListNormalizer(toolSchemaProfileFromEnv(settings), logList, options.ownTools, (tools) => toolsForSessionShare(tools, settings, logList));
   // Injected responses must never land inside one of the child's half-written frames.
   const rewrite = options.rewriteResponse ?? ((line: string) => line);
   const respond = (line: string) => reply(line, textOnlyErrorResultLine(rewrite(toolLists.rewriteResponse(line))));
@@ -496,13 +545,6 @@ export function runMcpBridge(options: BridgeOptions): void {
   }
   const inbound = createLineSplitter((line) => front.fromClient(line));
 
-  const onStdin = (chunk: Buffer) => inbound.push(chunk);
-  process.stdin.on("data", onStdin);
-  process.stdin.on("end", () => {
-    inbound.flush();
-    // A final tools/call may still await the gate: close the far end only after it is forwarded.
-    void pendingInput.finally(() => child.stdin.end());
-  });
 
   const wireChildOutput = (proc: typeof child, take: (line: string) => boolean) => {
     const outbound = createLineSplitter((line) => {
@@ -515,10 +557,7 @@ export function runMcpBridge(options: BridgeOptions): void {
   };
   wireChildOutput(child, () => false);
 
-  const detach = () => {
-    process.stdin.off("data", onStdin);
-    process.stdin.pause();
-  };
+  const detach = () => host.detach();
 
   let watchdog: WatchdogHandle | null = null;
   if (options.liveness) {
@@ -527,19 +566,18 @@ export function runMcpBridge(options: BridgeOptions): void {
       inactivityMs: BRIDGE_INACTIVITY_MS,
       probe: () => runLivenessProbe(liveness, PROBE_TIMEOUT_MS, options.env),
       onDead: () => {
-        process.stderr.write(
+        host.log(
           `${options.label} transport went silent and stopped answering liveness probes; ending the bridge\n`,
         );
-        process.exitCode = 1;
+        host.failed();
         detach();
         child.kill("SIGKILL");
         // A docker wedged on a dead ssh link may never deliver close; after 45 quiet seconds nothing is buffered to truncate.
-        const failsafe = setTimeout(() => process.exit(1), 2_000);
+        const failsafe = setTimeout(() => host.abandon(1), 2_000);
         failsafe.unref?.();
       },
     });
     const touch = () => watchdog?.touch();
-    process.stdin.on("data", touch);
     child.stdout.on("data", touch);
     child.stderr.on("data", touch);
   }
@@ -550,17 +588,17 @@ export function runMcpBridge(options: BridgeOptions): void {
     children.close();
     for (const { id, method, meta } of waitingOnChild.values()) answerStopped(id, method, meta, respawn.stopped);
     waitingOnChild.clear();
-    process.stderr.write(`${options.label}: its helper stopped; a new one starts on the next call\n`);
+    host.log(`${options.label}: its helper stopped; a new one starts on the next call\n`);
     if (stopping) detach();
   };
   function watchChild(proc: typeof child) {
     proc.on("error", (error) => {
-      process.stderr.write(`could not connect to ${options.label}: ${error.message}\n`);
+      host.log(`could not connect to ${options.label}: ${error.message}\n`);
       if (respawn) {
         childLost(proc);
         return;
       }
-      process.exitCode = 1;
+      host.failed();
       watchdog?.stop();
       children.close();
       detach();
@@ -570,10 +608,9 @@ export function runMcpBridge(options: BridgeOptions): void {
         childLost(proc);
         return;
       }
-      if (signal) process.stderr.write(`${options.label} connection ended with ${signal}\n`);
+      if (signal) host.log(`${options.label} connection ended with ${signal}\n`);
       front.ended();
-      // process.exit() here would discard buffered stdout mid-frame: set exitCode and let stdio drain.
-      process.exitCode = process.exitCode ?? code ?? 1;
+      host.ended(code ?? 1);
       watchdog?.stop();
       children.close();
       detach();
@@ -581,11 +618,20 @@ export function runMcpBridge(options: BridgeOptions): void {
   }
   watchChild(child);
 
-  for (const signal of ["SIGTERM", "SIGINT"] as const) {
-    process.on(signal, () => {
+  return {
+    push(chunk) {
+      watchdog?.touch();
+      inbound.push(chunk);
+    },
+    end() {
+      inbound.flush();
+      // A final tools/call may still await the gate: close the far end only after it is forwarded.
+      void pendingInput.finally(() => child.stdin.end());
+    },
+    stop(signal) {
       stopping = true;
-      if (childGone) process.exit(0);
+      if (childGone) return host.abandon(0);
       child.kill(signal);
-    });
-  }
+    },
+  };
 }
