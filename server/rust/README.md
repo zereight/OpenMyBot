@@ -4,20 +4,24 @@ The app's server, being moved from Node (`server/index.ts`). **Nothing starts it
 
 ```sh
 cargo build --release --manifest-path server/rust/Cargo.toml
-server/rust/target/release/omb-server --data <copy of a data folder> --port 38821
+server/rust/target/release/omb-server --data <copy of a data folder> --port 38821 --pages dist
 ```
 
 | Route | Status |
 |---|---|
 | `GET /api/threads/:id/messages` (`limit`, `before`, `around`) | ported, read only |
 | `GET /api/bots` (`messages`, `tail`, `open`) and `GET /api/bots/:id` | ported, read only; `threads=page` answers 501 |
+| `GET /api/events` | hello, the cursor and the 15-second heartbeat; no event is ever sent, because nothing happens here yet. Event sockets and stream tickets answer 501 |
+| The app's page and its files (every GET outside `/api/` and `/.well-known/`) | ported |
 | Every other route | answers 501 naming itself |
 
 - **Who may ask:** a local program, or the owner's own signed-in device by its cookie or bearer token, judged as `resolveRequestAuth` (`server/request-auth.ts`) does without a desktop token. `sessions.json` is read once at start: no session is opened, renewed or ended here, and its last use is not written. It listens on 127.0.0.1 only.
 - **Who may not yet:** guests, chat-only devices, email, team and MausBot-copy sign-ins (what they see is narrowed by rules that are not ported), any signed-in request that is not a GET, and the desktop's phone link. Each gets 501 and is never taken for the owner.
 - **What it reads:** `bots.json`, `groups.json` and `section-contexts.json` once at start, `messages.db` on every request. Rows go out as stored; no conversation is kept in memory.
-- **What a snapshot does not know yet:** nothing runs here, so every bot, conversation and room is told as idle, nothing is queued, waiting or handed off, a room's usage is null, and there is no `cursor` because there is no event stream.
+- **What a snapshot does not know yet:** nothing runs here, so every bot, conversation and room is told as idle, nothing is queued, waiting or handed off, and a room's usage is null.
 - **What it refuses at start:** a folder with `messages-<id>.json` files from before `messages.db`, with conversations made ahead (`prepared-threads.json`), or with department people, defaults or coordination. Open an older folder with the Node server once first: it brings the records up to date.
+
+With a signed-in cookie the app opens on this server alone: the bots, their faces and the conversations show, and what asks for an unported route stays empty.
 
 ## Comparing with the Node server
 
@@ -27,4 +31,4 @@ With both running on the same copy:
 node scripts/server-parity.mjs --data <the copy> --node <port> --rust <port>
 ```
 
-`--tokens` adds signed-in requests. It compares status, content type and body byte for byte, and names what it leaves out (`leftOut`). A route counts as ported when this finds no difference.
+`--tokens` adds signed-in requests and `--pages` the app's files. It compares status, content type and body byte for byte, and names what it leaves out (`leftOut`). A route counts as ported when this finds no difference.

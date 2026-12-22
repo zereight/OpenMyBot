@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 import http from "node:http";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
 
-const HELP = `Usage: node scripts/server-parity.mjs --data <folder> --node <port> --rust <port> [--threads <count>] [--tokens <file>]
+const HELP = `Usage: node scripts/server-parity.mjs --data <folder> --node <port> --rust <port> [--threads <count>] [--tokens <file>] [--pages <folder>]
 
 Sends the same requests to the Node server and to omb-server (server/rust), both already running on one copy of a data
 folder, and compares status, content type and body byte for byte. It only sends GET requests and changes nothing.
@@ -16,12 +16,13 @@ folder, and compares status, content type and body byte for byte. It only sends 
   --threads <count>  Only this many conversations. Default: all.
   --tokens <file>    A JSON list of session tokens, live or not, that both servers read at start. Each is presented as
                      each server's own cookie and as a bearer token, with and without an origin.
+  --pages <folder>   The built app both servers serve: every file in it is asked for, and again with its tag.
   --help, -h         Show this help.
 
 Prints one JSON object and exits 1 when an answer differs.`;
 
 const { values } = parseArgs({ options: {
-  data: { type: "string" }, node: { type: "string" }, rust: { type: "string" }, threads: { type: "string" }, tokens: { type: "string" },
+  data: { type: "string" }, node: { type: "string" }, rust: { type: "string" }, threads: { type: "string" }, tokens: { type: "string" }, pages: { type: "string" },
   help: { type: "boolean", short: "h", default: false },
 } });
 if (values.help) {
@@ -33,6 +34,7 @@ if (!values.data || !values.node || !values.rust) {
   process.exit(2);
 }
 
+const PAGE = ["etag", "cache-control", "content-security-policy", "x-frame-options", "referrer-policy", "content-length"];
 const agent = new http.Agent({ keepAlive: true });
 const environment = readFileSync(join(values.data, "environment-id"), "utf8").replace(/[^a-z0-9]/gi, "").slice(0, 12);
 const cookieName = (port) => `omb_session_${port}_${environment}`;
@@ -40,7 +42,7 @@ const get = (port, { path, headers = {}, cookie }) => new Promise((resolve, reje
   http.get({ host: "127.0.0.1", port, path, agent, headers: { ...headers, ...(cookie ? { cookie: cookie(cookieName(port)) } : {}), ...(headers.origin === "own" ? { origin: `http://127.0.0.1:${port}` } : {}) } }, (res) => {
     const chunks = [];
     res.on("data", (chunk) => chunks.push(chunk));
-    res.on("end", () => resolve({ status: res.statusCode, type: res.headers["content-type"], cookie: res.headers["set-cookie"]?.join(), body: Buffer.concat(chunks) }));
+    res.on("end", () => resolve({ status: res.statusCode, type: res.headers["content-type"], cookie: res.headers["set-cookie"]?.join(), page: PAGE.map((name) => res.headers[name]).join("\n"), body: Buffer.concat(chunks) }));
   }).on("error", reject);
 });
 
@@ -51,8 +53,7 @@ const owners = ["bots.json", "groups.json"].flatMap((name) => JSON.parse(readFil
 const threads = [...new Set(owners.flatMap((owner) => [owner.threadId, ...(owner.tasks ?? []).map((task) => task.threadId)]))]
   .filter(Boolean).slice(0, values.threads ? Number(values.threads) : undefined);
 
-// What only a running server knows, left out of a comparison: omb-server has no event stream yet, so its snapshot carries
-// no place in one.
+// A place in one run's own event stream, which no two servers share: left out of a comparison.
 const LIVE = ["cursor"];
 const settled = (reply) => {
   if (!LIVE.some((key) => reply.body.subarray(0, 200).includes(`"${key}":`))) return reply;
@@ -113,6 +114,21 @@ function* signedIn() {
   }
 }
 
+function* pages() {
+  if (!values.pages) return;
+  const files = readdirSync(values.pages, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
+  for (const { parentPath, name } of files) {
+    const file = join(parentPath, name), { size, mtimeMs } = statSync(file);
+    const path = `/${relative(values.pages, file)}`, tag = `W/"${size.toString(16)}-${Math.trunc(mtimeMs).toString(16)}"`;
+    yield { path };
+    yield { path, headers: { "if-none-match": `"x", ${tag}` } };
+  }
+  for (const path of ["/", "/rail", "/point", "/rail/", "/rail/more", "/settings", "/pair", "/assets", "/assets/", "/assets/gone.js", "/index.html/x", "/../package.json", "/..%2fpackage.json", "/%2e%2e/package.json", "/....//package.json", "/.../index.html", "//index.html", "//evil.test/x", "/./rail", "/a?b=/../c", "/%00", "/index.HTML", "/.well-known", `/${"a".repeat(300)}`]) {
+    yield { path };
+    yield { path, headers: { host: "evil.test", "sec-fetch-site": "cross-site", "if-none-match": "*" } };
+  }
+}
+
 /** The two cookies are the same but for the port in the name and the second they were counted in. */
 const sameCookie = (node, rust) => {
   const read = (cookie, port) => /^([^=]+)=(.*); Max-Age=(\d+)(; Secure)?$/.exec(cookie ?? "")?.slice(1).map((part) => (part === cookieName(port) ? "name" : part));
@@ -131,16 +147,39 @@ const timed = async (name, request) => {
   ms[name] += performance.now() - from;
   return reply;
 };
-for (const request of [...signedIn(), ...requests()]) {
+for (const request of [...pages(), ...signedIn(), ...requests()]) {
   const node = settled(await timed("node", request)), rust = settled(await timed("rust", request));
   compared++;
   bytes += node.body.length;
   statuses[node.status] = (statuses[node.status] ?? 0) + 1;
-  if (node.status === rust.status && node.type === rust.type && sameCookie(node.cookie, rust.cookie) && node.body.equals(rust.body)) continue;
+  if (node.status === rust.status && node.type === rust.type && (!request.path.startsWith("/api/") ? node.page === rust.page : true) && sameCookie(node.cookie, rust.cookie) && node.body.equals(rust.body)) continue;
   let at = 0;
   while (at < node.body.length && node.body[at] === rust.body[at]) at++;
-  const near = (reply) => ({ status: reply.status, cookie: reply.cookie, type: reply.type, length: reply.body.length, near: reply.body.subarray(Math.max(0, at - 60), at + 60).toString() });
+  const near = (reply) => ({ status: reply.status, cookie: reply.cookie, page: reply.page, type: reply.type, length: reply.body.length, near: reply.body.subarray(Math.max(0, at - 60), at + 60).toString() });
   differences.push({ ...request, at, node: near(node), rust: near(rust) });
+}
+/** What a stream opens with: its headers and first event, with the run's own place in it named. */
+const opening = (port, cursor, headers, query) => new Promise((resolve, reject) => {
+  http.get({ host: "127.0.0.1", port, path: `/api/events${query}`, headers }, (res) => {
+    let text = "";
+    res.setEncoding("utf8").on("data", (chunk) => {
+      text += chunk;
+      if (!text.includes("\n\n")) return;
+      res.destroy();
+      const { "content-type": type, "cache-control": cache, "x-accel-buffering": buffering } = res.headers;
+      resolve(JSON.stringify([res.statusCode, type, cache, buffering, text.replaceAll(cursor, "cursor")]));
+    }).on("end", () => resolve(JSON.stringify([res.statusCode, text])));
+  }).on("error", reject);
+});
+const cursorOf = async (port) => JSON.parse((await get(port, { path: "/api/bots?messages=0" })).body).cursor;
+for (const ask of [() => [{}, ""], (at) => [{}, `?since=${at}`], (at) => [{ "last-event-id": at }, "?since=gone:1"], (at) => [{ "last-event-id": "gone:1" }, `?since=${at}`],
+  () => [{}, "?since=gone:0"], () => [{ "sec-fetch-site": "same-origin" }, ""], () => [{ origin: "https://evil.test" }, ""]]) {
+  const [node, rust] = await Promise.all([values.node, values.rust].map(async (port) => {
+    const cursor = await cursorOf(port);
+    return opening(port, cursor, ...ask(cursor));
+  }));
+  compared++;
+  if (node !== rust) differences.push({ path: "/api/events", asked: ask.toString(), node, rust });
 }
 agent.destroy();
 console.log(JSON.stringify({

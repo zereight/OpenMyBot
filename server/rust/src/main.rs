@@ -1,7 +1,9 @@
 mod access;
+mod events;
 mod fields;
 mod main_thread;
 mod messages;
+mod pages;
 mod peer;
 mod reply;
 mod roster;
@@ -20,27 +22,31 @@ use hyper_util::rt::TokioIo;
 use tokio::net::TcpListener;
 
 use crate::access::Gate;
+use crate::events::Events;
 use crate::messages::Messages;
+use crate::pages::Pages;
 use crate::roster::Roster;
 use crate::routes::Server;
 use crate::sessions::{Sessions, cookie_name};
 
-const HELP: &str = "Usage: omb-server --data <folder> --port <number>
+const HELP: &str = "Usage: omb-server --data <folder> --port <number> --pages <folder>
 
 Reads a copy of an OpenMyBot data folder and answers the routes ported so far on 127.0.0.1.
 Any other route answers 501. It writes nothing to the folder's conversations.
 
   --data <folder>   The data folder (what OMB_DATA_DIR names for the Node server).
   --port <number>   The port to listen on.
+  --pages <folder>  The built app (dist in a checkout).
   --help            Show this help.";
 
 struct Arguments {
     data: PathBuf,
     port: u16,
+    pages: PathBuf,
 }
 
 fn arguments(mut words: impl Iterator<Item = String>) -> Result<Option<Arguments>, String> {
-    let (mut data, mut port) = (None, None);
+    let (mut data, mut port, mut pages) = (None, None, None);
     while let Some(word) = words.next() {
         if word == "--help" {
             return Ok(None);
@@ -50,6 +56,7 @@ fn arguments(mut words: impl Iterator<Item = String>) -> Result<Option<Arguments
             .ok_or_else(|| format!("{word} needs a value"))?;
         match word.as_str() {
             "--data" => data = Some(PathBuf::from(value)),
+            "--pages" => pages = Some(PathBuf::from(value)),
             "--port" => {
                 port = Some(
                     value
@@ -63,6 +70,7 @@ fn arguments(mut words: impl Iterator<Item = String>) -> Result<Option<Arguments
     Ok(Some(Arguments {
         data: data.ok_or("--data is required; see --help")?,
         port: port.ok_or("--port is required; see --help")?,
+        pages: pages.ok_or("--pages is required; see --help")?,
     }))
 }
 
@@ -75,6 +83,8 @@ async fn serve(arguments: Arguments) -> Result<(), String> {
             sessions: Sessions::read(&arguments.data)?,
             cookie_name: cookie_name(arguments.port, environment.trim()),
         },
+        events: Events::new(),
+        pages: Pages(arguments.pages),
         roster: Roster::read(&arguments.data)?,
         messages: Messages::open(&arguments.data)?,
     });
@@ -108,7 +118,7 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         Ok(Some(arguments)) => tokio::runtime::Builder::new_current_thread()
-            .enable_io()
+            .enable_all()
             .build()
             .map_err(|error| error.to_string())
             .and_then(|runtime| runtime.block_on(serve(arguments))),

@@ -117,6 +117,8 @@ impl Refusal {
 pub struct Allowed {
     /// The cookie to send again, so the browser keeps it as long as its session lasts.
     pub cookie: Option<String>,
+    /// When the session it came with ends.
+    pub until: Option<f64>,
 }
 
 pub struct Gate {
@@ -134,7 +136,11 @@ impl Gate {
             if session.cookie_only {
                 return Err(Refusal::BrowsersOwn);
             }
-            return self.scoped(session).map(|()| Allowed { cookie: None });
+            self.scoped(session)?;
+            return Ok(Allowed {
+                cookie: None,
+                until: Some(session.expires_at),
+            });
         }
         if let Some(token) = cookie(headers, &self.cookie_name).filter(|token| !token.is_empty()) {
             let session = self.session(&token, method)?;
@@ -151,9 +157,13 @@ impl Gate {
             );
             return Ok(Allowed {
                 cookie: Some(cookie),
+                until: Some(session.expires_at),
             });
         }
-        local_program(headers).map(|()| Allowed { cookie: None })
+        local_program(headers).map(|()| Allowed {
+            cookie: None,
+            until: None,
+        })
     }
 
     fn session(&self, token: &str, method: &Method) -> Result<&Session, Refusal> {

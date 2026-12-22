@@ -1,13 +1,15 @@
 use std::sync::Arc;
 
 use hyper::body::Incoming;
-use hyper::header::SET_COOKIE;
+use hyper::header::{SET_COOKIE, UPGRADE};
 use hyper::{Method, Request, StatusCode};
 use serde_json::json;
 use url::Url;
 
 use crate::access::Gate;
+use crate::events::Events;
 use crate::messages::{Error, Messages, Page, Place};
+use crate::pages::Pages;
 use crate::reply::{self, Reply};
 use crate::roster::{Bot, Roster};
 
@@ -16,6 +18,8 @@ const PAGE_MAX: f64 = 200.0;
 
 pub struct Server {
     pub gate: Gate,
+    pub events: Events,
+    pub pages: Pages,
     pub roster: Roster,
     pub messages: Messages,
 }
@@ -32,11 +36,42 @@ impl Server {
         }) else {
             return reply::error(StatusCode::BAD_REQUEST, "invalid request URL");
         };
+        let public = !url.path().starts_with("/api/") && !url.path().starts_with("/.well-known/");
+        if request.method() == Method::GET && public {
+            let headers = request.headers().clone();
+            let read = move || self.pages.answer(url.path(), &headers);
+            let read = tokio::task::spawn_blocking(read).await;
+            return read
+                .expect("a reading task neither panics nor is cancelled")
+                .unwrap_or_else(|error| {
+                    eprintln!("omb-server: reading the app's page: {error}");
+                    reply::error(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "could not read the app's page",
+                    )
+                });
+        }
         let allowed = match self.gate.judge(request.method(), request.headers()) {
             Ok(allowed) => allowed,
             Err(refusal) => return refusal.reply(),
         };
-        let mut reply = self.route(request.method(), url).await;
+        let stream = request.method() == Method::GET && url.path() == "/api/events";
+        let mut reply = if stream {
+            let asked = Asked(&url);
+            if asked.raw("ticket").is_some_and(|ticket| !ticket.is_empty())
+                || request.headers().contains_key(UPGRADE)
+            {
+                return reply::error(
+                    StatusCode::NOT_IMPLEMENTED,
+                    "stream tickets and event sockets are not ported to omb-server",
+                );
+            }
+            let since = asked.raw("since");
+            self.events
+                .open(request.headers(), since.as_deref(), allowed.until)
+        } else {
+            self.route(request.method(), url).await
+        };
         if let Some(cookie) = allowed.cookie {
             let cookie = cookie
                 .parse()
@@ -122,6 +157,7 @@ impl Server {
         #[derive(serde::Serialize)]
         #[serde(rename_all = "camelCase")]
         struct Snapshot<'a, B, R> {
+            cursor: String,
             bots: Vec<B>,
             bot_queued_messages: serde_json::Value,
             sections: &'a [String],
@@ -133,6 +169,7 @@ impl Server {
         Ok(reply::json(
             StatusCode::OK,
             &Snapshot {
+                cursor: self.events.cursor(),
                 bots,
                 bot_queued_messages: json!({}),
                 sections: &self.roster.sections,
@@ -274,8 +311,14 @@ impl Route {
     }
 }
 
-/// `Number(raw)` in JavaScript, kept when it is a whole number from 0, at most a page.
+/// A whole number from 0, at most a page.
 fn page_size(raw: &str) -> Option<usize> {
+    let size = number(raw)?;
+    (size.fract() == 0.0 && size >= 0.0).then(|| size.min(PAGE_MAX) as usize)
+}
+
+/// `Number(raw)` in JavaScript, when it is finite.
+pub fn number(raw: &str) -> Option<f64> {
     let raw = raw.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
     let digits = |prefix: [&str; 2], radix| {
         prefix
@@ -288,22 +331,15 @@ fn page_size(raw: &str) -> Option<usize> {
                     .map(|size| size as f64)
             })
     };
-    let size = if raw.is_empty() {
-        0.0
-    } else if let Some(size) = digits(["0x", "0X"], 16)
+    let decimal = |byte| matches!(byte, b'0'..=b'9' | b'.' | b'e' | b'E' | b'+' | b'-');
+    if raw.is_empty() {
+        return Some(0.0);
+    }
+    digits(["0x", "0X"], 16)
         .or_else(|| digits(["0o", "0O"], 8))
         .or_else(|| digits(["0b", "0B"], 2))
-    {
-        size?
-    } else if raw
-        .bytes()
-        .all(|byte| matches!(byte, b'0'..=b'9' | b'.' | b'e' | b'E' | b'+' | b'-'))
-    {
-        raw.parse::<f64>().ok()?
-    } else {
-        return None;
-    };
-    (size.is_finite() && size.fract() == 0.0 && size >= 0.0).then(|| size.min(PAGE_MAX) as usize)
+        .unwrap_or_else(|| raw.bytes().all(decimal).then(|| raw.parse().ok())?)
+        .filter(|number: &f64| number.is_finite())
 }
 
 #[cfg(test)]
