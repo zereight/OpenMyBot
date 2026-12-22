@@ -45,7 +45,7 @@ const copies = [
   { from: process.execPath, to: join(resources, "node") },
   { from: join(dirname(process.execPath), "..", "LICENSE"), to: join(resources, "licenses", "node-LICENSE.txt") },
   { from: join(repo, "build", "icon.icns"), to: join(resources, "icon.icns") },
-  ...["diagnostics.mjs", "skill-folder-import.mjs", "skill-folder-plan.mjs"].map((tool) => ({
+  ...["android-device.mjs", "android-transport.mjs", "app-install", "app-link.mjs", "diagnostics.mjs", "local-origin.cjs", "skill-folder-import.mjs", "skill-folder-plan.mjs"].map((tool) => ({
     from: join(repo, "electron", tool),
     to: join(resources, "shell-tools", tool),
   })),

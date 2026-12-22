@@ -23,6 +23,9 @@ fn resources_of(executable: &Path) -> Option<PathBuf> {
     .then(|| contents.join("Resources"))
 }
 
+/// As scripts/package-rust-shell.mjs names the app.
+pub const ID: &str = "com.openmausbot.rust-shell";
+
 /// The app these resources are in.
 pub fn app(resources: &Path) -> Option<&Path> {
     resources.parent()?.parent()

@@ -94,15 +94,54 @@
     // A page never learns where a file is. The shell hears it as the drag comes in, before the page is given the files.
     getPathForFile: (file) => dropping.find((path) => path.split("/").pop() === file.name.normalize("NFC") || path.endsWith(`/${file.name}`)) ?? "",
   };
+  const previews = () => typeof navigator.mediaDevices?.getDisplayMedia === "function";
+  const capabilities = async () => {
+    const told = await ask("capabilities");
+    return previews() ? { ...told, screenPreview: { available: true, interaction: "portal-picker" } } : told;
+  };
+  const beside = {
+    localApps: { openWindow: (id) => ask("openAppWindow", id), openChat: (link) => ask("openAppChat", link) },
+    ...(app && {
+      desktopViewer: {
+        open: (url, title, contextId) => ask("openViewer", url, title, contextId ?? null),
+        close: (contextId) => ask("closeViewer", contextId),
+        currentState: () => ask("viewer"),
+        onState: on("viewer"),
+      },
+      desktopWorkspace: {
+        open: (input) => ask("openPane", input),
+        layout: (items) => ask("layoutPanes", items),
+        setInteractive: (contextId) => ask("takePane", contextId ?? null),
+        close: (contextId) => ask("closePane", contextId ?? null),
+        onState: on("pane"),
+      },
+      browserCookies: {
+        sources: () => ask("cookieSources"),
+        offer: (input) => ask("cookieOffer", input),
+        import: (input) => ask("cookieImport", input),
+      },
+      androidDevice: {
+        status: () => ask("phoneStatus"),
+        frame: (serial) => ask("phoneFrame", serial),
+        input: (serial, payload) => ask("phoneInput", serial, payload).then(() => undefined),
+      },
+      appInstall: {
+        install: ({ iconPng, ...input }) => ask("installApp", { ...input, ...(iconPng && { iconPng: btoa(Array.from(iconPng, (byte) => String.fromCharCode(byte)).join("")) }) }),
+        ...Object.fromEntries(["uninstall", "addToDesktop", "removeFromDesktop", "list", "cleanup"].map((name) => [name, (given) => ask("appLaunchers", name, given ?? null)])),
+      },
+    }),
+  };
   window.ogb = {
     ...desktop,
+    ...beside,
+    beginScreenPreviewIntent: previews,
     platform: "darwin",
     confirm: (message) => ask("confirm", message),
-    getCapabilities: () => ask("capabilities"),
+    getCapabilities: capabilities,
     onCapabilitiesChanged: (listener) => {
       let known = null;
       const look = async () => {
-        const now = await ask("capabilities");
+        const now = await capabilities();
         const text = JSON.stringify(now);
         if (known !== null && known !== text) listener(now);
         known = text;
@@ -112,7 +151,6 @@
       return () => clearInterval(timer);
     },
     localControl: { status: absent("Local control"), enable: absent("Local control"), disable: absent("Local control"), retry: absent("Local control") },
-    beginScreenPreviewIntent: () => false,
     screenFrame: () => Promise.resolve(null),
     speechStart: dictates
       ? (options) => { transcript = createSpeechTranscript(); return ask("speechStart", options ?? null); }

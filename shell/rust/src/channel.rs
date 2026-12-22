@@ -18,7 +18,7 @@ use std::{
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 
-use crate::approvals;
+use crate::{approvals, bots_browser};
 
 pub const OWNER_HEADER: &str = "X-OpenMausBot-Desktop-Owner";
 
@@ -57,6 +57,7 @@ pub struct Channel {
     phone_link_token: String,
     shares: Option<mpsc::Sender<Value>>,
     approvals: Option<mpsc::Sender<Value>>,
+    bots_browser: Option<mpsc::Sender<Value>>,
 }
 
 /// Writes to the other end, one whole message at a time.
@@ -87,6 +88,7 @@ impl Channel {
             phone_link_token: new_token(),
             shares: None,
             approvals: None,
+            bots_browser: None,
         })
     }
 
@@ -110,6 +112,13 @@ impl Channel {
     pub fn approvals(&mut self) -> mpsc::Receiver<Value> {
         let (sender, receiver) = mpsc::channel();
         self.approvals = Some(sender);
+        receiver
+    }
+
+    /// The server's messages about the bots' browsers, from `start` on.
+    pub fn bots_browser(&mut self) -> mpsc::Receiver<Value> {
+        let (sender, receiver) = mpsc::channel();
+        self.bots_browser = Some(sender);
         receiver
     }
 
@@ -162,6 +171,7 @@ impl Channel {
             phone_link_token,
             shares,
             approvals: levels,
+            bots_browser: browsers,
         } = self;
         drop(theirs);
         let grant = json!({ "type": "openmausbot:desktop-mutation-token", "token": owner_token, "companionToken": phone_link_token });
@@ -247,6 +257,8 @@ impl Channel {
                     &shares
                 } else if kind.starts_with(approvals::REPLIES) {
                     &levels
+                } else if kind == bots_browser::MESSAGE {
+                    &browsers
                 } else {
                     &None
                 };

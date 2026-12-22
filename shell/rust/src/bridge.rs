@@ -203,8 +203,19 @@ impl Call {
     }
 
     pub fn refused(&self) -> String {
-        let why = json!(not_available(&self.name));
-        format!("__ombShellAnswer({}, false, {why})", self.id)
+        self.failed(&not_available(&self.name))
+    }
+
+    pub fn failed(&self, why: &str) -> String {
+        format!("__ombShellAnswer({}, false, {})", self.id, json!(why))
+    }
+
+    pub fn argument(&self, at: usize) -> &Value {
+        self.args.get(at).unwrap_or(&Value::Null)
+    }
+
+    pub fn text(&self, at: usize) -> Option<&str> {
+        self.argument(at).as_str()
     }
 }
 

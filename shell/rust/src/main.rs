@@ -1,6 +1,7 @@
 mod app_links;
 mod approvals;
 mod awake;
+mod bots_browser;
 mod bridge;
 mod bundle;
 mod channel;
@@ -23,6 +24,7 @@ mod saved_keys;
 mod server;
 mod speech;
 mod tailnet;
+mod views;
 mod window_place;
 
 use std::path::{Path, PathBuf};
@@ -49,6 +51,7 @@ use own_window::OwnWindow;
 use prefs::Prefs;
 use server::Server;
 use speech::Speech;
+use views::{ViewEvent, Views};
 
 const USAGE: &str = "usage: omb-shell --server <dist-server/index.js> --ui <dist> [--port 8799] [--node node] [--user-data <dir>]";
 
@@ -58,6 +61,8 @@ enum Wake {
     Answered(String),
     NotificationClicked(Option<(String, String)>),
     MenuChosen(menu::Chosen),
+    View(ViewEvent),
+    AppTitled(String, String),
     LeftApp,
     Loaded,
     LookForWindow,
@@ -364,8 +369,13 @@ fn main() {
     let mut exit_code = 0;
     let (mut opens_again, mut loaded, mut zoom) = (false, false, 1.0);
     let mut links: Vec<String> = Vec::new();
+    let mut views = Views::new(
+        origin.clone(),
+        args.user_data.clone(),
+        event_loop.create_proxy(),
+    );
     let answers = event_loop.create_proxy();
-    event_loop.run(move |event, _, control_flow| {
+    event_loop.run(move |event, target, control_flow| {
         let _ = &menu;
         let run = |script: &str| {
             if let Err(error) = webview.evaluate_script(script) {
@@ -374,6 +384,16 @@ fn main() {
         };
         *control_flow = ControlFlow::Wait;
         match event {
+            Event::WindowEvent {
+                window_id,
+                ref event,
+                ..
+            } if window_id != window.id() => {
+                views
+                    .window_event(window_id, event)
+                    .iter()
+                    .for_each(|script| run(script));
+            }
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..
@@ -430,6 +450,10 @@ fn main() {
                     }
                 }) => {}
             Event::UserEvent(Wake::Asked(call)) => {
+                let call = match views.answer(call, &window, target) {
+                    Ok(told) => return told.iter().for_each(|script| run(script)),
+                    Err(call) => call,
+                };
                 let answers = answers.clone();
                 let answered = move |script| {
                     let _ = answers.send_event(Wake::Answered(script));
@@ -457,6 +481,7 @@ fn main() {
             }
             Event::UserEvent(Wake::Answered(script)) => run(&script),
             Event::UserEvent(Wake::Loaded) => {
+                views.page_left();
                 loaded = true;
                 for script in links.drain(..) {
                     run(&script);
@@ -475,10 +500,26 @@ fn main() {
                     zoom_to(&webview, &mut zoom, back);
                 }
             },
+            Event::UserEvent(Wake::AppTitled(id, title)) => views.titled(&id, &title),
+            Event::UserEvent(Wake::View(event)) => {
+                let (told, chat) = views.heard(event, &window);
+                told.iter().for_each(|script| run(script));
+                if let Some(app_links::Link::Chat(link)) = chat {
+                    reveal(&window);
+                    run(&bridge::tell("chatLink", &link.into()));
+                }
+            }
             Event::Opened { urls } => {
-                reveal(&window);
                 for link in urls.iter().filter_map(|url| app_links::read(url.as_str())) {
+                    if let app_links::Link::AppWindow(id) = &link {
+                        if let Err(error) = views.open_app(id, target) {
+                            eprintln!("omb-shell: an app's window did not open: {error}");
+                        }
+                        continue;
+                    }
+                    reveal(&window);
                     let script = match link {
+                        app_links::Link::AppWindow(_) => continue,
                         app_links::Link::Chat(link) => bridge::tell("chatLink", &link.into()),
                         app_links::Link::Package(url) => bridge::tell("package", &url.into()),
                     };

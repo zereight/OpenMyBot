@@ -31,6 +31,36 @@ const read = await readChosenSkillFolder(process.argv[2]).catch(() => ({ error: 
 process.stdout.write(JSON.stringify(read));
 "#;
 
+const PHONE: &str = r#"
+const [, tools, op, serial, payload, resourcesPath] = process.argv;
+const { createAndroidDeviceController } = await import(`${tools}/android-device.mjs`);
+const phone = createAndroidDeviceController({ resourcesPath });
+const answer = await (op === "status" ? phone.status({ fresh: true }) : op === "frame" ? phone.frame(serial) : phone.input(serial, JSON.parse(payload)))
+  .then((value) => ({ value: value ?? null }), (error) => ({ error: error.message }));
+process.stdout.write(JSON.stringify(answer));
+"#;
+
+const LAUNCHERS: &str = r#"
+const [, tools, op, given, userData, hostBundleId] = process.argv;
+const [{ createAppInstaller }, path, fs, { execFile }, { homedir }] = await Promise.all([import(`${tools}/app-install/installer.mjs`),
+  import("node:path"), import("node:fs/promises"), import("node:child_process"), import("node:os")]);
+const input = JSON.parse(given), id = typeof input === "string" ? input : "";
+const installer = createAppInstaller({
+  platform: "darwin", path: path.default, home: homedir(), userData, desktop: path.join(homedir(), "Desktop"), executable: process.execPath, hostBundleId, enabled: true, fs: fs.default,
+  run: (file, args) => new Promise((resolve) => { execFile(file, args, { timeout: 20_000 }, (error, stdout) => resolve({ code: error ? 1 : 0, stdout: String(stdout ?? "") })); }),
+});
+const ids = Array.isArray(input) && input.length <= 10_000 && input.every((one) => typeof one === "string") ? input : [];
+const answer = await ({
+  install: () => installer.installApp({ id: String(input?.id ?? ""), name: String(input?.name ?? "").slice(0, 512), iconPng: input?.iconPng ? new Uint8Array(Buffer.from(input.iconPng, "base64")) : undefined, desktopShortcut: input?.desktopShortcut === true }),
+  uninstall: () => installer.uninstallApp(id),
+  addToDesktop: () => installer.addToDesktop(id),
+  removeFromDesktop: () => installer.removeFromDesktop(id),
+  list: async () => ({ available: installer.available(), apps: await installer.installedApps() }),
+  cleanup: () => installer.cleanup(ids),
+})[op]();
+process.stdout.write(JSON.stringify(answer ?? null));
+"#;
+
 const REPORT: &str = r#"
 const [, tools, log, origin, version] = process.argv;
 const { buildDiagnosticsReport, readSafeLogTail } = await import(`${tools}/diagnostics.mjs`);
@@ -75,6 +105,19 @@ impl Desktop {
             "routineWake" => Ok(self.awake.routines_told()),
             "setRoutineWake" => self.awake.keep_for_routines(arg(0) == true),
             "savedKeysUnreadable" => Ok(json!(self.server.saved_keys_unreadable())),
+            "cookieSources" => Ok(self.server.bots_browser.sources()),
+            "cookieOffer" => self.server.bots_browser.offer(arg(0)),
+            "cookieImport" => self.server.bots_browser.import(arg(0)),
+            "phoneStatus" => self.phone("status", arg(0), arg(1)),
+            "phoneFrame" => self.phone("frame", arg(0), arg(1)),
+            "phoneInput" => self.phone("input", arg(0), arg(1)),
+            "installApp" => self.launchers("install", arg(0)),
+            "appLaunchers" => match arg(0).as_str() {
+                Some(
+                    op @ ("uninstall" | "addToDesktop" | "removeFromDesktop" | "list" | "cleanup"),
+                ) => self.launchers(op, arg(1)),
+                _ => return None,
+            },
             "chooseUsageData" => done(self.prefs.choose_usage_data(arg(0) == true)),
             "chooseLanguage" => self
                 .prefs
@@ -102,12 +145,50 @@ impl Desktop {
         Ok(self.awake.home_told(login_item::is_on()))
     }
 
+    fn phone(&self, op: &str, serial: &Value, payload: &Value) -> Result<Value, String> {
+        let resources = self.tools.parent().unwrap_or(&self.tools);
+        let (serial, payload) = (serial.as_str().unwrap_or_default(), payload.to_string());
+        let told = self.run(
+            PHONE,
+            &[
+                Path::new(op),
+                Path::new(serial),
+                Path::new(&payload),
+                resources,
+            ],
+        )?;
+        let told: Value = serde_json::from_slice(&told).map_err(|error| error.to_string())?;
+        match told["error"].as_str() {
+            Some(why) => Err(why.to_owned()),
+            None => Ok(told["value"].clone()),
+        }
+    }
+
+    /// Saved apps as launchers in the Applications folder, which open this app.
+    fn launchers(&self, op: &str, given: &Value) -> Result<Value, String> {
+        let given = given.to_string();
+        let told = self.run(
+            LAUNCHERS,
+            &[
+                Path::new(op),
+                Path::new(&given),
+                &self.user_data,
+                Path::new(bundle::ID),
+            ],
+        )?;
+        serde_json::from_slice(&told).map_err(|error| error.to_string())
+    }
+
     fn run(&self, script: &str, args: &[&Path]) -> Result<Vec<u8>, String> {
         let ran = Command::new(&self.node)
             .args(["--input-type=module", "-e", script])
             .arg(&self.tools)
             .args(args)
             .env_clear()
+            .envs(
+                ["HOME", "TMPDIR", "PATH"]
+                    .map(|name| (name, std::env::var_os(name).unwrap_or_default())),
+            )
             .stdin(Stdio::null())
             .output()
             .map_err(|error| error.to_string())?;

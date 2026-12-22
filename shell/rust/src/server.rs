@@ -12,6 +12,7 @@ use serde_json::Value;
 
 use crate::{
     approvals::Approvals,
+    bots_browser::BotsBrowser,
     channel::{Arrivals, BoatAsk, Channel, OWNER_HEADER, Speaker},
     computer, keychain, phone_link,
     phone_link::PhoneLink,
@@ -32,6 +33,7 @@ pub struct Server {
     keys: Arc<Mutex<saved_keys::Keys>>,
     phone_link: Arc<Mutex<Option<PhoneLinkEnd>>>,
     pub approvals: Arc<Approvals>,
+    pub bots_browser: Arc<BotsBrowser>,
 }
 
 struct PhoneLinkEnd {
@@ -72,6 +74,7 @@ impl Server {
             shares: channel.shares(),
         };
         let approvals = Arc::new(Approvals::new(channel.speaker(), channel.approvals()));
+        let bots_browser = Arc::new(BotsBrowser::new(channel.speaker(), channel.bots_browser()));
         let port = arrivals.port()?;
         let mut keys =
             saved_keys::Keys::open(user_data, || keychain::safe_storage_password(user_data));
@@ -164,6 +167,7 @@ impl Server {
             keys,
             phone_link: Arc::new(Mutex::new(Some(phone_link))),
             approvals,
+            bots_browser,
         })
     }
 

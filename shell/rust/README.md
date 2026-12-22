@@ -46,6 +46,11 @@ it says why in a dialog. The app is not notarized, so it is for the Mac that bui
 - What you chose for the desktop app itself is read and kept in its files: sharing usage data, the language, notices
   seen, the window's place, waking for routines. A bug report and a skill folder are read by the desktop app's own
   scripts (`Resources/shell-tools`), run with the app's Node.
+- Saved apps open in windows of their own, and as launchers in `~/Applications/MausBot Apps`. A live desktop has a window
+  whose cookies go with it; up to two Local VM desktops lie over the page, looked at until one is taken over.
+- A sign-in is imported from your own browser into a bot's only when the window asks, over the private channel. A bot's
+  browser is streamed or run by the server; asked for a pane of its own, the shell says it has none.
+- The USB phone panel runs the desktop app's own script once per question.
 - `openmausbot:` links to chats, bots, apps and GitHub packages open here when macOS picks this app for them.
 - With "Use this computer as an always-on home" turned on in the desktop app, the computer stays awake on power.
 
@@ -202,9 +207,8 @@ computer hears.
 
 ## What it does not do yet
 
-- The rest of the desktop bridge (`window.ogb`): no updater, screen preview, talk shortcut, Point and ask, USB phone
-  panel, live desktop windows, saved apps in windows of their own or as launchers, sign-in import from your own browsers;
-  nothing of a MausBot account, a Cloud, an organization or another server. A notification has no picture of its bot.
+- The rest of the desktop bridge (`window.ogb`): no updater, talk shortcut, Point and ask; nothing of a MausBot account, a
+  Cloud, an organization or another server. A notification has no picture of its bot.
 - Allowing the browser extension to sign in, which the server takes only from the desktop app's main process. The window
   sees the requests and can deny them.
 - What the server asks its desktop parent for is named on standard error and left unanswered, apart from the cloud
