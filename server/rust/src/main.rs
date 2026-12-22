@@ -6,6 +6,7 @@ mod cjk;
 mod engine;
 mod events;
 mod fields;
+mod followups;
 mod held;
 mod history;
 mod inbox;
@@ -168,6 +169,10 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         .await
         .map_err(|error| format!("cannot listen on {address}: {error}"))?;
     eprintln!("omb-server on http://{address}");
+    if arguments.own {
+        let server = server.clone();
+        tokio::task::spawn_blocking(move || server.drain());
+    }
     let mut ended = signal(SignalKind::terminate()).map_err(|error| error.to_string())?;
     let mut interrupted = signal(SignalKind::interrupt()).map_err(|error| error.to_string())?;
     loop {

@@ -474,6 +474,11 @@ impl Roster {
         })
     }
 
+    /// The owner wrote into the running turn.
+    pub fn wrote(&mut self, data: &Path, bot: &str, thread: &str, at: u64) -> Result<(), Error> {
+        self.change(data, bot, thread, |_, task| task.put("askedAt", &at))
+    }
+
     /// The turn is over: what the next one resumes, what it cost, and an answer the owner has not seen.
     pub fn end_turn(
         &mut self,

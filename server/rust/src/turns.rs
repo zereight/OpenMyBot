@@ -1,25 +1,26 @@
 //! A message the owner sends and the answer to it (server/routes/bot-messages.ts and `startTurn` in server/index.ts),
 //! and Stop. One turn runs in a conversation at a time.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLockWriteGuard};
 use std::thread;
 use std::time::Duration;
 
 use hyper::StatusCode;
-use serde::Deserialize;
+use omb_gate::json::is_js_space;
 use serde_json::value::RawValue;
 use serde_json::{Map, Value, json};
 
 use crate::admission::{self, Plan};
-use crate::engine::{self, Said, Usage};
+use crate::engine::{self, Said, Steered, Steering, Usage};
+use crate::followups::{self, Waiting};
 use crate::history;
 use crate::messages::Error;
 use crate::replies;
 use crate::reply::{self, Reply};
 use crate::roster::{Ended, Roster};
-use crate::routes::{Refused, Server};
+use crate::routes::{Refused, Server, asked_thread};
 use crate::sessions::now;
 use crate::stored;
 use crate::tool_text;
@@ -33,6 +34,8 @@ pub struct Turns(Mutex<State>);
 struct State {
     /// By conversation.
     running: HashMap<String, Running>,
+    /// Held by whoever writes in a conversation, so one message is wholly dealt with before the next.
+    gates: HashMap<String, Arc<Mutex<()>>>,
     closing: bool,
 }
 
@@ -42,6 +45,7 @@ struct Running {
     turn: String,
     /// The engine's process, only while it has not been waited for.
     pid: Option<u32>,
+    steering: Option<Steering>,
     stopped: bool,
 }
 
@@ -52,6 +56,21 @@ impl Turns {
 
     pub fn is_running(&self, thread: &str) -> bool {
         self.state().running.contains_key(thread)
+    }
+
+    /// `None` when nothing answers there; without a way in where the answer has none, or is being stopped.
+    fn steering(&self, thread: &str) -> Option<Option<Steering>> {
+        let state = self.state();
+        let running = state.running.get(thread)?;
+        Some(running.steering.clone().filter(|_| !running.stopped))
+    }
+
+    fn gate(&self, thread: &str) -> Arc<Mutex<()>> {
+        self.state()
+            .gates
+            .entry(thread.to_owned())
+            .or_default()
+            .clone()
     }
 
     pub fn any(&self) -> bool {
@@ -113,6 +132,135 @@ fn row(role: &str, kind: &str, parent: Option<&str>) -> Map<String, Value> {
     message
 }
 
+/// Where the message goes when an answer is running (shared/follow-up.ts).
+#[derive(PartialEq, Clone, Copy)]
+enum FollowUp {
+    Steer,
+    Queue,
+    Restart,
+}
+
+/// What the owner sent.
+struct Sent {
+    text: String,
+    send_id: Option<String>,
+    answers: Option<Value>,
+    mentions: Option<Value>,
+    follow_up: FollowUp,
+}
+
+impl Sent {
+    fn read(body: &Value) -> Result<Self, Refused> {
+        let wrong = |why: &str| refused(StatusCode::BAD_REQUEST, why);
+        let asked = body
+            .as_object()
+            .ok_or(wrong("body must be a JSON object"))?;
+        let known = [
+            "text",
+            "threadId",
+            "sendId",
+            "replyToId",
+            "followUp",
+            "mentions",
+        ];
+        if let Some(key) = asked.keys().find(|key| !known.contains(&key.as_str())) {
+            return Err(refused(
+                StatusCode::NOT_IMPLEMENTED,
+                format!("a message with {key} is not ported to omb-server"),
+            ));
+        }
+        let text = asked.get("text").and_then(Value::as_str);
+        let text = text
+            .map(|text| text.trim_matches(is_js_space))
+            .filter(|text| !text.is_empty())
+            .ok_or(wrong("text required"))?;
+        if text.starts_with('/') || text.contains('@') {
+            return Err(refused(
+                StatusCode::NOT_IMPLEMENTED,
+                "commands and mentions are not ported to omb-server",
+            ));
+        }
+        let send_id = match asked.get("sendId") {
+            None => None,
+            Some(Value::String(send)) if !send.is_empty() && send.len() <= 200 => {
+                Some(send.clone())
+            }
+            Some(_) => return Err(wrong("invalid sendId")),
+        };
+        let follow_up = match asked.get("followUp").map(|chosen| chosen.as_str()) {
+            None | Some(Some("steer")) => FollowUp::Steer,
+            Some(Some("queue")) => FollowUp::Queue,
+            Some(Some("restart")) => FollowUp::Restart,
+            Some(_) => return Err(wrong("followUp must be steer, queue or restart")),
+        };
+        let mentions = asked.get("mentions").filter(|picked| !picked.is_null());
+        let listed = mentions.is_none_or(|picked| {
+            let picked = picked.as_array();
+            picked.is_some_and(|picked| picked.len() <= 20 && picked.iter().all(Value::is_string))
+        });
+        if !listed {
+            return Err(wrong("mentions must be a list of up to 20 bot ids"));
+        }
+        let answers = asked.get("replyToId");
+        Ok(Self {
+            text: text.to_owned(),
+            send_id,
+            answers: answers.filter(|id| !id.is_null() && **id != "").cloned(),
+            mentions: mentions.cloned(),
+            follow_up,
+        })
+    }
+
+    fn row(&self, target: Option<&Value>) -> Map<String, Value> {
+        let answers = target.map(|target| &target["id"]);
+        owners_row(&self.text, answers, self.send_id.as_deref())
+    }
+}
+
+fn owners_row(text: &str, answers: Option<&Value>, send_id: Option<&str>) -> Map<String, Value> {
+    let mut message = row("user", "text", None);
+    message.insert("text".into(), text.into());
+    if let Some(answers) = answers {
+        message.insert("replyToId".into(), answers.clone());
+    }
+    if let Some(send) = send_id {
+        message.insert("sendId".into(), send.into());
+    }
+    message
+}
+
+impl Waiting {
+    fn row(&self) -> Map<String, Value> {
+        let mut row = owners_row(self.text(), self.answers(), self.send_id());
+        row.insert("queueId".into(), self.id.as_str().into());
+        row
+    }
+}
+
+/// The owner's line that starts a turn.
+struct Line<'a> {
+    text: &'a str,
+    /// What Pi reads for it, where that was settled when it was queued.
+    words: Option<&'a str>,
+    send_id: Option<&'a str>,
+    answers: Option<&'a Value>,
+    waited: Option<&'a str>,
+}
+
+/// A conversation as it stands.
+struct Earlier {
+    messages: Vec<Value>,
+    leaf: Option<String>,
+}
+
+fn queued(thread: &str, id: &str, reason: Option<&str>) -> Reply {
+    let mut body = json!({ "ok": true, "queued": true, "queueId": id, "threadId": thread });
+    if let Some(reason) = reason {
+        body["reason"] = reason.into();
+    }
+    reply::json(StatusCode::ACCEPTED, &body)
+}
+
 fn refused(status: StatusCode, why: impl Into<String>) -> Refused {
     Refused::Asked(status, why.into())
 }
@@ -139,112 +287,417 @@ pub fn iso(ms: f64) -> String {
 }
 
 impl Server {
-    /// Called with the roster held, so nothing else changes the conversation between the checks and the first write.
+    /// The owner writes (`acceptDirectSend` in server/index.ts): into the running answer where Pi takes it, else in
+    /// the queue behind it, else as a turn of its own.
     pub(crate) fn send(
+        self: &Arc<Self>,
+        id: &str,
+        body: &Value,
+        pinned: bool,
+    ) -> Result<Reply, Refused> {
+        let sent = Sent::read(body)?;
+        let thread = asked_thread(&self.held_roster(), id, body, pinned)?;
+        let gate = self.turns.gate(&thread);
+        let _alone = gate.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut refused_steer = false;
+        loop {
+            let mut roster = self.held_roster();
+            if roster.bot(id).and_then(|bot| bot.has(&thread)).is_none() {
+                return Err(refused(
+                    StatusCode::CONFLICT,
+                    "the target task no longer exists",
+                ));
+            }
+            let earlier = self.earlier(&thread)?;
+            if let Some(known) = self.already_sent(id, &thread, &sent, &earlier.messages)? {
+                return Ok(known);
+            }
+            let target = answered(&earlier.messages, sent.answers.as_ref())?;
+            let Some(steering) = self.turns.steering(&thread) else {
+                let behind = self.waiting()?;
+                let behind = behind
+                    .iter()
+                    .any(|one| one.thread == thread && one.is_owners());
+                if behind || self.at_limit(id)? {
+                    let reason = (!behind).then_some("capacity");
+                    let reply = self.queue(id, &thread, &sent, target, reason)?;
+                    drop(roster);
+                    if behind {
+                        let server = self.clone();
+                        tokio::task::spawn_blocking(move || server.drain());
+                    }
+                    return Ok(reply);
+                }
+                let line = Line {
+                    text: &sent.text,
+                    words: None,
+                    send_id: sent.send_id.as_deref(),
+                    answers: sent.answers.as_ref(),
+                    waited: None,
+                };
+                let stored = self.start(&mut roster, id, &thread, &line, earlier)?;
+                return Ok(accepted(&thread, &stored));
+            };
+            if followups::is_stop(&sent.text) {
+                let stored = self.tell_line(&thread, sent.row(target), None)?;
+                drop(roster);
+                self.interrupt(&thread, None);
+                return Ok(accepted(&thread, &stored));
+            }
+            let steering = steering.filter(|_| sent.follow_up == FollowUp::Steer && !refused_steer);
+            let Some(steering) = steering else {
+                let reply = self.queue(id, &thread, &sent, target, None)?;
+                drop(roster);
+                if sent.follow_up == FollowUp::Restart {
+                    self.interrupt(&thread, None);
+                }
+                return Ok(reply);
+            };
+            let person = self.person()?;
+            let words = target.map_or_else(
+                || sent.text.clone(),
+                |target| replies::prompt(&sent.text, target, &person),
+            );
+            let mut row = sent.row(target);
+            drop(roster);
+            let steered = steering.send(&words);
+            if steered == Steered::Refused {
+                refused_steer = true;
+                continue;
+            }
+            let mut roster = self.held_roster();
+            if steered == Steered::Taken && !self.turns.is_running(&thread) {
+                let why = "the running turn ended before the steered message could be recorded";
+                return Err(refused(StatusCode::CONFLICT, why));
+            }
+            row.insert("steered".into(), true.into());
+            let stored = self.steered(&mut roster, id, &thread, row, None)?;
+            let body =
+                json!({ "ok": true, "steered": true, "threadId": thread, "message": stored });
+            return Ok(reply::json(StatusCode::ACCEPTED, &body));
+        }
+    }
+
+    fn held_roster(&self) -> RwLockWriteGuard<'_, Roster> {
+        self.roster.write().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn person(&self) -> Result<String, Error> {
+        let config = stored::read(&self.data, "config.json")?.unwrap_or_else(|| "{}".into());
+        Ok(admission::person_of(&stored::lossy(&config)?))
+    }
+
+    fn earlier(&self, thread: &str) -> Result<Earlier, Error> {
+        let page = self.messages.whole(thread)?;
+        let messages = page.messages.iter().map(|row| stored::lossy(row.get()));
+        Ok(Earlier {
+            messages: messages.collect::<Result<_, _>>()?,
+            leaf: page.active_leaf_id,
+        })
+    }
+
+    /// What a repeated send is answered with.
+    fn already_sent(
+        &self,
+        bot: &str,
+        thread: &str,
+        sent: &Sent,
+        messages: &[Value],
+    ) -> Result<Option<Reply>, Refused> {
+        let Some(send) = &sent.send_id else {
+            return Ok(None);
+        };
+        let same = |text: &str, answers: Option<&Value>| {
+            let answers = answers.and_then(Value::as_str);
+            let same =
+                text == sent.text && answers == sent.answers.as_ref().and_then(Value::as_str);
+            same.then_some(()).ok_or_else(|| {
+                refused(
+                    StatusCode::CONFLICT,
+                    "sendId already belongs to another message",
+                )
+            })
+        };
+        if let Some(message) = messages.iter().find(|one| one["sendId"] == **send) {
+            same(
+                message["text"].as_str().unwrap_or_default(),
+                message.get("replyToId"),
+            )?;
+            let mut body = json!({ "ok": true, "threadId": thread, "message": message });
+            if message["steered"] == true {
+                body["steered"] = true.into();
+            }
+            return Ok(Some(reply::json(StatusCode::ACCEPTED, &body)));
+        }
+        let cancelled = |database: &_| followups::was_cancelled(database, bot, thread, send);
+        if self.messages.snapshot(cancelled)? {
+            let why = "this queued sendId was cancelled; send a new message to try again";
+            return Err(refused(StatusCode::CONFLICT, why));
+        }
+        let waiting = self.waiting()?;
+        let known = waiting
+            .iter()
+            .find(|one| one.thread == thread && one.send_id() == Some(send));
+        let Some(known) = known else {
+            return Ok(None);
+        };
+        same(known.text(), known.answers())?;
+        Ok(Some(queued(thread, &known.id, None)))
+    }
+
+    fn waiting(&self) -> Result<Vec<Waiting>, Error> {
+        self.messages.snapshot(followups::waiting)
+    }
+
+    /// The waiting messages of the conversations a bot here has, as a snapshot and `bot.queued` carry them.
+    pub(crate) fn queues(&self) -> Result<Value, Error> {
+        Ok(followups::shown(&self.waiting()?))
+    }
+
+    fn tell_queues(&self) -> Result<(), Error> {
+        let queues = self.queues()?;
+        self.events
+            .tell(&json!({ "kind": "bot.queued", "queues": queues }));
+        Ok(())
+    }
+
+    fn at_limit(&self, bot: &str) -> Result<bool, Error> {
+        let config = stored::read(&self.data, "config.json")?.unwrap_or_else(|| "{}".into());
+        let config: Value = stored::lossy(&config)?;
+        let most = config["threads"]["maxConcurrentPerBot"].as_u64();
+        Ok(most.is_some_and(|most| self.turns.answering(bot) >= most))
+    }
+
+    fn queue(
+        &self,
+        bot: &str,
+        thread: &str,
+        sent: &Sent,
+        target: Option<&Value>,
+        reason: Option<&str>,
+    ) -> Result<Reply, Refused> {
+        let id = engine::uuid();
+        let person = self.person()?;
+        let words = target.map(|target| replies::prompt(&sent.text, target, &person));
+        let mut said = json!({
+            "messageId": id,
+            "text": sent.text,
+            "prompt": words.as_ref().unwrap_or(&sent.text),
+            "queuedAt": now() as u64,
+            "first": true,
+        });
+        let more = [
+            ("replyToId", target.map(|target| target["id"].clone())),
+            ("sendId", sent.send_id.as_deref().map(Value::from)),
+            ("mentions", sent.mentions.clone()),
+            ("reason", reason.map(Value::from)),
+        ];
+        for (name, value) in more {
+            if let Some(value) = value {
+                said[name] = value;
+            }
+        }
+        self.messages
+            .write(|database| followups::add(database, bot, thread, &said))?;
+        self.tell_queues()?;
+        Ok(queued(thread, &id, reason))
+    }
+
+    /// Stores a line where the conversation stands and tells the clients.
+    fn tell_line(
+        &self,
+        thread: &str,
+        row: Map<String, Value>,
+        waited: Option<&str>,
+    ) -> Result<Box<RawValue>, Error> {
+        let stored = self.messages.append_next(thread, row, waited)?;
+        self.said(thread, &stored);
+        Ok(stored)
+    }
+
+    fn steered(
+        &self,
+        roster: &mut Roster,
+        bot: &str,
+        thread: &str,
+        row: Map<String, Value>,
+        waited: Option<&str>,
+    ) -> Result<Box<RawValue>, Error> {
+        let at = row["at"].as_u64().expect("a row has a time");
+        let stored = self.tell_line(thread, row, waited)?;
+        roster.wrote(&self.data, bot, thread, at)?;
+        self.tell_thread(roster.bot(bot).expect("a change keeps the bot"), thread)?;
+        Ok(stored)
+    }
+
+    pub(crate) fn cancel_queued(
+        &self,
+        bot: &str,
+        thread: &str,
+        queued: &str,
+    ) -> Result<Reply, Refused> {
+        let cancelled = self
+            .messages
+            .write(|database| followups::cancel(database, bot, thread, queued))?;
+        if !cancelled {
+            return Err(refused(StatusCode::NOT_FOUND, "no such queued message"));
+        }
+        self.tell_queues()?;
+        Ok(reply::json(StatusCode::OK, &json!({ "ok": true })))
+    }
+
+    /// Everything of the owner's that waits here goes into the running answer at once.
+    pub(crate) fn steer_queued(
+        self: &Arc<Self>,
+        id: &str,
+        asked: &str,
+        body: &Value,
+        pinned: bool,
+    ) -> Result<Reply, Refused> {
+        let thread = asked_thread(&self.held_roster(), id, body, pinned)?;
+        let gate = self.turns.gate(&thread);
+        let alone = gate.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut waiting = self.waiting()?;
+        waiting.retain(|one| one.thread == thread && one.bot == id && one.is_owners());
+        if !waiting.iter().any(|one| one.id == asked) {
+            return Err(refused(StatusCode::NOT_FOUND, "no such queued message"));
+        }
+        let words: Vec<&str> = waiting.iter().map(Waiting::words).collect();
+        let steering = self.turns.steering(&thread).flatten();
+        let steered = steering.map_or(Steered::Refused, |steering| {
+            steering.send(&words.join("\n\n"))
+        });
+        let mut roster = self.held_roster();
+        let running = self.turns.is_running(&thread);
+        let taken = steered == Steered::Unknown || (steered == Steered::Taken && running);
+        if !taken || roster.bot(id).and_then(|bot| bot.has(&thread)).is_none() {
+            drop((roster, alone));
+            self.drain();
+            let body = json!({ "ok": true, "queued": true, "threadId": thread });
+            return Ok(reply::json(StatusCode::OK, &body));
+        }
+        let (mut messages, mut ids) = (Vec::new(), Vec::new());
+        for one in &waiting {
+            let mut row = one.row();
+            row.insert("steered".into(), true.into());
+            messages.push(self.steered(&mut roster, id, &thread, row, Some(&one.id))?);
+            ids.push(&one.id);
+        }
+        self.tell_queues()?;
+        let body = json!({ "ok": true, "steered": true, "threadId": thread, "messages": messages, "queueIds": ids });
+        Ok(reply::json(StatusCode::OK, &body))
+    }
+
+    /// Starts what waits and no longer has to: the first of the owner's lines in each conversation.
+    pub(crate) fn drain(self: &Arc<Self>) {
+        let threads: Vec<(String, String)> = match self.waiting() {
+            Ok(waiting) => waiting
+                .into_iter()
+                .filter(Waiting::is_owners)
+                .map(|one| (one.bot, one.thread))
+                .collect(),
+            Err(error) => {
+                eprintln!("omb-server: the waiting messages cannot be read: {error}");
+                return;
+            }
+        };
+        let mut seen = HashSet::new();
+        for (bot, thread) in threads {
+            if seen.insert(thread.clone())
+                && let Err(error) = self.start_waiting(&bot, &thread)
+            {
+                eprintln!("omb-server: a waiting message of {thread} was not started: {error}");
+            }
+        }
+    }
+
+    fn start_waiting(self: &Arc<Self>, bot: &str, thread: &str) -> Result<(), Error> {
+        let gate = self.turns.gate(thread);
+        let _alone = gate.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut roster = self.held_roster();
+        let waiting = self.waiting()?;
+        let mut waiting = waiting
+            .iter()
+            .filter(|one| one.thread == thread && one.bot == bot);
+        let Some(one) = waiting.find(|one| one.is_owners()) else {
+            return Ok(());
+        };
+        if self.turns.is_running(thread) || self.turns.state().closing || self.at_limit(bot)? {
+            return Ok(());
+        }
+        if roster.bot(bot).and_then(|bot| bot.has(thread)).is_none() {
+            self.messages
+                .write(|database| followups::cancel(database, bot, thread, &one.id))?;
+            return self.tell_queues();
+        }
+        let line = Line {
+            text: one.text(),
+            words: Some(one.words()),
+            send_id: one.send_id(),
+            answers: one.answers(),
+            waited: Some(&one.id),
+        };
+        let earlier = self.earlier(thread)?;
+        match self.start(&mut roster, bot, thread, &line, earlier) {
+            Ok(_) => {}
+            Err(Refused::Failed(error)) => return Err(error),
+            Err(Refused::Asked(_, why)) => {
+                self.tell_line(thread, one.row(), Some(&one.id))?;
+                let mut failed = row("bot", "activity", None);
+                let name = format!("queued message could not start — {why}");
+                failed.insert("tool".into(), json!({ "name": name, "ok": false }));
+                self.tell_line(thread, failed, None)?;
+            }
+            Err(Refused::Told(..)) => unreachable!("a turn is refused in words"),
+        }
+        self.tell_queues()
+    }
+
+    /// Called with the roster held, so nothing else changes the conversation between the checks and the first write.
+    fn start(
         self: &Arc<Self>,
         roster: &mut Roster,
         id: &str,
         thread: &str,
-        body: &Value,
-    ) -> Result<Reply, Refused> {
-        let asked = body.as_object().ok_or(refused(
-            StatusCode::BAD_REQUEST,
-            "body must be a JSON object",
-        ))?;
-        let known = ["text", "threadId", "sendId", "replyToId"];
-        if let Some(key) = asked.keys().find(|key| !known.contains(&key.as_str())) {
-            return Err(refused(
-                StatusCode::NOT_IMPLEMENTED,
-                format!("a message with {key} is not ported to omb-server"),
-            ));
-        }
-        let text = asked.get("text").and_then(Value::as_str).map(str::trim);
-        let text = text
-            .filter(|text| !text.is_empty())
-            .ok_or(refused(StatusCode::BAD_REQUEST, "text required"))?;
-        if text.starts_with('/') || text.contains('@') {
-            return Err(refused(
-                StatusCode::NOT_IMPLEMENTED,
-                "commands and mentions are not ported to omb-server",
-            ));
-        }
-        let send_id = match asked.get("sendId") {
-            None => None,
-            Some(Value::String(send)) if !send.is_empty() && send.len() <= 200 => Some(send),
-            Some(_) => return Err(refused(StatusCode::BAD_REQUEST, "invalid sendId")),
-        };
-
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Said {
-            send_id: Option<String>,
-        }
-        let page = self.messages.whole(thread)?;
-        for message in &page.messages {
-            let said: Said = serde_json::from_str(message.get()).map_err(Error::Json)?;
-            if send_id.is_some() && said.send_id.as_ref() == send_id {
-                return Ok(accepted(thread, message));
-            }
-        }
-        if self.turns.is_running(thread) {
-            return Err(refused(
-                StatusCode::CONFLICT,
-                "this conversation is still answering, and omb-server does not queue messages",
-            ));
-        }
+        line: &Line<'_>,
+        earlier: Earlier,
+    ) -> Result<Box<RawValue>, Refused> {
         let record = roster.bot(id).expect("the caller found the bot").record()?;
         let extension = self.pi_extension.as_deref();
-        let earlier = page
-            .messages
-            .iter()
-            .map(|message| stored::lossy(message.get()))
-            .collect::<Result<Vec<Value>, _>>()
-            .map_err(Error::Json)?;
-        let target = answered(&earlier, asked.get("replyToId"))?;
-        let leaf = page.active_leaf_id.as_deref();
-        let plan = admission::plan(&self.data, extension, &record, thread, &earlier, leaf)
-            .map_err(|why| refused(StatusCode::NOT_IMPLEMENTED, why))?;
-        if plan
-            .most
-            .is_some_and(|most| self.turns.answering(id) >= most)
-        {
-            return Err(refused(
-                StatusCode::CONFLICT,
-                "this bot has reached its limit of parallel conversations, and omb-server does not queue messages",
-            ));
-        }
-
-        let mut message = row("user", "text", page.active_leaf_id.as_deref());
-        message.insert("text".into(), text.into());
-        if let Some(target) = target {
-            message.insert("replyToId".into(), target["id"].clone());
-        }
-        if let Some(send) = send_id {
-            message.insert("sendId".into(), send.as_str().into());
+        let leaf = earlier.leaf.as_deref();
+        let plan = admission::plan(
+            &self.data,
+            extension,
+            &record,
+            thread,
+            &earlier.messages,
+            leaf,
+        )
+        .map_err(|why| refused(StatusCode::NOT_IMPLEMENTED, why))?;
+        let words = match line.words {
+            Some(words) => words.to_owned(),
+            None => match answered(&earlier.messages, line.answers)? {
+                Some(target) => replies::prompt(line.text, target, &plan.person),
+                None => line.text.to_owned(),
+            },
+        };
+        let mut message = owners_row(line.text, line.answers, line.send_id);
+        if let Some(waited) = line.waited {
+            message.insert("queueId".into(), waited.into());
         }
         let turn = Turn {
             bot: id.to_owned(),
             thread: thread.to_owned(),
             id: engine::uuid(),
             asked: message["id"].as_str().expect("a row has an id").to_owned(),
-            words: target.map_or_else(
-                || text.to_owned(),
-                |target| replies::prompt(text, target, &plan.person),
-            ),
+            words,
             plan,
         };
         let at = message["at"].as_u64().expect("a row has a time");
         let cwd = turn.plan.launch.cwd.to_string_lossy().into_owned();
-        roster.start_turn(
-            &self.data,
-            id,
-            thread,
-            (&cwd, turn.plan.moved, turn.plan.summary.as_deref()),
-            text,
-            at,
-        )?;
-        let stored = self.messages.append(thread, &message)?;
-        self.said(thread, &stored);
+        let from = (&*cwd, turn.plan.moved, turn.plan.summary.as_deref());
+        roster.start_turn(&self.data, id, thread, from, line.text, at)?;
+        self.tell_line(thread, message, line.waited)?;
         self.mark(thread, &turn.asked, &[("requestPending", true.into())])?;
         let answer = self.messages.message(thread, &turn.asked)?;
         let answer =
@@ -263,7 +716,7 @@ impl Server {
         let server = self.clone();
         tokio::task::spawn_blocking(move || server.run(turn));
         self.tell_thread(roster.bot(id).expect("a change keeps the bot"), thread)?;
-        Ok(accepted(thread, &answer))
+        Ok(answer)
     }
 
     /// A Stop that names a turn stops that one only: the next is not what the person saw.
@@ -340,7 +793,7 @@ impl Server {
     }
 
     /// Runs the engine to the end and stores what came of it.
-    fn run(&self, turn: Turn) {
+    fn run(self: &Arc<Self>, turn: Turn) {
         self.runtime(&turn, "turn.started", json!({}));
         let mut heard = Heard::default();
         let mut session = None;
@@ -357,6 +810,7 @@ impl Server {
             roster.work(&turn.bot, &turn.thread, false);
             self.turns.state().running.remove(&turn.thread);
         }
+        self.drain();
     }
 
     fn ask(
@@ -377,6 +831,7 @@ impl Server {
                 return Err("stopped".into());
             }
             running.pid = Some(pi.id());
+            running.steering = Some(pi.steering());
         }
         let done = (|| {
             let opened = pi.open(launch)?;
@@ -399,6 +854,7 @@ impl Server {
         })();
         if let Some(running) = self.turns.state().running.get_mut(&turn.thread) {
             running.pid = None;
+            running.steering = None;
         }
         pi.close();
         done
@@ -442,14 +898,12 @@ impl Server {
                 }
                 tool.insert("itemId".into(), call.into());
                 self.runtime(turn, "item.started", event);
-                let parent = self.messages.standing(&turn.thread)?;
-                let mut message = row("bot", "activity", parent.as_deref());
+                let mut message = row("bot", "activity", None);
                 message.insert("tool".into(), tool.clone().into());
                 message.insert("turnId".into(), turn.id.as_str().into());
                 message.insert("requestMessageId".into(), turn.asked.as_str().into());
                 let id = message["id"].as_str().expect("a row has an id").to_owned();
-                let stored = self.messages.append(&turn.thread, &message)?;
-                self.said(&turn.thread, &stored);
+                self.tell_line(&turn.thread, message, None)?;
                 heard.calls.insert(call.to_owned(), (id, tool));
             }
             Said::ToolEnded { call, ok, result } => {
@@ -485,15 +939,13 @@ impl Server {
             "item.completed",
             json!({ "itemType": "assistant_text", "text": words, "itemId": item }),
         );
-        let parent = self.messages.standing(&turn.thread)?;
-        let mut message = row("bot", "text", parent.as_deref());
+        let mut message = row("bot", "text", None);
         message.insert("text".into(), words.into());
         message.insert("turnId".into(), turn.id.as_str().into());
         message.insert("itemId".into(), item.into());
         message.insert("requestMessageId".into(), turn.asked.as_str().into());
         heard.answer = message["id"].as_str().map(str::to_owned);
-        let stored = self.messages.append(&turn.thread, &message)?;
-        self.said(&turn.thread, &stored);
+        self.tell_line(&turn.thread, message, None)?;
         Ok(())
     }
 
@@ -520,8 +972,7 @@ impl Server {
         if let Err(why) = &outcome
             && !stopped
         {
-            let parent = self.messages.standing(thread)?;
-            let mut message = row("bot", "activity", parent.as_deref());
+            let mut message = row("bot", "activity", None);
             message.insert(
                 "tool".into(),
                 json!({ "name": turn.plan.held.redact(&format!("error: {why}")), "ok": false }),
@@ -531,8 +982,7 @@ impl Server {
             message.insert("turnTerminal".into(), true.into());
             message.insert("turnCompletedAt".into(), (now() as u64).into());
             message.insert("turnSucceeded".into(), succeeded.into());
-            let stored = self.messages.append(thread, &message)?;
-            self.said(thread, &stored);
+            self.tell_line(thread, message, None)?;
         }
         self.mark(thread, &turn.asked, &[("requestPending", false.into())])?;
         let usage = outcome

@@ -251,7 +251,7 @@ impl Server {
             &Snapshot {
                 cursor,
                 bots,
-                bot_queued_messages: json!({}),
+                bot_queued_messages: self.queues()?,
                 sections: &roster.sections,
                 department_meta: json!({ "members": {}, "coordination": { "enabled": false, "mode": "all" } }),
                 groups: rooms,
@@ -283,8 +283,20 @@ impl Server {
         if !self.messages.owned() {
             return Err(Refused::Failed(Error::NotOwned));
         }
+        match change {
+            Change::Send(bot) => return self.send(bot, body, pinned),
+            Change::SteerQueued(bot, queued) => {
+                return self.steer_queued(bot, queued, body, pinned);
+            }
+            _ => {}
+        }
         let mut roster = self.roster.write().unwrap_or_else(PoisonError::into_inner);
         match change {
+            Change::Send(_) | Change::SteerQueued(..) => unreachable!("answered above"),
+            Change::CancelQueued(bot, queued) => {
+                let thread = asked_thread(&roster, bot, body, pinned)?;
+                self.cancel_queued(bot, &thread, queued)
+            }
             Change::Read(bot) => {
                 let thread = asked_thread(&roster, bot, body, pinned)?;
                 self.mark_read(&mut roster, bot, &thread, body)
@@ -334,10 +346,6 @@ impl Server {
             Change::DeleteThreads(bot) => self.delete_threads(&mut roster, bot, body),
             Change::EditThread(bot, thread) => self.edit_thread(&mut roster, bot, thread, body),
             Change::React(thread, message) => self.react(&roster, thread, message, body),
-            Change::Send(bot) => {
-                let thread = asked_thread(&roster, bot, body, pinned)?;
-                self.send(&mut roster, bot, &thread, body)
-            }
             Change::Interrupt(bot) => {
                 let thread = asked_thread(&roster, bot, body, pinned)?;
                 Ok(self.interrupt(&thread, body.get("turnId").and_then(Value::as_str)))
@@ -1421,6 +1429,8 @@ enum Change {
         seen: bool,
     },
     EditThread(String, String),
+    CancelQueued(String, String),
+    SteerQueued(String, String),
     DeleteBot(String),
     DeleteThread(String, String),
     DeleteThreads(String),
@@ -1451,6 +1461,11 @@ impl Change {
             return Some(Self::DeleteBot(word(bot)?));
         }
         if method == Method::DELETE
+            && let ["bots", bot, "queue", queued] = parts[..]
+        {
+            return Some(Self::CancelQueued(word(bot)?, word(queued)?));
+        }
+        if method == Method::DELETE
             && let ["bots", bot, "tasks", thread] = parts[..]
         {
             return Some(Self::DeleteThread(word(bot)?, word(thread)?));
@@ -1464,6 +1479,9 @@ impl Change {
             ["bots", bot, "active-branch"] => word(bot).map(Self::Branch),
             ["bots", bot, "messages"] => word(bot).map(Self::Send),
             ["bots", bot, "interrupt"] => word(bot).map(Self::Interrupt),
+            ["bots", bot, "queue", queued, "steer"] => {
+                Some(Self::SteerQueued(word(bot)?, word(queued)?))
+            }
             ["bots", bot, "tasks"] => word(bot).map(Self::NewThread),
             ["bots", bot, "tasks", "delete"] => word(bot).map(Self::DeleteThreads),
             ["bots", bot, "tasks", thread] => {
@@ -1484,7 +1502,12 @@ impl Change {
 }
 
 /// The bot's conversation a request means: the one it names, or the open one where that cannot be another.
-fn asked_thread(roster: &Roster, id: &str, body: &Value, pinned: bool) -> Result<String, Refused> {
+pub(crate) fn asked_thread(
+    roster: &Roster,
+    id: &str,
+    body: &Value,
+    pinned: bool,
+) -> Result<String, Refused> {
     let bot = roster.bot(id).ok_or(missing("no such bot"))?;
     let thread = match body.get("threadId") {
         None if pinned && bot.threads().len() > 1 => {
@@ -1508,7 +1531,7 @@ fn asked_thread(roster: &Roster, id: &str, body: &Value, pinned: bool) -> Result
 /// What tells whether a card still waits (`liveCardKind` in packages/phone-protocol/src/live-approval.ts).
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct Card {
+struct Card {
     request_id: Option<IgnoredAny>,
     answered: Option<Value>,
     dismissed: Option<bool>,
@@ -1516,7 +1539,7 @@ pub(crate) struct Card {
 }
 
 impl Card {
-    pub(crate) fn open(&self) -> bool {
+    fn open(&self) -> bool {
         let answered = match &self.answered {
             Some(Value::String(answer)) => !answer.is_empty(),
             Some(Value::Bool(answered)) => *answered,

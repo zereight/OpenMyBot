@@ -259,7 +259,7 @@ fn instance(data: &Path, id: &str, entry: &Value) -> Value {
             "nativeImageInput": false,
             "effortLevels": EFFORTS,
             "modelVariants": false,
-            "queueing": false,
+            "queueing": true,
             "steerImages": false,
             "localComputerMcp": false,
             "approvalReview": false,

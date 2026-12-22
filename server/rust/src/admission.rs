@@ -161,7 +161,6 @@ pub struct Plan {
     /// What Pi is told before the person's words.
     pub preamble: Option<String>,
     pub held: Held,
-    pub most: Option<u64>,
     pub launch: Launch,
 }
 
@@ -431,7 +430,6 @@ pub fn plan(
         summary,
         rewound,
         held: Held::read(data)?,
-        most: config["threads"]["maxConcurrentPerBot"].as_u64(),
         launch: Launch {
             cli: entry["config"]["cli"].as_str().unwrap_or("pi").to_owned(),
             agent_dir: engine::agent_dir(data, instance, &environment)?,
@@ -506,17 +504,6 @@ mod tests {
             );
         }
         assert!(!sandboxed(|_| None));
-    }
-
-    #[test]
-    fn the_persons_limit_on_parallel_conversations_is_read() {
-        let mut limited = config();
-        limited["threads"] = json!({ "maxConcurrentPerBot": 2 });
-        let data = folder(&limited);
-        let extension = Some(Path::new(file!()));
-        let plan = plan(&data, extension, &bot(), "t", &[], None).unwrap();
-        assert_eq!(plan.most, Some(2));
-        std::fs::remove_dir_all(data).unwrap();
     }
 
     #[test]

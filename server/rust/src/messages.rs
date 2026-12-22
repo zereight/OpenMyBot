@@ -17,6 +17,7 @@ use serde_json::{Map, Value};
 
 use crate::cjk;
 use crate::fields::Fields;
+use crate::followups;
 use crate::peer;
 use crate::stored::Text;
 
@@ -249,42 +250,34 @@ impl Messages {
         self.read(thread, |read| read.one(id)?.map(Message::of).transpose())
     }
 
-    /// Adds a message under `parent` and stands the conversation on it (server/message-db.ts). Returns it as stored.
+    /// Adds a message under the one the conversation stands at. `waited` is its place in the queue, which it leaves.
+    pub fn append_next(
+        &self,
+        thread: &str,
+        mut message: Map<String, Value>,
+        waited: Option<&str>,
+    ) -> Result<Box<RawValue>, Error> {
+        self.write(|database| {
+            if let Some(waited) = waited {
+                followups::take(database, waited)?;
+            }
+            let read = Reading { database, thread };
+            let parent = match read.active_leaf()? {
+                Some(leaf) if read.rowid(&leaf)?.is_some() => Some(leaf),
+                _ => None,
+            };
+            message.insert("parentId".into(), parent.into());
+            add(database, thread, &message)
+        })
+    }
+
+    /// Adds a message under its own `parentId`.
     pub fn append(
         &self,
         thread: &str,
         message: &Map<String, Value>,
     ) -> Result<Box<RawValue>, Error> {
-        let json = serde_json::to_string(message)?;
-        let field = |name: &str| message.get(name).and_then(Value::as_str);
-        let id = field("id").expect("a new message has an id");
-        let text = field("text");
-        self.write(|database| {
-            database.execute(
-                "INSERT INTO messages (thread_id, id, at, role, kind, text, json, search_text)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                params![
-                    thread,
-                    id,
-                    message
-                        .get("at")
-                        .and_then(Value::as_u64)
-                        .map(|at| at as i64),
-                    field("role"),
-                    field("kind"),
-                    text,
-                    json,
-                    text.and_then(cjk::search_text),
-                ],
-            )?;
-            database.execute(
-                "INSERT INTO thread_state (thread_id, active_leaf_id) VALUES (?, ?)
-                 ON CONFLICT(thread_id) DO UPDATE SET active_leaf_id = excluded.active_leaf_id",
-                [thread, id],
-            )?;
-            Ok(())
-        })?;
-        Ok(RawValue::from_string(json)?)
+        self.write(|database| add(database, thread, message))
     }
 
     /// Sets one member of a stored message that none of the row's other columns repeats.
@@ -727,6 +720,39 @@ fn preview(string: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// Stores the message and stands the conversation on it (server/message-db.ts). Returns it as stored.
+fn add(
+    database: &Connection,
+    thread: &str,
+    message: &Map<String, Value>,
+) -> Result<Box<RawValue>, Error> {
+    let json = serde_json::to_string(message)?;
+    let field = |name: &str| message.get(name).and_then(Value::as_str);
+    let id = field("id").expect("a new message has an id");
+    let text = field("text");
+    let at = message.get("at").and_then(Value::as_u64);
+    database.execute(
+        "INSERT INTO messages (thread_id, id, at, role, kind, text, json, search_text)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        params![
+            thread,
+            id,
+            at.map(|at| at as i64),
+            field("role"),
+            field("kind"),
+            text,
+            json,
+            text.and_then(cjk::search_text),
+        ],
+    )?;
+    database.execute(
+        "INSERT INTO thread_state (thread_id, active_leaf_id) VALUES (?, ?)
+         ON CONFLICT(thread_id) DO UPDATE SET active_leaf_id = excluded.active_leaf_id",
+        [thread, id],
+    )?;
+    Ok(RawValue::from_string(json)?)
 }
 
 /// The memory files of a deleted bot the search knows (`deleteBotMemoryFiles` in server/message-db.ts).

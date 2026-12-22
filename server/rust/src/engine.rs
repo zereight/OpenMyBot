@@ -6,6 +6,9 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -35,11 +38,95 @@ pub struct Launch {
     pub limits: Limits,
 }
 
+const STEER_WAIT: Duration = Duration::from_secs(20);
+
 pub struct Pi {
     child: Child,
-    stdin: ChildStdin,
+    steering: Steering,
     stdout: BufReader<ChildStdout>,
     private: PathBuf,
+}
+
+/// Puts a message into the run while it goes on (`steer` in server/drivers/pi.ts).
+#[derive(Clone)]
+pub struct Steering(Arc<Line>);
+
+struct Line {
+    stdin: Mutex<ChildStdin>,
+    /// The messages put to this run and who waits to hear that pi took each; none before pi accepted the prompt, when
+    /// a message would start a run of its own, and none once the run is over.
+    asked: Mutex<Option<Vec<Option<Sender<bool>>>>>,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Steered {
+    Taken,
+    Refused,
+    /// Pi did not say: the words may be in the run, so they are never sent again.
+    Unknown,
+}
+
+impl Steering {
+    fn write(&self, frame: &Value) -> Result<(), String> {
+        let mut stdin = self.0.stdin.lock().unwrap_or_else(PoisonError::into_inner);
+        writeln!(stdin, "{frame}").map_err(|_| "pi stdin closed".to_owned())
+    }
+
+    fn asked(&self) -> MutexGuard<'_, Option<Vec<Option<Sender<bool>>>>> {
+        self.0.asked.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn send(&self, text: &str) -> Steered {
+        let (tell, told) = channel();
+        let at = {
+            let mut asked = self.asked();
+            let Some(asked) = asked.as_mut() else {
+                return Steered::Refused;
+            };
+            asked.push(Some(tell));
+            asked.len() - 1
+        };
+        let frame = json!({ "type": "steer", "id": format!("steer:{at}"), "message": text });
+        if self.write(&frame).is_err() {
+            return Steered::Refused;
+        }
+        match told.recv_timeout(STEER_WAIT) {
+            Ok(true) => Steered::Taken,
+            // Nobody left to tell: the run ended without taking it.
+            Ok(false) | Err(RecvTimeoutError::Disconnected) => Steered::Refused,
+            Err(RecvTimeoutError::Timeout) => Steered::Unknown,
+        }
+    }
+
+    fn open(&self) {
+        self.asked().get_or_insert_default();
+    }
+
+    fn answered(&self, frame: &Value) {
+        let id = frame["id"]
+            .as_str()
+            .and_then(|id| id.strip_prefix("steer:"));
+        let at = id.and_then(|at| at.parse::<usize>().ok());
+        let mut asked = self.asked();
+        let waiting = at.and_then(|at| asked.as_mut()?.get_mut(at)?.take());
+        if let Some(waiting) = waiting {
+            let _ = waiting.send(frame["success"] == true);
+        }
+    }
+
+    /// Whether the run may end here. With a message put to it, only pi knows that nothing is left to do.
+    fn may_end(&self) -> bool {
+        let mut asked = self.asked();
+        let none = asked.as_ref().is_none_or(Vec::is_empty);
+        if none {
+            *asked = None;
+        }
+        none
+    }
+
+    fn close(&self) {
+        *self.asked() = None;
+    }
 }
 
 pub enum Said<'a> {
@@ -178,7 +265,10 @@ impl Launch {
             .spawn()
             .map_err(failed)?;
         Ok(Pi {
-            stdin: child.stdin.take().expect("stdin was piped"),
+            steering: Steering(Arc::new(Line {
+                stdin: Mutex::new(child.stdin.take().expect("stdin was piped")),
+                asked: Mutex::new(None),
+            })),
             stdout: BufReader::new(child.stdout.take().expect("stdout was piped")),
             child,
             private,
@@ -225,7 +315,11 @@ impl Pi {
     }
 
     fn send(&mut self, frame: &Value) -> Result<(), String> {
-        writeln!(self.stdin, "{frame}").map_err(|_| "pi stdin closed".to_owned())
+        self.steering.write(frame)
+    }
+
+    pub fn steering(&self) -> Steering {
+        self.steering.clone()
     }
 
     fn next(&mut self) -> Result<Value, String> {
@@ -295,6 +389,16 @@ impl Pi {
     pub fn prompt(
         &mut self,
         text: &str,
+        said: impl FnMut(Said<'_>) -> Result<(), String>,
+    ) -> Result<Usage, String> {
+        let done = self.run(text, said);
+        self.steering.close();
+        done
+    }
+
+    fn run(
+        &mut self,
+        text: &str,
         mut said: impl FnMut(Said<'_>) -> Result<(), String>,
     ) -> Result<Usage, String> {
         self.send(&json!({ "type": "prompt", "message": text }))?;
@@ -306,6 +410,8 @@ impl Pi {
                 "response" if frame["command"] == "prompt" && frame["success"] == false => {
                     return Err("pi refused the prompt".into());
                 }
+                "response" if frame["command"] == "prompt" => self.steering.open(),
+                "response" if frame["command"] == "steer" => self.steering.answered(&frame),
                 "prompt_result" if frame["agentInvoked"] == false => {
                     let why = frame["error"]["message"].as_str();
                     return Err(why.unwrap_or("pi did not start the turn").to_owned());
@@ -354,7 +460,13 @@ impl Pi {
                     answer.insert("cancelled".into(), true.into());
                     self.send(&Value::Object(answer))?;
                 }
-                "agent_end" if frame["isTerminal"] != false && frame["willRetry"] != true => break,
+                "agent_end"
+                    if frame["isTerminal"] != false
+                        && frame["willRetry"] != true
+                        && self.steering.may_end() =>
+                {
+                    break;
+                }
                 "agent_settled" => break,
                 _ => {}
             }
