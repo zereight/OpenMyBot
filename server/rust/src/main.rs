@@ -24,6 +24,7 @@ mod peer;
 mod pi_app;
 mod programs;
 mod prompt;
+mod questions;
 mod reactions;
 mod replies;
 mod reply;

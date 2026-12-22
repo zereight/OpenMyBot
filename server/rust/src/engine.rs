@@ -10,7 +10,7 @@ use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::limits::Limits;
@@ -72,6 +72,14 @@ impl Steering {
     fn write(&self, frame: &Value) -> Result<(), String> {
         let mut stdin = self.0.stdin.lock().unwrap_or_else(PoisonError::into_inner);
         writeln!(stdin, "{frame}").map_err(|_| "pi stdin closed".to_owned())
+    }
+
+    /// Tells pi what the owner answered to the request; `None` closes it unanswered.
+    pub fn answer(&self, request: &str, answer: Option<(&str, Value)>) -> Result<(), String> {
+        let (name, value) = answer.unwrap_or(("cancelled", true.into()));
+        let mut frame = json!({ "type": "extension_ui_response", "id": request });
+        frame[name] = value;
+        self.write(&frame)
     }
 
     fn asked(&self) -> MutexGuard<'_, Option<Vec<Option<Sender<bool>>>>> {
@@ -142,6 +150,11 @@ pub enum Said<'a> {
         call: &'a str,
         ok: bool,
         result: Option<&'a Value>,
+    },
+    /// Pi waits until it is told an answer to `request` (`Steering::answer`).
+    Asked {
+        request: &'a str,
+        frame: &'a Value,
     },
 }
 
@@ -463,11 +476,10 @@ impl Pi {
                         Some("select" | "confirm" | "input")
                     ) =>
                 {
-                    let mut answer = Map::new();
-                    answer.insert("type".into(), "extension_ui_response".into());
-                    answer.insert("id".into(), frame["id"].clone());
-                    answer.insert("cancelled".into(), true.into());
-                    self.send(&Value::Object(answer))?;
+                    said(Said::Asked {
+                        request: frame["id"].as_str().unwrap_or_default(),
+                        frame: &frame,
+                    })?;
                 }
                 "agent_end"
                     if frame["isTerminal"] != false

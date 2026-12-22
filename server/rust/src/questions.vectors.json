@@ -1,0 +1,71 @@
+{
+ "answers": [
+  {
+   "question": "Which?",
+   "message": "The user answered your questions.\n\nQ: Which?\nA: a",
+   "read": "a"
+  },
+  {
+   "question": "Which?",
+   "message": "  just words ",
+   "read": "just words"
+  },
+  {
+   "question": "Which?",
+   "message": "The user answered your questions.\n\nQ: Other?\nA: a",
+   "read": null
+  },
+  {
+   "question": "Which?",
+   "message": "The user answered your questions.\n\nQ: Which?\nA:  \n\nQ: x\nA: y",
+   "read": null
+  },
+  {
+   "question": "Which?",
+   "message": "The user answered your questions.\n\nQ: Which?\nA: one\n\ntwo\n\nQ: Which?\nA: last",
+   "read": "last"
+  },
+  {
+   "question": "Which?",
+   "message": "The user answered your questions.\n\nAnswers (JSON):\n[[\"Which?\",\"a\\nb \"],[\"x\",\"y\"]]",
+   "read": "a\nb "
+  },
+  {
+   "question": "Which?",
+   "message": "The user answered your questions.\n\nAnswers (JSON):\n[[\"Which?\",\" \"]]",
+   "read": null
+  },
+  {
+   "question": "Which?",
+   "message": "The user answered your questions.\n\nAnswers (JSON):\nbroken",
+   "read": null
+  },
+  {
+   "question": "두 줄?",
+   "message": "The user answered your questions.\n\nQ: 두 줄?\nA: 네",
+   "read": "네"
+  },
+  {
+   "question": "Which?",
+   "message": "   ",
+   "read": null
+  }
+ ],
+ "typed": [
+  {
+   "question": "Which?",
+   "words": "a",
+   "sent": "The user answered your questions.\n\nQ: Which?\nA: a"
+  },
+  {
+   "question": "Which?",
+   "words": " a\nb ",
+   "sent": "The user answered your questions.\n\nAnswers (JSON):\n[[\"Which?\",\"a\\nb\"]]"
+  },
+  {
+   "question": "Two\nlines?",
+   "words": "a",
+   "sent": "The user answered your questions.\n\nAnswers (JSON):\n[[\"Two\\nlines?\",\"a\"]]"
+  }
+ ]
+}

@@ -506,6 +506,9 @@ pub fn playbooks(text: &str, bot: &Value) -> String {
     )
 }
 
+/// `JUST_DO_IT_PROMPT` in server/system-prompt.ts, without the places a turn here cannot look.
+pub const JUST_DO_IT: &str = " Full access is on: do not stop to ask the person to confirm a step or choose between options. Find out from what you know, the files here and the web; take sensible defaults for the rest, carry on, and say in one line what you chose. Ask only for what only they can do: a sign-in, payment, secret or account of theirs. If they ask (here or in your instructions) that you check with them first, ask clarifying questions or not assume, do that instead: ask everything in one message and wait for their answers before starting.";
+
 /// In place of Node's order to hand work to the teammates the person named, which takes tools Pi has not got here.
 pub fn out_of_reach(named: &[String]) -> String {
     if named.is_empty() {

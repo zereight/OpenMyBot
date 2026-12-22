@@ -9,7 +9,7 @@ use std::thread;
 use std::time::Duration;
 
 use hyper::StatusCode;
-use omb_gate::json::is_js_space;
+use omb_gate::json::{cut_at, is_js_space};
 use serde_json::value::RawValue;
 use serde_json::{Map, Value, json};
 
@@ -20,6 +20,7 @@ use crate::followups::{self, Waiting};
 use crate::history;
 use crate::messages::Error;
 use crate::prompt;
+use crate::questions::{self, Question};
 use crate::replies;
 use crate::reply::{self, Reply};
 use crate::roster::{Ended, Roster};
@@ -30,6 +31,16 @@ use crate::stored;
 use crate::tool_text;
 
 const GRACE: Duration = Duration::from_secs(5);
+const CARD_SETTLE: u64 = 1_500;
+/// `QUESTION_DISMISS_MESSAGE` in packages/phone-protocol/src/ask-question.ts.
+const DISMISSED: &str =
+    "The user closed this question without answering. Use your best judgment and continue.";
+
+/// A question on the screen.
+struct Shown {
+    request: String,
+    card: String,
+}
 
 #[derive(Default)]
 pub struct Turns(Mutex<State>);
@@ -43,6 +54,13 @@ struct State {
     closing: bool,
 }
 
+struct Ask {
+    /// The card that shows it.
+    card: String,
+    at: u64,
+    question: Question,
+}
+
 #[derive(Default)]
 struct Running {
     bot: String,
@@ -50,6 +68,9 @@ struct Running {
     /// The engine's process, only while it has not been waited for.
     pid: Option<u32>,
     steering: Option<Steering>,
+    instance: String,
+    /// The questions it waits for the owner's answer to, by what pi calls each.
+    asks: HashMap<String, Ask>,
     stopped: bool,
 }
 
@@ -151,6 +172,8 @@ struct Sent {
     answers: Option<Value>,
     mentions: Option<Value>,
     follow_up: FollowUp,
+    /// An answer to a question whose turn is over.
+    late: bool,
 }
 
 impl Sent {
@@ -212,6 +235,7 @@ impl Sent {
             answers: answers.filter(|id| !id.is_null() && **id != "").cloned(),
             mentions: mentions.cloned(),
             follow_up,
+            late: false,
         })
     }
 
@@ -302,30 +326,43 @@ impl Server {
     ) -> Result<Reply, Refused> {
         let sent = Sent::read(body)?;
         let thread = asked_thread(&self.held_roster(), id, body, pinned)?;
-        let gate = self.turns.gate(&thread);
+        self.deliver(id, &thread, &sent)
+    }
+
+    fn deliver(self: &Arc<Self>, id: &str, thread: &str, sent: &Sent) -> Result<Reply, Refused> {
+        let gate = self.turns.gate(thread);
         let _alone = gate.lock().unwrap_or_else(PoisonError::into_inner);
         let mut refused_steer = false;
         loop {
             let mut roster = self.held_roster();
-            if roster.bot(id).and_then(|bot| bot.has(&thread)).is_none() {
+            if roster.bot(id).and_then(|bot| bot.has(thread)).is_none() {
                 return Err(refused(
                     StatusCode::CONFLICT,
                     "the target task no longer exists",
                 ));
             }
-            let earlier = self.earlier(&thread)?;
-            if let Some(known) = self.already_sent(id, &thread, &sent, &earlier.messages)? {
+            let earlier = self.earlier(thread)?;
+            if let Some(known) = self.already_sent(id, thread, sent, &earlier.messages)? {
                 return Ok(known);
             }
-            let target = answered(&earlier.messages, sent.answers.as_ref())?;
-            let Some(steering) = self.turns.steering(&thread) else {
+            let target = if sent.late {
+                let question = named(&earlier.messages, sent.answers.as_ref());
+                if question.is_none_or(|question| settled(&question["card"])) {
+                    let why = "this question has already been answered";
+                    return Err(refused(StatusCode::CONFLICT, why));
+                }
+                question
+            } else {
+                answered(&earlier.messages, sent.answers.as_ref())?
+            };
+            let Some(steering) = self.turns.steering(thread) else {
                 let behind = self.waiting()?;
                 let behind = behind
                     .iter()
                     .any(|one| one.thread == thread && one.is_owners());
                 if behind || self.at_limit(id)? {
                     let reason = (!behind).then_some("capacity");
-                    let reply = self.queue(id, &thread, &sent, target, reason)?;
+                    let reply = self.queue(id, thread, sent, target, reason)?;
                     drop(roster);
                     if behind {
                         let server = self.clone();
@@ -341,21 +378,35 @@ impl Server {
                     mentions: sent.mentions.as_ref(),
                     waited: None,
                 };
-                let stored = self.start(&mut roster, id, &thread, &line, earlier)?;
-                return Ok(accepted(&thread, &stored));
+                let stored = self.start(&mut roster, id, thread, &line, earlier)?;
+                return Ok(accepted(thread, &stored));
             };
-            if followups::is_stop(&sent.text) {
-                let stored = self.tell_line(&thread, sent.row(target), None)?;
+            if followups::is_stop(&sent.text) && !sent.late {
+                let stored = self.tell_line(thread, sent.row(target), None)?;
                 drop(roster);
-                self.interrupt(&thread, None);
-                return Ok(accepted(&thread, &stored));
+                self.interrupt(thread, None);
+                return Ok(accepted(thread, &stored));
+            }
+            if let Some(card) = self.asked_by_now(thread, sent) {
+                let question = named(&earlier.messages, Some(&card.card.into()));
+                let words = question.map(|question| {
+                    let words = questions::typed(&question["card"], &sent.text);
+                    (question, words)
+                });
+                if let Some((question, words)) = words
+                    && self.tell_answer(&mut roster, thread, &card.request, "answer", &words)?
+                {
+                    let row = sent.row(Some(question));
+                    let stored = self.tell_line(thread, row, None)?;
+                    return Ok(accepted(thread, &stored));
+                }
             }
             let steering = steering.filter(|_| sent.follow_up == FollowUp::Steer && !refused_steer);
             let Some(steering) = steering else {
-                let reply = self.queue(id, &thread, &sent, target, None)?;
+                let reply = self.queue(id, thread, sent, target, None)?;
                 drop(roster);
                 if sent.follow_up == FollowUp::Restart {
-                    self.interrupt(&thread, None);
+                    self.interrupt(thread, None);
                 }
                 return Ok(reply);
             };
@@ -372,12 +423,12 @@ impl Server {
                 continue;
             }
             let mut roster = self.held_roster();
-            if steered == Steered::Taken && !self.turns.is_running(&thread) {
+            if steered == Steered::Taken && !self.turns.is_running(thread) {
                 let why = "the running turn ended before the steered message could be recorded";
                 return Err(refused(StatusCode::CONFLICT, why));
             }
             row.insert("steered".into(), true.into());
-            let stored = self.steered(&mut roster, id, &thread, row, None)?;
+            let stored = self.steered(&mut roster, id, thread, row, None)?;
             let body =
                 json!({ "ok": true, "steered": true, "threadId": thread, "message": stored });
             return Ok(reply::json(StatusCode::ACCEPTED, &body));
@@ -415,13 +466,19 @@ impl Server {
         };
         let same = |text: &str, answers: Option<&Value>| {
             let answers = answers.and_then(Value::as_str);
-            let same =
-                text == sent.text && answers == sent.answers.as_ref().and_then(Value::as_str);
+            let card = answers.is_some_and(|id| {
+                let question = messages.iter().find(|one| one["id"] == *id);
+                question.is_some_and(|one| !one["card"]["requestId"].is_null())
+            });
+            let said = sent.answers.as_ref().and_then(Value::as_str);
+            let same = text == sent.text && (answers == said || (card && said.is_none()));
             same.then_some(()).ok_or_else(|| {
-                refused(
-                    StatusCode::CONFLICT,
-                    "sendId already belongs to another message",
-                )
+                let why = if sent.late {
+                    "this question already has a different recorded answer"
+                } else {
+                    "sendId already belongs to another message"
+                };
+                refused(StatusCode::CONFLICT, why)
             })
         };
         if let Some(message) = messages.iter().find(|one| one["sendId"] == **send) {
@@ -697,7 +754,7 @@ impl Server {
         let read = commands::expand(line.text, &files);
         let words = match line.words {
             Some(words) if read == line.text => words.to_owned(),
-            _ => match answered(&earlier.messages, line.answers)? {
+            _ => match named(&earlier.messages, line.answers) {
                 Some(target) => replies::prompt(&read, target, &plan.person),
                 None => read,
             },
@@ -732,6 +789,7 @@ impl Server {
         let running = Running {
             bot: turn.bot.clone(),
             turn: turn.id.clone(),
+            instance: turn.plan.instance.clone(),
             ..Running::default()
         };
         self.turns
@@ -797,18 +855,19 @@ impl Server {
     }
 
     fn runtime(&self, turn: &Turn, kind: &str, more: Value) {
+        self.runtime_of(&turn.plan.instance, &turn.thread, &turn.id, kind, more);
+    }
+
+    fn runtime_of(&self, instance: &str, thread: &str, turn: &str, kind: &str, more: Value) {
         let mut event = Map::new();
         static EVENTS: AtomicU64 = AtomicU64::new(0);
         let number = EVENTS.fetch_add(1, Ordering::Relaxed);
         let id = format!("ev-{}-{number}", now() as u64);
         event.insert("eventId".into(), id.into());
         event.insert("provider".into(), "piAgent".into());
-        event.insert(
-            "providerInstanceId".into(),
-            turn.plan.instance.as_str().into(),
-        );
-        event.insert("threadId".into(), turn.thread.as_str().into());
-        event.insert("turnId".into(), turn.id.as_str().into());
+        event.insert("providerInstanceId".into(), instance.into());
+        event.insert("threadId".into(), thread.into());
+        event.insert("turnId".into(), turn.into());
         event.insert("createdAt".into(), iso(now()).into());
         event.insert("type".into(), kind.into());
         if let Value::Object(more) = more {
@@ -947,8 +1006,365 @@ impl Server {
                     self.mark(&turn.thread, &id, &[("tool", tool.into())])?;
                 }
             }
+            Said::Asked { request, frame } => {
+                self.keep_words(turn, heard)?;
+                match Question::of(frame, &turn.plan.held) {
+                    Some(question) => self.show_question(turn, request, question)?,
+                    None => self.approve(turn, request, frame)?,
+                }
+            }
         }
         Ok(())
+    }
+
+    /// At full access, the one level that runs here, nothing pi may do waits for the owner.
+    fn approve(&self, turn: &Turn, request: &str, frame: &Value) -> Result<(), Error> {
+        let steering = self.turns.steering(&turn.thread).flatten();
+        let yes = Some(("confirmed", true.into()));
+        if steering.is_some_and(|steering| steering.answer(request, yes).is_ok()) {
+            let tool = frame["title"].as_str().unwrap_or("pi");
+            let tool = turn.plan.held.redact(cut_at(tool, 120));
+            let mut message = row("bot", "activity", None);
+            let name = format!("approved {tool} (full access): {tool}");
+            message.insert("tool".into(), json!({ "name": name, "ok": true }));
+            self.tell_line(&turn.thread, message, None)?;
+        }
+        Ok(())
+    }
+
+    fn show_question(&self, turn: &Turn, request: &str, question: Question) -> Result<(), Error> {
+        let (options, questions) = (json!(question.labels()), question.questions());
+        let mut event = json!({
+            "requestId": request,
+            "requestType": "question",
+            "tool": question.text,
+            "summary": question.text,
+        });
+        let mut card = json!({
+            "title": "Your bot has a question",
+            "subtitle": question.text,
+            "options": options,
+            "requestId": request,
+            "requestType": "question",
+        });
+        if let Some(questions) = questions {
+            card["questionRequest"] = json!({ "version": 1, "questions": questions });
+            event["choices"] = options;
+            event["questions"] = questions;
+        }
+        let mut message = row("bot", "options", None);
+        message.insert("card".into(), card);
+        let mut roster = self.held_roster();
+        {
+            let mut state = self.turns.state();
+            let running = state.running.get_mut(&turn.thread);
+            let running = running.expect("a turn stays listed until it settles");
+            let ask = Ask {
+                card: message["id"].as_str().expect("a row has an id").to_owned(),
+                at: message["at"].as_u64().expect("a row has a time"),
+                question,
+            };
+            running.asks.insert(request.to_owned(), ask);
+        }
+        self.runtime(turn, "request.opened", event);
+        self.tell_line(&turn.thread, message, None)?;
+        roster.ask(&turn.bot, &turn.thread, true);
+        let bot = roster.bot(&turn.bot).expect("a bot at work is not deleted");
+        self.tell_thread(bot, &turn.thread)
+    }
+
+    /// The one question the turn waits on, when the owner's words answer it as a tap on the card would (`typed` in
+    /// server/host/ask-cards.ts). One that opened while they typed is not what they answer.
+    fn asked_by_now(&self, thread: &str, sent: &Sent) -> Option<Shown> {
+        let attached = ["<attached-image", "<attached-file"];
+        if sent.late || sent.answers.is_some() || attached.iter().any(|tag| sent.text.contains(tag))
+        {
+            return None;
+        }
+        let state = self.turns.state();
+        let asks = &state.running.get(thread)?.asks;
+        let (request, ask) = asks.iter().next().filter(|_| asks.len() == 1)?;
+        (now() as u64 >= ask.at + CARD_SETTLE).then(|| Shown {
+            request: request.clone(),
+            card: ask.card.clone(),
+        })
+    }
+
+    /// Tells the running turn what the owner said to its question. False where no turn waits for it.
+    fn tell_answer(
+        &self,
+        roster: &mut Roster,
+        thread: &str,
+        request: &str,
+        behavior: &str,
+        words: &str,
+    ) -> Result<bool, Error> {
+        let (ask, steering, bot, instance, turn, more) = {
+            let mut state = self.turns.state();
+            let Some(running) = state.running.get_mut(thread) else {
+                return Ok(false);
+            };
+            let steering = running.steering.clone().filter(|_| !running.stopped);
+            let (Some(steering), Some(ask)) = (steering, running.asks.remove(request)) else {
+                return Ok(false);
+            };
+            let of = (running.bot.clone(), running.instance.clone());
+            let more = !running.asks.is_empty();
+            (ask, steering, of.0, of.1, running.turn.clone(), more)
+        };
+        let told = if behavior == "deny" {
+            None
+        } else {
+            ask.question.told(words)
+        };
+        let told = told.map(|told| ("value", told.into()));
+        if steering.answer(request, told).is_err() {
+            return Ok(false);
+        }
+        self.runtime_of(
+            &instance,
+            thread,
+            &turn,
+            "request.resolved",
+            json!({ "requestId": request, "behavior": behavior, "source": "user" }),
+        );
+        let said = Some(words).filter(|words| behavior == "answer" && !words.is_empty());
+        self.settle_card(thread, &ask.card, behavior, said)?;
+        roster.ask(&bot, thread, more);
+        self.tell_thread(
+            roster.bot(&bot).expect("a bot at work is not deleted"),
+            thread,
+        )?;
+        Ok(true)
+    }
+
+    fn settle_card(
+        &self,
+        thread: &str,
+        id: &str,
+        answered: &str,
+        words: Option<&str>,
+    ) -> Result<(), Error> {
+        let Some(message) = self.messages.message(thread, id)? else {
+            return Ok(());
+        };
+        let message: Value = stored::lossy(&message)?;
+        let mut card = message["card"].clone();
+        if let Some(card) = card.as_object_mut() {
+            card.insert("answeredBy".into(), json!({ "kind": "loopback" }));
+            card.insert("answered".into(), answered.into());
+            card.insert("dismissed".into(), false.into());
+            if let Some(words) = words {
+                card.insert("answeredText".into(), words.into());
+            }
+        }
+        self.mark(thread, id, &[("card", card)])
+    }
+
+    /// The owner answers a card (`respond` in server/routes/bot-messages.ts).
+    pub(crate) fn respond(self: &Arc<Self>, thread: &str, body: &Value) -> Result<Reply, Refused> {
+        let behavior = body["behavior"].as_str().unwrap_or_default();
+        if !["allow", "deny", "answer"].contains(&behavior) {
+            let why = "behavior must be allow, deny, or answer";
+            return Err(refused(StatusCode::BAD_REQUEST, why));
+        }
+        let request = body["requestId"].as_str().unwrap_or_default();
+        let earlier = self.earlier(thread)?;
+        let find = |messages: &[Value]| {
+            let asked = messages
+                .iter()
+                .find(|one| one["card"]["requestId"] == *request);
+            asked.cloned().filter(|_| !request.is_empty())
+        };
+        let pending = find(&earlier.messages);
+        let owner = self.roster().owner(thread).map(|bot| bot.id().to_owned());
+        let Some(owner) = owner else {
+            if pending.is_none() {
+                let why = "nothing is waiting on an answer in this conversation";
+                return Err(refused(StatusCode::NOT_FOUND, why));
+            }
+            let why = "answering a card in a room is not ported to omb-server";
+            return Err(refused(StatusCode::NOT_IMPLEMENTED, why));
+        };
+        // The copy an automation left in a chat is answered where the question was asked.
+        let line = pending.as_ref().map(|pending| &pending["automation"]);
+        let origin = line.filter(|line| !line["copyOf"].is_null());
+        if let Some(origin) = origin.and_then(|line| line["executionThreadId"].as_str())
+            && origin != thread
+            && self.roster().owner(origin).is_some()
+        {
+            let reply = self.respond(origin, body)?;
+            let copy = pending.as_ref().expect("a copy was found");
+            if let Some(asked) = find(&self.earlier(origin)?.messages)
+                && settled(&asked["card"])
+            {
+                let mut line = copy["automation"].clone();
+                if let Some(line) = line.as_object_mut() {
+                    line.shift_remove("needsYou");
+                }
+                let id = copy["id"].as_str().expect("a row has an id");
+                self.mark(
+                    thread,
+                    id,
+                    &[("card", asked["card"].clone()), ("automation", line)],
+                )?;
+            }
+            return Ok(reply);
+        }
+        let card = pending
+            .as_ref()
+            .map_or(&Value::Null, |pending| &pending["card"]);
+        if questions::is_proposal(card) {
+            let why = "a card that asks to change something is not ported to omb-server";
+            return Err(refused(StatusCode::NOT_IMPLEMENTED, why));
+        }
+        let words = body["message"].as_str().unwrap_or_default();
+        let id = pending.as_ref().and_then(|pending| pending["id"].as_str());
+        let stays = !card.is_null() && questions::stays_open(card);
+        if stays && (body["dismiss"] == true || words == DISMISSED) {
+            if card["answered"] != "answer" || card["dismissed"] == true {
+                let why = "answer this question before dismissing it";
+                return Err(refused(StatusCode::CONFLICT, why));
+            }
+            let mut card = card.clone();
+            card["dismissed"] = true.into();
+            self.mark(thread, id.expect("the card was found"), &[("card", card)])?;
+            return Ok(reply::json(
+                StatusCode::OK,
+                &json!({ "ok": true, "dismissed": true }),
+            ));
+        }
+        let outcome = |outcome: &str| {
+            let body = json!({ "ok": true, "outcome": outcome });
+            Ok(reply::json(StatusCode::OK, &body))
+        };
+        let answered = {
+            let gate = self.turns.gate(thread);
+            let _alone = gate.lock().unwrap_or_else(PoisonError::into_inner);
+            self.tell_answer(&mut self.held_roster(), thread, request, behavior, words)?
+        };
+        if answered {
+            return outcome(match behavior {
+                "allow" => "allowed-once",
+                "deny" => "rejected",
+                _ => "answered",
+            });
+        }
+        if stays && behavior == "answer" {
+            let id = id.expect("the card was found");
+            return self.answer_late(&owner, thread, request, id, words);
+        }
+        if !stays && settled(card) {
+            return outcome("unavailable");
+        }
+        if !stays {
+            if let Some(id) = id {
+                let mut card = card.clone();
+                card["answered"] = "unavailable".into();
+                card["dismissed"] = true.into();
+                self.mark(thread, id, &[("card", card)])?;
+            }
+            let mut message = row("bot", "activity", None);
+            let why = "Couldn't deliver that answer — the request is no longer open, so the action was not run";
+            message.insert("tool".into(), json!({ "name": why, "ok": false }));
+            self.tell_line(thread, message, None)?;
+        }
+        outcome("unavailable")
+    }
+
+    /// The turn that asked is over, so the answer is the owner's next message (`deliverLateQuestionAnswer` in
+    /// server/person-replies.ts).
+    fn answer_late(
+        self: &Arc<Self>,
+        bot: &str,
+        thread: &str,
+        request: &str,
+        card: &str,
+        words: &str,
+    ) -> Result<Reply, Refused> {
+        let words = words.trim_matches(is_js_space);
+        if words.is_empty() {
+            let why = "a question answer is required";
+            return Err(refused(StatusCode::BAD_REQUEST, why));
+        }
+        let key = engine::digest(format!("{thread}:{request}"));
+        let sent = Sent {
+            text: words.to_owned(),
+            send_id: Some(format!("late-question-{}", &key[..32])),
+            answers: Some(card.into()),
+            mentions: None,
+            follow_up: FollowUp::Queue,
+            late: true,
+        };
+        self.deliver(bot, thread, &sent)?;
+        let waiting = self.waiting()?;
+        let queued = waiting
+            .iter()
+            .any(|one| one.send_id() == sent.send_id.as_deref());
+        let asked = self.messages.message(thread, card)?;
+        let asked: Value = asked
+            .map_or(Ok(Value::Null), |asked| stored::lossy(&asked))
+            .map_err(Error::Json)?;
+        if !settled(&asked["card"]) {
+            self.settle_card(thread, card, "answer", Some(words))?;
+        }
+        let mut body = json!({ "ok": true, "outcome": "answered", "late": true });
+        if queued {
+            body["queued"] = true.into();
+        }
+        Ok(reply::json(StatusCode::OK, &body))
+    }
+
+    /// A card nobody waits on, such as a new bot's first question.
+    pub(crate) fn put_away_card(
+        &self,
+        thread: &str,
+        id: &str,
+        body: &Value,
+    ) -> Result<Reply, Refused> {
+        let wrong = |why: &str| Err(refused(StatusCode::BAD_REQUEST, why));
+        let Some(asked) = body.as_object() else {
+            return wrong("body must be a JSON object");
+        };
+        let message = self.messages.message(thread, id)?;
+        let message: Value = message
+            .map_or(Ok(Value::Null), |one| stored::lossy(&one))
+            .map_err(Error::Json)?;
+        let mut card = message["card"].clone();
+        if card.is_null() {
+            return Err(refused(StatusCode::NOT_FOUND, "no such card"));
+        }
+        if !card["requestId"].is_null() {
+            let why = "request cards must be answered through the approval endpoint";
+            return Err(refused(StatusCode::CONFLICT, why));
+        }
+        let known = ["answered", "dismissed", "threadId"];
+        if asked.keys().any(|key| !known.contains(&key.as_str())) {
+            return wrong("only answered and dismissed may be changed");
+        }
+        if asked
+            .get("answered")
+            .is_some_and(|answered| !answered.is_string())
+        {
+            return wrong("answered must be a string");
+        }
+        if asked
+            .get("dismissed")
+            .is_some_and(|dismissed| !dismissed.is_boolean())
+        {
+            return wrong("dismissed must be true or false");
+        }
+        for name in ["answered", "dismissed"] {
+            if let Some(value) = asked.get(name) {
+                card[name] = value.clone();
+            }
+        }
+        self.mark(thread, id, &[("card", card)])?;
+        let shown = self.messages.one(thread, id)?.expect("it was just marked");
+        Ok(reply::json(
+            StatusCode::OK,
+            &json!({ "message": shown.shown }),
+        ))
     }
 
     /// Stores the words said so far as a message of their own.
@@ -1010,6 +1426,13 @@ impl Server {
             message.insert("turnSucceeded".into(), succeeded.into());
             self.tell_line(thread, message, None)?;
         }
+        if stopped {
+            let mut message = row("bot", "activity", None);
+            let tool = json!({ "name": "stopped: You stopped this.", "ok": true });
+            message.insert("tool".into(), tool);
+            message.insert("turnId".into(), turn.id.as_str().into());
+            self.tell_line(thread, message, None)?;
+        }
         self.mark(thread, &turn.asked, &[("requestPending", false.into())])?;
         let usage = outcome
             .as_ref()
@@ -1023,8 +1446,11 @@ impl Server {
             rewind_over: turn.plan.rewound && succeeded,
         };
         let saved = roster.end_turn(&self.data, &turn.bot, thread, &ended);
-        self.turns.state().running.remove(thread);
+        let over = self.turns.state().running.remove(thread);
         saved?;
+        if over.is_some_and(|over| !over.asks.is_empty()) {
+            roster.ask(&turn.bot, thread, true);
+        }
         let stop = match (stopped, &outcome) {
             (true, _) => "cancelled",
             (false, Ok(_)) => "end_turn",
@@ -1040,6 +1466,19 @@ impl Server {
             thread,
         )
     }
+}
+
+fn named<'a>(messages: &'a [Value], id: Option<&Value>) -> Option<&'a Value> {
+    let id = id?.as_str()?;
+    messages.iter().find(|message| message["id"] == *id)
+}
+
+/// Whether the owner has dealt with the card. What a bot answered in their place is still theirs to answer.
+fn settled(card: &Value) -> bool {
+    let answered = card["answered"]
+        .as_str()
+        .is_some_and(|said| !said.is_empty());
+    (answered && card["answeredBy"]["kind"] != "bot") || card["dismissed"] == true
 }
 
 /// The message the owner answers (`replyTargetIn` in server/replies.ts).

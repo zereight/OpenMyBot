@@ -178,7 +178,10 @@ pub fn of(data: &Path, bot: &Value) -> Result<Limits, String> {
     let mut config = Map::new();
     config.insert("mcpServers".into(), json!({}));
     config.insert("approvalMode".into(), "full".into());
-    config.insert("askUser".into(), false.into());
+    let asks = scope
+        .as_ref()
+        .is_none_or(|(scope, _)| scope.allows("ask_user"));
+    config.insert("askUser".into(), asks.into());
     let args = scope
         .as_ref()
         .map_or_else(Vec::new, |(scope, _)| scope.args());

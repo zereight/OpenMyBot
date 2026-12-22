@@ -411,6 +411,7 @@ pub fn plan(
     system.push_str(&prompt::about_the_user(about));
     system.push_str(prompt::WHO_IS_SPEAKING);
     system.push_str(&prompt::tools_off(&bot["toolsOff"]));
+    system.push_str(prompt::JUST_DO_IT);
     system.push_str(&prompt::keeping_memory(&folder));
     system.push_str(prompt::REPLY_HABITS);
     let section = bot["section"].as_str().unwrap_or_default();

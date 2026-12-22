@@ -118,7 +118,7 @@ impl Server {
         reply
     }
 
-    fn roster(&self) -> RwLockReadGuard<'_, Roster> {
+    pub(crate) fn roster(&self) -> RwLockReadGuard<'_, Roster> {
         self.roster.read().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -288,11 +288,23 @@ impl Server {
             Change::SteerQueued(bot, queued) => {
                 return self.steer_queued(bot, queued, body, pinned);
             }
+            Change::Respond(thread) => return self.respond(thread, body),
+            Change::RespondIn(bot) => {
+                let thread = asked_thread(&self.roster(), bot, body, pinned)?;
+                return self.respond(&thread, body);
+            }
             _ => {}
         }
         let mut roster = self.roster.write().unwrap_or_else(PoisonError::into_inner);
         match change {
-            Change::Send(_) | Change::SteerQueued(..) => unreachable!("answered above"),
+            Change::Send(_)
+            | Change::SteerQueued(..)
+            | Change::Respond(_)
+            | Change::RespondIn(_) => unreachable!("answered above"),
+            Change::PutAwayCard(bot, card) => {
+                let thread = asked_thread(&roster, bot, body, pinned)?;
+                self.put_away_card(&thread, card, body)
+            }
             Change::CancelQueued(bot, queued) => {
                 let thread = asked_thread(&roster, bot, body, pinned)?;
                 self.cancel_queued(bot, &thread, queued)
@@ -1429,6 +1441,10 @@ enum Change {
         seen: bool,
     },
     EditThread(String, String),
+    /// To a card of a conversation, or of a bot's.
+    Respond(String),
+    RespondIn(String),
+    PutAwayCard(String, String),
     CancelQueued(String, String),
     SteerQueued(String, String),
     DeleteBot(String),
@@ -1446,6 +1462,11 @@ impl Change {
             && let ["bots", bot, "tasks", thread] = parts[..]
         {
             return Some(Self::EditThread(word(bot)?, word(thread)?));
+        }
+        if method == Method::PATCH
+            && let ["bots", bot, "cards", card] = parts[..]
+        {
+            return Some(Self::PutAwayCard(word(bot)?, word(card)?));
         }
         if [Method::PUT, Method::PATCH].contains(method) && parts[..] == ["config"] {
             return Some(Self::SaveSettings);
@@ -1479,6 +1500,8 @@ impl Change {
             ["bots", bot, "active-branch"] => word(bot).map(Self::Branch),
             ["bots", bot, "messages"] => word(bot).map(Self::Send),
             ["bots", bot, "interrupt"] => word(bot).map(Self::Interrupt),
+            ["bots", bot, "respond"] => word(bot).map(Self::RespondIn),
+            ["threads", thread, "respond"] => word(thread).map(Self::Respond),
             ["bots", bot, "queue", queued, "steer"] => {
                 Some(Self::SteerQueued(word(bot)?, word(queued)?))
             }

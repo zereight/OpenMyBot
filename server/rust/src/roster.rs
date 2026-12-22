@@ -55,6 +55,8 @@ pub struct Bot {
     json: Box<RawValue>,
     about: About,
     working: Vec<String>,
+    /// Those of them where the turn waits for the owner's answer.
+    asking: Vec<String>,
 }
 
 /// What a finished turn leaves on its conversation.
@@ -181,6 +183,7 @@ impl Roster {
                     about: about(&json)?,
                     json,
                     working: Vec::new(),
+                    asking: Vec::new(),
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
@@ -310,6 +313,7 @@ impl Roster {
             about: serde_json::from_str(json.get())?,
             json,
             working: Vec::new(),
+            asking: Vec::new(),
         };
         self.bots.insert(0, bot);
         let saved: Vec<&RawValue> = self.bots.iter().map(|bot| &*bot.json).collect();
@@ -534,6 +538,11 @@ impl Roster {
         })
     }
 
+    /// The bot a conversation is one of; none for a room's.
+    pub fn owner(&self, thread: &str) -> Option<&Bot> {
+        self.bots.iter().find(|bot| bot.has(thread).is_some())
+    }
+
     /// The other bots the owner's words tag, or that they `picked` from the @ list.
     pub fn named(&self, own: &str, text: &str, picked: Option<&Value>) -> Vec<String> {
         let picked = picked.and_then(Value::as_array);
@@ -593,10 +602,21 @@ impl Roster {
         Ok(spots)
     }
 
+    /// Whether the turn there waits for the owner's answer. Nothing of it is saved.
+    pub fn ask(&mut self, bot: &str, thread: &str, asking: bool) {
+        if let Some(bot) = self.bots.iter_mut().find(|one| one.about.id == bot) {
+            bot.asking.retain(|one| one != thread);
+            if asking {
+                bot.asking.push(thread.to_owned());
+            }
+        }
+    }
+
     /// Whether clients are told a turn runs in this conversation. Nothing of it is saved.
     pub fn work(&mut self, bot: &str, thread: &str, working: bool) {
         if let Some(bot) = self.bots.iter_mut().find(|one| one.about.id == bot) {
             bot.working.retain(|one| one != thread);
+            bot.asking.retain(|one| one != thread);
             if working {
                 bot.working.push(thread.to_owned());
             }
@@ -1016,6 +1036,11 @@ impl Bot {
         Ok(at.map(|at| self.about.tasks[at].thread_id.clone()))
     }
 
+    fn at_work(&self, thread: &str) -> (bool, bool) {
+        let has = |list: &[String]| list.iter().any(|one| one == thread);
+        (has(&self.working), has(&self.asking))
+    }
+
     /// One conversation by itself: the main one under the title it was saved with, which a list calls "Main".
     pub fn wire_thread(&self, thread: &str) -> Result<Box<RawValue>, Error> {
         let bot: Fields = serde_json::from_str(self.json.get())?;
@@ -1023,9 +1048,8 @@ impl Bot {
         let threads = &self.about.tasks;
         let at = threads.iter().position(|task| task.thread_id == thread);
         let model = bot.get("modelSelection").unwrap_or("null");
-        let working = self.working.iter().any(|working| working == thread);
         let task = tasks[at.expect("the caller found the conversation")];
-        wire_thread(task.get(), model, None, working)
+        wire_thread(task.get(), model, None, self.at_work(thread))
     }
 
     fn word(&self, name: &str) -> String {
@@ -1082,7 +1106,7 @@ impl Bot {
         for key in BOT_PRIVATE {
             bot.remove(key);
         }
-        tell_activity(&mut bot, !self.working.is_empty());
+        tell_activity(&mut bot, !self.working.is_empty(), !self.asking.is_empty());
         if granting {
             bot.put("approvalMode", &"ask");
             bot.put("autoApprove", &false);
@@ -1103,8 +1127,7 @@ impl Bot {
             .zip(&self.about.tasks)
             .filter(|(_, about)| only.is_none_or(|only| about.thread_id == only))
             .map(|(task, about)| {
-                let working = self.working.contains(&about.thread_id);
-                wire_thread(task.get(), &model, main, working)
+                wire_thread(task.get(), &model, main, self.at_work(&about.thread_id))
             })
             .collect::<Result<Vec<_>, _>>()?;
         bot.put("tasks", &tasks);
@@ -1119,6 +1142,7 @@ impl Bot {
                 about: serde_json::from_str(json.get())?,
                 json,
                 working: self.working.clone(),
+                asking: self.asking.clone(),
             })
         };
         let next = read(&bot)?;
@@ -1309,16 +1333,21 @@ fn next_open(tasks: &[Fields]) -> Result<Option<usize>, Error> {
     Ok(best.map(|(_, at)| at))
 }
 
-fn tell_activity(shown: &mut Fields, working: bool) {
+fn tell_activity(shown: &mut Fields, working: bool, asking: bool) {
+    let activity = match (working, asking) {
+        (_, true) => "waiting-on-you",
+        (true, false) => "working",
+        (false, false) => "idle",
+    };
     shown.put("busy", &working);
-    shown.put("activity", &if working { "working" } else { "idle" });
+    shown.put("activity", &activity);
 }
 
 fn wire_thread(
     json: &str,
     model: &str,
     main: Option<&str>,
-    working: bool,
+    (working, asking): (bool, bool),
 ) -> Result<Box<RawValue>, Error> {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -1335,7 +1364,7 @@ fn wire_thread(
     for key in THREAD_PRIVATE {
         thread.remove(key);
     }
-    tell_activity(&mut thread, working);
+    tell_activity(&mut thread, working, asking);
     let follows = thread.get("modelSelection").is_none();
     if follows {
         thread.set("modelSelection", RawValue::from_string(model.to_owned())?);
@@ -1491,6 +1520,7 @@ mod tests {
             about: serde_json::from_str(json).unwrap(),
             json: RawValue::from_string(json.into()).unwrap(),
             working: Vec::new(),
+            asking: Vec::new(),
         };
         let pick = |default| ThreadEdit {
             model: Some(ModelPick {
@@ -1529,6 +1559,7 @@ mod tests {
             about: serde_json::from_str(json).unwrap(),
             json: RawValue::from_string(json.into()).unwrap(),
             working: Vec::new(),
+            asking: Vec::new(),
         };
         let shown = |gone: &[&str]| {
             let gone: Vec<String> = gone.iter().map(|id| (*id).to_owned()).collect();
@@ -1553,6 +1584,7 @@ mod tests {
             about: serde_json::from_str(json).unwrap(),
             json: RawValue::from_string(json.into()).unwrap(),
             working: Vec::new(),
+            asking: Vec::new(),
         };
         assert_eq!(bot.main_thread(), Some("old"));
         let away = bot
@@ -1572,6 +1604,7 @@ mod tests {
             about: serde_json::from_str(json).unwrap(),
             json: RawValue::from_string(json.into()).unwrap(),
             working: Vec::new(),
+            asking: Vec::new(),
         };
         let opened = bot.with_thread("new", Some("key"), true).unwrap();
         let record = opened.record().unwrap();
