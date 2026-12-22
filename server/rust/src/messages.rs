@@ -729,6 +729,24 @@ fn preview(string: &str) -> Option<String> {
     None
 }
 
+/// Every row of a conversation (`deleteThreads` in server/message-db.ts).
+pub fn delete_rows(database: &Connection, thread: &str) -> Result<(), Error> {
+    for table in [
+        "chat_followups",
+        "messages",
+        "thread_state",
+        "notification_log",
+    ] {
+        let there = "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?";
+        let there: i64 = database.query_row(there, [table], |row| row.get(0))?;
+        if there > 0 {
+            let delete = format!("DELETE FROM {table} WHERE thread_id = ?");
+            database.execute(&delete, [thread])?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

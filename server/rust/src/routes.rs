@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
@@ -21,6 +22,7 @@ use crate::access::Gate;
 use crate::automations::{self, Runs};
 use crate::events::{Events, Form};
 use crate::fields::Fields;
+use crate::leftovers::{self, Leftovers};
 use crate::messages::{Error, Messages, Page, Place, Reaction};
 use crate::notifications;
 use crate::pages::Pages;
@@ -36,6 +38,7 @@ use crate::turns::Turns;
 const DEFAULT_PAGE: usize = 50;
 const PAGE_MAX: f64 = 200.0;
 const BODY_MAX: usize = 1_000_000;
+const DELETE_MAX: usize = 500;
 
 pub struct Server {
     pub gate: Gate,
@@ -294,6 +297,8 @@ impl Server {
                 messages,
                 seen,
             } => self.open_thread(&mut roster, (bot, thread), messages.as_deref(), *seen),
+            Change::DeleteThread(bot, thread) => self.delete_thread(&mut roster, bot, thread),
+            Change::DeleteThreads(bot) => self.delete_threads(&mut roster, bot, body),
             Change::EditThread(bot, thread) => self.edit_thread(&mut roster, bot, thread, body),
             Change::React(thread, message) => self.react(&roster, thread, message, body),
             Change::Send(bot) => {
@@ -514,6 +519,115 @@ impl Server {
             self.tell_thread(bot, thread)?;
         }
         Ok(self.with_thread(StatusCode::OK, bot, thread)?)
+    }
+
+    fn delete_thread(
+        self: &Arc<Self>,
+        roster: &mut Roster,
+        id: &str,
+        thread: &str,
+    ) -> Result<Reply, Refused> {
+        let found = roster.bot(id).and_then(|bot| bot.has(thread));
+        found.ok_or(missing("no such task"))?;
+        if self.turns.is_running(thread) {
+            return Err(Refused::Asked(
+                StatusCode::CONFLICT,
+                "this task is running — stop it first".into(),
+            ));
+        }
+        self.delete(roster, id, &[thread.to_owned()])?;
+        let bot = roster.bot(id).expect("a change keeps the bot");
+        let page = self.newest(bot.thread(), Some(DEFAULT_PAGE))?;
+        let bot = bot.with_page(&page)?;
+        Ok(reply::json(StatusCode::OK, &One { bot }))
+    }
+
+    /// Many at once (server/routes/bulk-delete.ts).
+    fn delete_threads(
+        self: &Arc<Self>,
+        roster: &mut Roster,
+        id: &str,
+        body: &Value,
+    ) -> Result<Reply, Refused> {
+        let wrong = |why: &str| Refused::Asked(StatusCode::BAD_REQUEST, why.to_owned());
+        let asked = body
+            .as_object()
+            .ok_or(wrong("body must be a JSON object"))?;
+        let named = asked.get("threadIds").and_then(Value::as_array);
+        let named = named.filter(|ids| (1..=DELETE_MAX).contains(&ids.len()));
+        let named: Option<Vec<&str>> = named.and_then(|ids| {
+            let ids = ids.iter().map(|id| id.as_str().filter(|id| !id.is_empty()));
+            ids.collect()
+        });
+        let named = named.ok_or(wrong(&format!(
+            "threadIds must be 1-{DELETE_MAX} thread ids"
+        )))?;
+        let closed = match asked.get("scope").filter(|scope| !scope.is_null()) {
+            None => false,
+            Some(scope) if scope == "all" => false,
+            Some(scope) if scope == "closed" => true,
+            Some(_) => return Err(wrong("scope must be \"all\" or \"closed\"")),
+        };
+        let bot = roster.bot(id).ok_or(missing("no such bot"))?;
+        let (mut gone, mut refused) = (Vec::new(), Vec::new());
+        let mut seen = HashSet::new();
+        for thread in named.into_iter().filter(|thread| seen.insert(*thread)) {
+            let reason = if bot.has(thread).is_none() {
+                "not-found"
+            } else if self.turns.is_running(thread) {
+                "busy"
+            } else if closed && !bot.closed(thread)? {
+                "not-closed"
+            } else {
+                gone.push(thread.to_owned());
+                continue;
+            };
+            refused.push(json!({ "threadId": thread, "reason": reason }));
+        }
+        if !gone.is_empty() {
+            self.delete(roster, id, &gone)?;
+        }
+        let bot = roster.bot(id).expect("a change keeps the bot");
+        let page = self.newest(bot.thread(), Some(DEFAULT_PAGE))?;
+        let body = json!({ "bot": bot.with_page(&page)?, "deleted": gone, "refused": refused });
+        Ok(reply::json(StatusCode::OK, &body))
+    }
+
+    fn delete(
+        self: &Arc<Self>,
+        roster: &mut Roster,
+        id: &str,
+        gone: &[String],
+    ) -> Result<(), Refused> {
+        let record = roster.bot(id).expect("the caller found the bot").record()?;
+        let mut left = Vec::new();
+        for thread in gone {
+            if leftovers::has_worktree(&self.data, thread)? {
+                return Err(Refused::Asked(
+                    StatusCode::NOT_IMPLEMENTED,
+                    "deleting a conversation with a git worktree is not ported to omb-server"
+                        .into(),
+                ));
+            }
+            let page = self.messages.whole(thread)?;
+            let rows = page.messages.iter().map(|row| row.get());
+            left.push(Leftovers::note(&self.data, &record, thread, rows));
+        }
+        roster.delete_threads(&self.data, id, gone, &self.messages)?;
+        let bot = roster.bot(id).expect("a change keeps the bot");
+        if record["threadId"] == bot.thread() {
+            self.events.tell(&Whole {
+                kind: "bot",
+                bot: bot.wire(None)?,
+            });
+        } else {
+            self.tell_bot(bot)?;
+        }
+        let server = self.clone();
+        tokio::task::spawn_blocking(move || {
+            leftovers::remove(&server.data, &server.messages, &left);
+        });
+        Ok(())
     }
 
     fn runs_pi(&self, instance: &Value) -> bool {
@@ -979,6 +1093,8 @@ enum Change {
         seen: bool,
     },
     EditThread(String, String),
+    DeleteThread(String, String),
+    DeleteThreads(String),
 }
 
 impl Change {
@@ -989,6 +1105,11 @@ impl Change {
         {
             return Some(Self::EditThread(word(bot)?, word(thread)?));
         }
+        if method == Method::DELETE
+            && let ["bots", bot, "tasks", thread] = parts[..]
+        {
+            return Some(Self::DeleteThread(word(bot)?, word(thread)?));
+        }
         if method != Method::POST {
             return None;
         }
@@ -998,7 +1119,7 @@ impl Change {
             ["bots", bot, "messages"] => word(bot).map(Self::Send),
             ["bots", bot, "interrupt"] => word(bot).map(Self::Interrupt),
             ["bots", bot, "tasks"] => word(bot).map(Self::NewThread),
-            ["bots", _, "tasks", "delete"] => None,
+            ["bots", bot, "tasks", "delete"] => word(bot).map(Self::DeleteThreads),
             ["bots", bot, "tasks", thread] => {
                 let asked = Asked(url);
                 Some(Self::OpenThread {

@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 use crate::engine::uuid;
 use crate::fields::Fields;
 use crate::main_thread::{Candidate, main_thread};
-use crate::messages::{Error, Page};
+use crate::messages::{Error, Messages, Page, delete_rows};
 use crate::sessions::now;
 use crate::stored::{self, Text};
 
@@ -242,6 +242,29 @@ impl Roster {
             bot.put("threadId", &thread);
             mirror(bot, task);
         })
+    }
+
+    /// The bot without these conversations (`deleteTasks` in server/store.ts), in the transaction that drops their rows.
+    pub fn delete_threads(
+        &mut self,
+        data: &Path,
+        bot: &str,
+        gone: &[String],
+        messages: &Messages,
+    ) -> Result<(), Error> {
+        let at = self.at(bot);
+        let (left, fresh) = self.bots[at].without(gone)?;
+        messages.write(|database| {
+            for thread in gone {
+                delete_rows(database, thread)?;
+            }
+            self.save(data, at, left)
+        })?;
+        for thread in gone {
+            self.threads.remove(thread);
+        }
+        self.threads.extend(fresh);
+        Ok(())
     }
 
     /// The owner named, put away or pinned a conversation (`patchTask` in server/store.ts).
@@ -659,6 +682,71 @@ impl Bot {
         self.with(bot)
     }
 
+    /// This bot without `gone`, and the conversation made because none was left.
+    fn without(&self, gone: &[String]) -> Result<(Self, Option<String>), Error> {
+        let mut bot: Fields = serde_json::from_str(self.json.get())?;
+        self.keep_main(&mut bot);
+        let tasks = bot.get("tasks").unwrap_or("[]").to_owned();
+        let tasks: Vec<Fields> = serde_json::from_str(&tasks)?;
+        let kept: Vec<Fields> = tasks
+            .into_iter()
+            .zip(&self.about.tasks)
+            .filter(|(_, about)| !gone.contains(&about.thread_id))
+            .map(|(task, _)| task)
+            .collect();
+        let shown = self
+            .about
+            .tasks
+            .iter()
+            .find(|task| task.thread_id == self.about.thread_id);
+        let leaves = gone.contains(&self.about.thread_id)
+            || shown.is_some_and(|task| {
+                task.routine_run_id
+                    .as_ref()
+                    .is_some_and(|run| !run.is_empty())
+            });
+        let next = next_open(&kept)?;
+        if leaves && let Some(next) = next {
+            let id = kept[next].get("threadId").unwrap_or("null").to_owned();
+            bot.set("threadId", RawValue::from_string(id)?);
+            mirror(&mut bot, &kept[next]);
+        }
+        let unread = kept.iter().any(|task| {
+            let listed = !task.truthy("routineRunId") && task.get("archivedAt").is_none();
+            listed && task.truthy("unread")
+        });
+        bot.put("tasks", &kept);
+        bot.put("unread", &unread);
+        if next.is_some() {
+            return Ok((self.with(bot)?, None));
+        }
+        let picked = bot
+            .remove("newThreadModel")
+            .map(|picked| picked.into_owned());
+        let fresh = uuid();
+        let made = self.with(bot)?.with_thread(&fresh, None, true)?;
+        let Some(picked) = picked else {
+            return Ok((made, Some(fresh)));
+        };
+        let mut bot: Fields = serde_json::from_str(made.json.get())?;
+        bot.set("newThreadModel", picked);
+        Ok((made.with(bot)?, Some(fresh)))
+    }
+
+    /// Which conversations were closed by a bot or a person and are not pinned.
+    pub fn closed(&self, thread: &str) -> Result<bool, Error> {
+        let bot: Fields = serde_json::from_str(self.json.get())?;
+        let tasks: Vec<Fields> = serde_json::from_str(bot.get("tasks").unwrap_or("[]"))?;
+        let at = self
+            .about
+            .tasks
+            .iter()
+            .position(|task| task.thread_id == thread);
+        Ok(at.is_some_and(|at| {
+            tasks[at].truthy("closedBy") && tasks[at].get("pinned") != Some("true")
+        }))
+    }
+
     /// The conversation a request with this key made before.
     pub fn made_by(&self, key: &str) -> Result<Option<String>, Error> {
         let bot: Fields = serde_json::from_str(self.json.get())?;
@@ -923,6 +1011,34 @@ fn mirror(bot: &mut Fields, task: &Fields) {
     }
 }
 
+/// The top row of the bot's list (`nextOpenThread` in packages/phone-protocol/src/thread-list.ts).
+fn next_open(tasks: &[Fields]) -> Result<Option<usize>, Error> {
+    let number = |task: &Fields, name| -> Result<Option<f64>, Error> {
+        Ok(task.get(name).map(serde_json::from_str).transpose()?)
+    };
+    let mut best: Option<((u8, bool, f64), usize)> = None;
+    for (at, task) in tasks.iter().enumerate() {
+        if task.truthy("routineRunId") {
+            continue;
+        }
+        let pinned = task.get("pinned") == Some("true");
+        let until = number(task, "snoozedUntil")?;
+        let snoozed = until.is_some_and(|until| until == 0.0 || until > now());
+        let aside = task.truthy("closedBy") || task.truthy("openedBy") || snoozed;
+        let list = match task.get("archivedAt") {
+            Some(_) => 0,
+            None if aside && !pinned => 1,
+            None => 2,
+        };
+        let ordered = number(task, "lastThreadOrderAt")?.or(number(task, "createdAt")?);
+        let rank = (list, pinned, ordered.unwrap_or(0.0));
+        if best.is_none_or(|(held, _)| rank > held) {
+            best = Some((rank, at));
+        }
+    }
+    Ok(best.map(|(_, at)| at))
+}
+
 fn tell_activity(shown: &mut Fields, working: bool) {
     shown.put("busy", &working);
     shown.put("activity", &if working { "working" } else { "idle" });
@@ -1062,6 +1178,30 @@ mod tests {
         assert_eq!(record["tasks"][0]["modelSelection"], new);
         let next = picked.with_thread("n", None, true).unwrap();
         assert_eq!(next.record().unwrap()["tasks"][0]["modelSelection"], new);
+    }
+
+    #[test]
+    fn a_bot_left_without_its_open_conversation_shows_the_top_of_its_list() {
+        let json = r#"{"id":"b","threadId":"a","name":"B","tasks":[{"threadId":"a","title":"x","createdAt":9},{"threadId":"old","title":"x","createdAt":1},{"threadId":"new","title":"x","createdAt":5,"unread":true},{"threadId":"closed","title":"x","createdAt":8,"closedBy":{}},{"threadId":"away","title":"x","createdAt":8,"archivedAt":8}]}"#;
+        let bot = Bot {
+            about: serde_json::from_str(json).unwrap(),
+            json: RawValue::from_string(json.into()).unwrap(),
+            working: Vec::new(),
+        };
+        let shown = |gone: &[&str]| {
+            let gone: Vec<String> = gone.iter().map(|id| (*id).to_owned()).collect();
+            let (left, fresh) = bot.without(&gone).unwrap();
+            (left.about.thread_id.clone(), left.about.tasks.len(), fresh)
+        };
+        assert_eq!(shown(&["old"]), ("a".into(), 4, None));
+        assert_eq!(shown(&["a"]), ("new".into(), 4, None));
+        assert_eq!(shown(&["a", "new", "old"]), ("closed".into(), 2, None));
+        assert_eq!(
+            shown(&["a", "new", "old", "closed"]),
+            ("away".into(), 1, None)
+        );
+        let (open, count, fresh) = shown(&["a", "new", "old", "closed", "away"]);
+        assert_eq!((Some(open), count), (fresh, 1));
     }
 
     #[test]
