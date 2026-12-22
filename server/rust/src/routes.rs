@@ -19,7 +19,9 @@ use sha2::{Digest, Sha256};
 use url::Url;
 
 use crate::access::Gate;
+use crate::agents;
 use crate::automations::{self, Runs};
+use crate::board::Board;
 use crate::bot_edit;
 use crate::events::{Events, Form};
 use crate::fields::Fields;
@@ -60,6 +62,8 @@ pub struct Server {
     pub turns: Turns,
     pub runner: Runner,
     pub webhooks: Webhooks,
+    pub board: Board,
+    pub port: u16,
 }
 
 impl Server {
@@ -88,6 +92,9 @@ impl Server {
                         "could not read the app's page",
                     )
                 });
+        }
+        if request.method() == Method::POST && url.path() == agents::PATH {
+            return self.answer_tool(request).await;
         }
         let allowed = match self.gate.judge(request.method(), request.headers()) {
             Ok(allowed) => allowed,
@@ -121,6 +128,31 @@ impl Server {
             reply.headers_mut().insert(SET_COOKIE, cookie);
         }
         reply
+    }
+
+    /// A bot's own call, which the secret of its running turn lets in and nothing else does.
+    async fn answer_tool(self: Arc<Self>, request: Request<Incoming>) -> Reply {
+        let token = request.headers().get(agents::HEADER);
+        let token = token
+            .and_then(|token| token.to_str().ok())
+            .unwrap_or_default()
+            .to_owned();
+        if self.turns.asker(&token).is_none() {
+            let why = "this turn is over, so its tools are closed";
+            return reply::error(StatusCode::UNAUTHORIZED, why);
+        }
+        let call = match body(request).await {
+            Ok(call) => call,
+            Err(refused) => return refused.reply(agents::PATH),
+        };
+        let done = tokio::task::spawn_blocking(move || self.tool(&token, &call)).await;
+        match done.expect("a tool neither panics nor is cancelled") {
+            Some(done) => reply::json(StatusCode::OK, &done),
+            None => reply::error(
+                StatusCode::UNAUTHORIZED,
+                "this turn is over, so its tools are closed",
+            ),
+        }
     }
 
     pub(crate) fn roster(&self) -> RwLockReadGuard<'_, Roster> {
@@ -320,12 +352,22 @@ impl Server {
             let view = self.view_of(&self.roster());
             return self.change_automation(&view, change, body);
         }
+        if let Change::Interrupt(bot) = change {
+            let thread = asked_thread(&self.roster(), bot, body, pinned)?;
+            let stopped = self.interrupt(&thread, body.get("turnId").and_then(Value::as_str));
+            let waited = self.stop_waiting(&thread);
+            return Ok(match waited {
+                true => reply::json(StatusCode::OK, &json!({ "ok": true })),
+                false => stopped,
+            });
+        }
         if let Change::Webhook(change) = change {
             return self.change_webhook(change, body);
         }
         let mut roster = self.roster.write().unwrap_or_else(PoisonError::into_inner);
         match change {
-            Change::Webhook(_)
+            Change::Interrupt(_)
+            | Change::Webhook(_)
             | Change::Automation(_)
             | Change::Send(_)
             | Change::SteerQueued(..)
@@ -388,10 +430,6 @@ impl Server {
             Change::DeleteThreads(bot) => self.delete_threads(&mut roster, bot, body),
             Change::EditThread(bot, thread) => self.edit_thread(&mut roster, bot, thread, body),
             Change::React(thread, message) => self.react(&roster, thread, message, body),
-            Change::Interrupt(bot) => {
-                let thread = asked_thread(&roster, bot, body, pinned)?;
-                Ok(self.interrupt(&thread, body.get("turnId").and_then(Value::as_str)))
-            }
         }
     }
 
@@ -892,6 +930,7 @@ impl Server {
         let (server, id) = (self.clone(), id.to_owned());
         tokio::task::spawn_blocking(move || {
             leftovers::remove_bot(&server.data, &id);
+            server.forget_work(&gone);
             leftovers::remove(&server.data, &server.messages, &left);
         });
         Ok(reply::json(StatusCode::OK, &json!({ "ok": true })))
@@ -933,8 +972,9 @@ impl Server {
         } else {
             self.tell_bot(bot)?;
         }
-        let server = self.clone();
+        let (server, gone) = (self.clone(), gone.to_owned());
         tokio::task::spawn_blocking(move || {
+            server.forget_work(&gone);
             leftovers::remove(&server.data, &server.messages, &left);
         });
         Ok(())

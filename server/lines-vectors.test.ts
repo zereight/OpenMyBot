@@ -9,7 +9,7 @@ const file = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const LINES = file("./rust/src/lines.json"), NOTICES = file("./rust/src/notices.vectors.json"), RUNS = file("./rust/src/routine_lines.json"), LOCALES = file("../src/locales/");
 /** The lines server/rust/src writes. */
 const KEYS = ["server.notify.done", "server.notify.question", "server.notify.routineFailed", "server.runs.didNotFinish", "server.runs.didNotFinishWhy", "server.runs.partlyDoneWhy", "server.runs.recovered",
-  "server.runs.card.line", "server.runs.state.missed", "server.runs.state.failed"];
+  "server.runs.card.line", "server.runs.state.missed", "server.runs.state.failed", "server.teammates.sent"];
 
 const packs = () => Object.fromEntries(readdirSync(LOCALES).filter((name) => /^[a-z-]+\.json$/.test(name) && name !== "source-hashes.json").sort().map((name) => {
   const pack = JSON.parse(readFileSync(`${LOCALES}${name}`, "utf8")) as Record<string, string>;

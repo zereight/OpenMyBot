@@ -37,6 +37,8 @@ const LATER_SPACING: i64 = 4 * HOUR;
 const RUN_LIMIT: i64 = 180;
 const SUPERSEDED: &str = "Stopped waiting: the next scheduled run of this routine started instead";
 const RESTARTED: &str = "OpenMyBot restarted while this routine was running";
+/// `ROUTINE_HANDOFF_WAIT` in packages/phone-protocol/src/routines.ts.
+const HANDED: &str = "Waiting for work it handed on to finish";
 const DELETED_BOT: &str = "The assigned bot no longer exists";
 
 /// The conversations and the engine of a bot, as they were when a pass began.
@@ -484,6 +486,7 @@ impl Book {
             .runs
             .iter()
             .filter(|run| started(run) && text(run, "target") == "bot")
+            .filter(|run| run["status"] == "running" || run["attention"] != HANDED)
             .map(|run| text(run, "id").to_owned())
             .collect();
         let (now, mut lost) = (self.now, Vec::new());
@@ -604,6 +607,7 @@ impl Book {
                 .runs
                 .iter()
                 .filter(|run| text(run, "routineId") == id && run["status"] == "waiting")
+                .filter(|run| run["attention"] != HANDED)
                 .filter(|run| time(run, "waitingSince").is_some_and(|at| at <= first - HELD_UP))
                 .map(|run| text(run, "id").to_owned())
                 .collect();
@@ -934,6 +938,18 @@ impl Book {
                 run["status"] = "running".into();
                 unset(run, &["attention", "waitingSince"]);
             }
+        }
+    }
+
+    /// Its turn is over and its teammates' results are still to come.
+    pub fn hands_on(&mut self, id: &str) {
+        self.asks(id, Some(HANDED));
+    }
+
+    /// The results are back and it works again.
+    pub fn goes_on(&mut self, id: &str) {
+        if self.run(id).is_some_and(|run| run["status"] == "waiting") {
+            self.asks(id, None);
         }
     }
 

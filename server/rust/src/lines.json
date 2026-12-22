@@ -9,7 +9,8 @@
   "server.runs.recovered": "Wieder in Ordnung: {name} wurde um {time} erfolgreich beendet",
   "server.runs.card.line": "Routine „{name}“ {state}",
   "server.runs.state.missed": "wurde verpasst",
-  "server.runs.state.failed": "ist fehlgeschlagen"
+  "server.runs.state.failed": "ist fehlgeschlagen",
+  "server.teammates.sent": "An {bot} gesendet"
  },
  "en": {
   "server.notify.done": "{who} finished",
@@ -21,7 +22,8 @@
   "server.runs.recovered": "Recovered: {name} finished OK at {time}",
   "server.runs.card.line": "Routine “{name}” {state}",
   "server.runs.state.missed": "was missed",
-  "server.runs.state.failed": "failed"
+  "server.runs.state.failed": "failed",
+  "server.teammates.sent": "Sent to {bot}"
  },
  "es": {
   "server.notify.done": "{who} terminó",
@@ -33,7 +35,8 @@
   "server.runs.recovered": "Resuelto: {name} terminó bien a las {time}",
   "server.runs.card.line": "La rutina «{name}» {state}",
   "server.runs.state.missed": "no se ejecutó a su hora",
-  "server.runs.state.failed": "falló"
+  "server.runs.state.failed": "falló",
+  "server.teammates.sent": "Enviado a {bot}"
  },
  "fa": {
   "server.notify.done": "{who} تمام شد",
@@ -45,7 +48,8 @@
   "server.runs.recovered": "بازیابی شد: {name} در {time} با موفقیت تمام شد",
   "server.runs.card.line": "روتین «{name}» {state}",
   "server.runs.state.missed": "از دست رفت",
-  "server.runs.state.failed": "شکست خورد"
+  "server.runs.state.failed": "شکست خورد",
+  "server.teammates.sent": "به {bot} ارسال شد"
  },
  "fr": {
   "server.notify.done": "{who} a terminé",
@@ -57,7 +61,8 @@
   "server.runs.recovered": "Rétabli : {name} s'est bien terminé à {time}",
   "server.runs.card.line": "Routine « {name} » {state}",
   "server.runs.state.missed": "n'a pas été lancée à l'heure",
-  "server.runs.state.failed": "a échoué"
+  "server.runs.state.failed": "a échoué",
+  "server.teammates.sent": "Envoyé à {bot}"
  },
  "hi": {
   "server.notify.done": "{who} ने काम पूरा किया",
@@ -69,7 +74,8 @@
   "server.runs.recovered": "फिर से ठीक है: {name} {time} पर ठीक से पूरा हुआ",
   "server.runs.card.line": "रूटीन “{name}” {state}",
   "server.runs.state.missed": "समय पर नहीं चला",
-  "server.runs.state.failed": "विफल रहा"
+  "server.runs.state.failed": "विफल रहा",
+  "server.teammates.sent": "{bot} को भेजा"
  },
  "id": {
   "server.notify.done": "{who} selesai",
@@ -81,7 +87,8 @@
   "server.runs.recovered": "Pulih: {name} selesai dengan baik pada {time}",
   "server.runs.card.line": "Rutinitas “{name}” {state}",
   "server.runs.state.missed": "terlewat",
-  "server.runs.state.failed": "gagal"
+  "server.runs.state.failed": "gagal",
+  "server.teammates.sent": "Dikirim ke {bot}"
  },
  "it": {
   "server.notify.done": "{who} ha finito",
@@ -93,7 +100,8 @@
   "server.runs.recovered": "Risolto: {name} è terminata correttamente alle {time}",
   "server.runs.card.line": "La routine «{name}» {state}",
   "server.runs.state.missed": "non è partita all'orario previsto",
-  "server.runs.state.failed": "non è riuscita"
+  "server.runs.state.failed": "non è riuscita",
+  "server.teammates.sent": "Inviato a {bot}"
  },
  "ja": {
   "server.notify.done": "{who} が完了しました",
@@ -105,7 +113,8 @@
   "server.runs.recovered": "復旧しました：{name} は {time} に正常に完了しました",
   "server.runs.card.line": "ルーティン「{name}」は{state}",
   "server.runs.state.missed": "予定の時刻に実行されませんでした",
-  "server.runs.state.failed": "失敗しました"
+  "server.runs.state.failed": "失敗しました",
+  "server.teammates.sent": "{bot} に送信しました"
  },
  "ko": {
   "server.notify.done": "{who}이(가) 작업을 마쳤어요",
@@ -117,7 +126,8 @@
   "server.runs.recovered": "복구됨: {name} 실행이 {time}에 정상적으로 끝났어요",
   "server.runs.card.line": "루틴 “{name}”: {state}",
   "server.runs.state.missed": "제시간에 실행되지 않았어요",
-  "server.runs.state.failed": "실패했어요"
+  "server.runs.state.failed": "실패했어요",
+  "server.teammates.sent": "{bot}에게 보냈어요"
  },
  "pl": {
   "server.notify.done": "{who} skończył",
@@ -129,7 +139,8 @@
   "server.runs.recovered": "Znowu działa: rutyna „{name}” zakończyła się poprawnie o {time}",
   "server.runs.card.line": "Rutyna „{name}” {state}",
   "server.runs.state.missed": "nie uruchomiła się o czasie",
-  "server.runs.state.failed": "nie powiodła się"
+  "server.runs.state.failed": "nie powiodła się",
+  "server.teammates.sent": "Wysłano do: {bot}"
  },
  "pt-br": {
   "server.notify.done": "{who} terminou",
@@ -141,7 +152,8 @@
   "server.runs.recovered": "Voltou a funcionar: {name} terminou com sucesso às {time}",
   "server.runs.card.line": "Rotina “{name}” {state}",
   "server.runs.state.missed": "perdida",
-  "server.runs.state.failed": "falhou"
+  "server.runs.state.failed": "falhou",
+  "server.teammates.sent": "Enviado para {bot}"
  },
  "ru": {
   "server.notify.done": "{who} закончил",
@@ -153,7 +165,8 @@
   "server.runs.recovered": "Снова в порядке: процедура «{name}» успешно завершилась в {time}",
   "server.runs.card.line": "Процедура «{name}» {state}",
   "server.runs.state.missed": "не запустилась вовремя",
-  "server.runs.state.failed": "завершилась ошибкой"
+  "server.runs.state.failed": "завершилась ошибкой",
+  "server.teammates.sent": "Отправлено боту {bot}"
  },
  "th": {
   "server.notify.done": "{who} ทำงานเสร็จแล้ว",
@@ -165,7 +178,8 @@
   "server.runs.recovered": "กู้คืนแล้ว: {name} ทำงานเสร็จเรียบร้อยเมื่อ {time}",
   "server.runs.card.line": "routine “{name}” {state}",
   "server.runs.state.missed": "พลาดรอบแล้ว",
-  "server.runs.state.failed": "ล้มเหลว"
+  "server.runs.state.failed": "ล้มเหลว",
+  "server.teammates.sent": "ส่งถึง {bot} แล้ว"
  },
  "tr": {
   "server.notify.done": "{who} işini bitirdi",
@@ -177,7 +191,8 @@
   "server.runs.recovered": "Düzeldi: {name} sorunsuz tamamlandı (saat {time})",
   "server.runs.card.line": "“{name}” rutini {state}",
   "server.runs.state.missed": "zamanında çalışmadı",
-  "server.runs.state.failed": "başarısız oldu"
+  "server.runs.state.failed": "başarısız oldu",
+  "server.teammates.sent": "{bot} botuna gönderildi"
  },
  "uk": {
   "server.notify.done": "{who} завершив",
@@ -189,7 +204,8 @@
   "server.runs.recovered": "Знову все гаразд: рутина «{name}» успішно завершилася о {time}",
   "server.runs.card.line": "Рутина «{name}» {state}",
   "server.runs.state.missed": "не запустилася вчасно",
-  "server.runs.state.failed": "завершилася помилкою"
+  "server.runs.state.failed": "завершилася помилкою",
+  "server.teammates.sent": "Надіслано боту {bot}"
  },
  "vi": {
   "server.notify.done": "{who} đã xong",
@@ -201,7 +217,8 @@
   "server.runs.recovered": "Đã ổn trở lại: {name} đã chạy xong bình thường lúc {time}",
   "server.runs.card.line": "Tác vụ định kỳ “{name}” {state}",
   "server.runs.state.missed": "đã không chạy đúng giờ",
-  "server.runs.state.failed": "đã thất bại"
+  "server.runs.state.failed": "đã thất bại",
+  "server.teammates.sent": "Đã gửi cho {bot}"
  },
  "zh-tw": {
   "server.notify.done": "{who} 已完成",
@@ -213,7 +230,8 @@
   "server.runs.recovered": "已恢復：{name} 已於 {time} 正常完成",
   "server.runs.card.line": "例行工作「{name}」{state}",
   "server.runs.state.missed": "沒有準時執行",
-  "server.runs.state.failed": "失敗了"
+  "server.runs.state.failed": "失敗了",
+  "server.teammates.sent": "已傳送給 {bot}"
  },
  "zh": {
   "server.notify.done": "{who} 已完成",
@@ -225,6 +243,7 @@
   "server.runs.recovered": "已恢复：{name} 已于 {time} 正常完成",
   "server.runs.card.line": "例行任务「{name}」{state}",
   "server.runs.state.missed": "没有按时运行",
-  "server.runs.state.failed": "失败了"
+  "server.runs.state.failed": "失败了",
+  "server.teammates.sent": "已发送给 {bot}"
  }
 }

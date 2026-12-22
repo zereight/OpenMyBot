@@ -104,6 +104,25 @@ struct Kept {
     under: Option<String>,
 }
 
+/// Who opened a conversation that a bot did.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpenedBy {
+    bot_id: Option<String>,
+    thread_id: Option<String>,
+    kind: Option<String>,
+    room_lane: Option<IgnoredAny>,
+}
+
+/// The conversation a bot opens on another for work it hands over.
+pub struct Opened<'a> {
+    pub bot: &'a str,
+    pub name: &'a str,
+    pub thread: &'a str,
+    /// Every piece of work from there comes to this one; else it is for one piece alone.
+    pub standing: bool,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Thread {
@@ -112,7 +131,7 @@ pub struct Thread {
     asked_at: Option<f64>,
     archived_at: Option<f64>,
     routine_run_id: Option<String>,
-    opened_by: Option<IgnoredAny>,
+    opened_by: Option<OpenedBy>,
     closed_by: Option<IgnoredAny>,
     pub last_read_message_id: Option<String>,
     pub held_unread: Option<String>,
@@ -274,6 +293,82 @@ impl Roster {
             }
         })?;
         Ok(thread)
+    }
+
+    pub fn add_opened(
+        &mut self,
+        data: &Path,
+        bot: &str,
+        title: &str,
+        opened: &Opened,
+        cwd: Option<&str>,
+    ) -> Result<String, Error> {
+        let thread = self.add_titled(data, bot, title, None)?;
+        let mut by = json!({
+            "botId": opened.bot,
+            "name": opened.name,
+            "threadId": opened.thread,
+            "at": now() as u64,
+        });
+        match opened.standing {
+            true => by["kind"] = "work".into(),
+            false => by["oneShot"] = true.into(),
+        }
+        self.change(data, bot, &thread, |_, task| {
+            task.put("openedBy", &by);
+            if let Some(cwd) = cwd {
+                task.put("cwd", &cwd);
+            }
+        })?;
+        Ok(thread)
+    }
+
+    /// The conversations of `bot` that `opener` opened, newest first, from one of its own where `from` names it, and
+    /// whether each takes every piece of work.
+    pub fn opened_by(&self, bot: &str, opener: &str, from: Option<&str>) -> Vec<(String, bool)> {
+        let tasks = self.bot(bot).into_iter().flat_map(|bot| &bot.about.tasks);
+        let opened = tasks.filter_map(|task| Some((&task.thread_id, task.opened_by.as_ref()?)));
+        opened
+            .filter(|(_, by)| by.bot_id.as_deref() == Some(opener) && by.room_lane.is_none())
+            .filter(|(_, by)| from.is_none() || by.thread_id.as_deref() == from)
+            .map(|(thread, by)| (thread.clone(), by.kind.as_deref() == Some("work")))
+            .collect()
+    }
+
+    /// A conversation put away with its last work takes some more.
+    pub fn bring_back(&mut self, data: &Path, bot: &str, thread: &str) -> Result<(), Error> {
+        self.change(data, bot, thread, |_, task| {
+            for name in ["closedBy", "archivedAt", "archivedBy"] {
+                task.remove(name);
+            }
+        })
+    }
+
+    /// Its work is done: out of the owner's way, unless they pinned it, wrote in it or have not read it.
+    pub fn put_away(
+        &mut self,
+        data: &Path,
+        bot: &str,
+        thread: &str,
+        (opener, name): (&str, &str),
+        at: u64,
+    ) -> Result<(), Error> {
+        self.change(data, bot, thread, |_, task| {
+            let opened = task.get("openedBy").map(serde_json::from_str::<Value>);
+            let opened = opened.and_then(Result::ok).unwrap_or_default();
+            let own = opened["kind"] == "work" || opened["oneShot"] == true;
+            let kept = ["pinned", "unread", "projectId"]
+                .iter()
+                .any(|name| task.truthy(name));
+            let used = task.get("askedAt").is_some() || !opened["roomLane"].is_null();
+            if own && opened["botId"] == *opener && !kept && !used {
+                task.put(
+                    "closedBy",
+                    &json!({ "botId": opener, "name": name, "at": at }),
+                );
+                task.put("archivedAt", &at);
+            }
+        })
     }
 
     /// What automations are told of every bot.
@@ -651,7 +746,7 @@ impl Roster {
     }
 
     /// The other bots the owner's words tag, or that they `picked` from the @ list.
-    pub fn named(&self, own: &str, text: &str, picked: Option<&Value>) -> Vec<String> {
+    pub fn named(&self, own: &str, text: &str, picked: Option<&Value>) -> Vec<(String, String)> {
         let picked = picked.and_then(Value::as_array);
         let picked = |id: &str| picked.is_some_and(|picked| picked.iter().any(|one| one == id));
         let others = self.bots.iter();
@@ -659,7 +754,7 @@ impl Roster {
         others
             .map(|bot| (bot.id(), bot.name()))
             .filter(|(id, name)| text.contains('@') && (picked(id) || inbox::tags(text, name)))
-            .map(|(_, name)| name)
+            .map(|(id, name)| (id.to_owned(), name))
             .collect()
     }
 

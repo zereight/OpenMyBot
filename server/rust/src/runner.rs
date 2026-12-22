@@ -74,6 +74,19 @@ pub struct RunEnd<'a> {
     pub said: &'a str,
     pub stopped: bool,
     pub error: Option<&'a str>,
+    /// Teammates it handed work to have not all answered.
+    pub hands_on: bool,
+}
+
+impl RunOf {
+    pub fn of(run: &Value, view: &View) -> Self {
+        Self {
+            id: text(run, "id").to_owned(),
+            trigger: routines::trigger(run).to_owned(),
+            name: text(run, "routineName").to_owned(),
+            reports_to: reports_to(run, view),
+        }
+    }
 }
 
 impl Runner {
@@ -293,12 +306,14 @@ impl Server {
                 book.at_start(&view);
                 lost
             })?;
+            self.recover_work()?;
             self.tell_trouble(lost)
         })();
         if let Err(error) = begun {
             eprintln!("omb-server: the automations cut off before could not be settled: {error}");
         }
         self.runner.owes.store(true, Ordering::Relaxed);
+        self.start_work();
         loop {
             let next = self.automations_pass().unwrap_or_else(|error| {
                 eprintln!("omb-server: a pass over the automations failed: {error}");
@@ -337,6 +352,8 @@ impl Server {
     fn stop_run(self: &Arc<Self>, thread: &str) {
         if self.turns.is_run(thread) {
             self.interrupt(thread, None);
+        } else if !self.turns.is_running(thread) {
+            self.stop_waiting(thread);
         }
     }
 
@@ -367,12 +384,7 @@ impl Server {
         let mut run = run.clone();
         run["threadId"] = thread.as_str().into();
         let mut words = words_of(&run, carried);
-        let of = RunOf {
-            id: id.to_owned(),
-            trigger: routines::trigger(&run).to_owned(),
-            name: text(&run, "routineName").to_owned(),
-            reports_to: reports_to(&run, view),
-        };
+        let of = RunOf::of(&run, view);
         let started = (|| {
             let gate = self.turns.gate(&thread);
             let _alone = lock(&gate);
@@ -462,6 +474,15 @@ impl Server {
         let worked = self.runner.worked(&run.id);
         lock(&self.runner.since).remove(&run.id);
         lock(&self.runner.cards).retain(|copy| copy.run != run.id);
+        if ended.hands_on && !ended.stopped {
+            if let Err(error) = self.book(&View::new(), |book| book.hands_on(&run.id)) {
+                eprintln!(
+                    "omb-server: run {} was not marked as waiting: {error}",
+                    run.id
+                );
+            }
+            return;
+        }
         let settled = self.book(&View::new(), |book| match (ended.stopped, ended.error) {
             (false, None) => {
                 book.complete(&run.id, ended.said, worked);

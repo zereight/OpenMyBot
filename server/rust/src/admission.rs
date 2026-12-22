@@ -452,6 +452,7 @@ pub fn plan(
             limits,
             own_folder: cwd == workspace,
             cwd,
+            agents: (0, String::new()),
         },
     })
 }

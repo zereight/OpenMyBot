@@ -1,10 +1,13 @@
 mod access;
 mod admission;
+mod agents;
 mod automations;
+mod board;
 mod bot_edit;
 mod cjk;
 mod commands;
 mod engine;
+mod envelope;
 mod events;
 mod fields;
 mod followups;
@@ -40,6 +43,7 @@ mod skills;
 mod startup;
 mod stored;
 mod team;
+mod teammates;
 mod tool_text;
 mod turns;
 mod webhooks;
@@ -58,6 +62,7 @@ use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 
 use crate::access::Gate;
+use crate::board::Board;
 use crate::events::Events;
 use crate::lease::Lease;
 use crate::messages::Messages;
@@ -174,6 +179,8 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         turns: Turns::default(),
         runner: Runner::default(),
         webhooks: Webhooks::default(),
+        board: Board::open(&arguments.data, arguments.own)?,
+        port: arguments.port,
     });
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, arguments.port));
     let listener = TcpListener::bind(address)
@@ -262,6 +269,15 @@ fn run(arguments: &Arguments) -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
+    if std::env::args().nth(1).as_deref() == Some("agents") {
+        return match agents::serve() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(why) => {
+                eprintln!("omb-server agents: {why}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let done = match arguments(std::env::args().skip(1)) {
         Ok(None) => {
             println!("{HELP}");

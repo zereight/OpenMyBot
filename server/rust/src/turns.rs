@@ -30,6 +30,7 @@ use crate::runner::{RunEnd, RunOf};
 use crate::sessions::now;
 use crate::skills;
 use crate::stored;
+use crate::teammates::{Asker, WorkEnd, WorkOf};
 use crate::tool_text;
 
 const GRACE: Duration = Duration::from_secs(5);
@@ -74,8 +75,9 @@ struct Running {
     /// The questions it waits for the owner's answer to, by what pi calls each.
     asks: HashMap<String, Ask>,
     stopped: bool,
-    /// The automation's run it is for.
-    run: Option<RunOf>,
+    /// Who its bot is to the app's tools, and the secret that proves it.
+    asker: Option<Asker>,
+    token: String,
 }
 
 impl Turns {
@@ -109,10 +111,29 @@ impl Turns {
     /// An automation's own turn runs there.
     pub fn is_run(&self, thread: &str) -> bool {
         let state = self.state();
-        state
+        let asker = state
             .running
             .get(thread)
-            .is_some_and(|running| running.run.is_some())
+            .and_then(|running| running.asker.as_ref());
+        asker.is_some_and(|asker| asker.run.is_some())
+    }
+
+    /// The handed work a turn there does.
+    pub fn work_in(&self, thread: &str) -> Option<String> {
+        let state = self.state();
+        state.running.get(thread)?.asker.as_ref()?.work.clone()
+    }
+
+    pub fn works(&self, bot: &str) -> bool {
+        self.answering(bot) > 0
+    }
+
+    /// The turn a secret was made for, while it runs.
+    pub fn asker(&self, token: &str) -> Option<Asker> {
+        let state = self.state();
+        let mut running = state.running.values().filter(|running| !running.stopped);
+        let running = running.find(|running| running.token == token)?;
+        running.asker.clone()
     }
 
     pub fn closing(&self) -> bool {
@@ -151,6 +172,17 @@ struct Turn {
     words: String,
     plan: Plan,
     run: Option<RunOf>,
+    work: Option<WorkOf>,
+}
+
+impl Turn {
+    /// Its words go to a chat or a bot elsewhere, so nothing here is news to the owner.
+    fn told_elsewhere(&self) -> bool {
+        self.run
+            .as_ref()
+            .is_some_and(|run| run.reports_to.is_some())
+            || self.work.as_ref().is_some_and(|work| work.given)
+    }
 }
 
 /// What a run has said that is not yet settled.
@@ -162,6 +194,8 @@ struct Heard {
     /// The last stored answer, which the end of the turn is marked on.
     answer: Option<String>,
     said: Option<String>,
+    /// The tool calls that ended, and those of them that worked.
+    counted: (u64, u64),
     /// The stored step of each tool call that has not ended.
     calls: HashMap<String, (String, Map<String, Value>)>,
 }
@@ -295,6 +329,8 @@ pub(crate) struct Line<'a> {
     pub waited: Option<&'a str>,
     /// The automation whose words these are.
     pub run: Option<&'a RunOf>,
+    /// The handed work it is, or whose results it goes on with.
+    pub work: Option<&'a WorkOf>,
 }
 
 impl<'a> Line<'a> {
@@ -307,6 +343,7 @@ impl<'a> Line<'a> {
             mentions: None,
             waited: None,
             run: None,
+            work: None,
         }
     }
 }
@@ -472,7 +509,7 @@ impl Server {
         self.roster.write().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn person(&self) -> Result<String, Error> {
+    pub(crate) fn person(&self) -> Result<String, Error> {
         let config = stored::read(&self.data, "config.json")?.unwrap_or_else(|| "{}".into());
         Ok(admission::person_of(&stored::lossy(&config)?))
     }
@@ -772,6 +809,7 @@ impl Server {
         )
         .map_err(|why| refused(StatusCode::NOT_IMPLEMENTED, why))?;
         let outside = line.run.is_some_and(|run| run.trigger == "webhook");
+        let outside = outside || line.work.is_some();
         let called = commands::called(if outside { "" } else { line.text });
         let files = if called.is_empty() {
             HashMap::new()
@@ -786,7 +824,8 @@ impl Server {
             skills::files(&self.data, &record, plan.library, home.as_deref(), &called)
         };
         let read = commands::expand(line.text, &files);
-        let read = line.run.map_or_else(String::new, Self::run_note) + &read;
+        let own_note = line.run.filter(|_| line.work.is_none());
+        let read = own_note.map_or_else(String::new, Self::run_note) + &read;
         let words = match line.words {
             Some(words) if read == line.text => words.to_owned(),
             _ => match named(&earlier.messages, line.answers) {
@@ -798,11 +837,26 @@ impl Server {
             .system
             .push_str(&prompt::playbooks(line.text, &record));
         let named = roster.named(id, line.text, line.mentions);
-        plan.launch.system.push_str(&prompt::out_of_reach(&named));
-        let mut message = owners_row(line.text, line.answers, line.send_id);
+        plan.launch.system.push_str(&self.teammates(roster, id));
+        plan.launch.system.push_str(&prompt::tagged(&named));
+        plan.launch.agents = (self.port, format!("{}{}", engine::uuid(), engine::uuid()));
+        let mut message = match line.work {
+            None => owners_row(line.text, line.answers, line.send_id),
+            Some(work) => work.shown.clone().unwrap_or_else(|| {
+                let mut unseen = row("user", "text", None);
+                let asked = earlier.messages.iter().rfind(|one| one["role"] == "user");
+                if let Some(asked) = asked.and_then(|asked| asked["id"].as_str()) {
+                    unseen.insert("id".into(), asked.into());
+                }
+                unseen
+            }),
+        };
+        let shown = line.work.is_none_or(|work| work.shown.is_some());
         if let Some(run) = line.run {
             plan.launch.system.push_str(&Self::run_prompt(run));
-            message.insert("automated".into(), true.into());
+            if line.work.is_none() {
+                message.insert("automated".into(), true.into());
+            }
         }
         if let Some(waited) = line.waited {
             message.insert("queueId".into(), waited.into());
@@ -815,28 +869,42 @@ impl Server {
             words,
             plan,
             run: line.run.cloned(),
+            work: line.work.cloned(),
         };
         let at = message["at"].as_u64().expect("a row has a time");
         let cwd = turn.plan.launch.cwd.to_string_lossy().into_owned();
         let from = (&*cwd, turn.plan.moved, turn.plan.summary.as_deref());
-        match line.run {
-            None => roster.start_turn(&self.data, id, thread, from, line.text, at)?,
-            Some(run) => {
-                let own = run.reports_to.as_ref().map(|_| run.id.as_str());
-                roster.start_run(&self.data, id, thread, from, own, at)?;
+        if line.run.is_none() && line.work.is_none() {
+            roster.start_turn(&self.data, id, thread, from, line.text, at)?;
+        } else {
+            let own = line.run.filter(|run| run.reports_to.is_some());
+            let own = own.map(|run| run.id.as_str());
+            roster.start_run(&self.data, id, thread, from, own, at)?;
+        }
+        if shown {
+            self.tell_line(thread, message, line.waited)?;
+            if line.work.is_none() {
+                self.mark(thread, &turn.asked, &[("requestPending", true.into())])?;
             }
         }
-        self.tell_line(thread, message, line.waited)?;
-        self.mark(thread, &turn.asked, &[("requestPending", true.into())])?;
         let answer = self.messages.message(thread, &turn.asked)?;
-        let answer =
-            RawValue::from_string(answer.expect("it was just stored")).map_err(Error::Json)?;
+        let answer = answer.unwrap_or_else(|| "null".into());
+        let answer = RawValue::from_string(answer).map_err(Error::Json)?;
 
         let running = Running {
             bot: turn.bot.clone(),
             turn: turn.id.clone(),
             instance: turn.plan.instance.clone(),
-            run: turn.run.clone(),
+            asker: Some(Asker {
+                bot: turn.bot.clone(),
+                thread: turn.thread.clone(),
+                turn: turn.id.clone(),
+                work: turn.work.as_ref().map(|work| work.id.clone()),
+                run: turn.run.clone(),
+                asked: line.text.to_owned(),
+                cwd: cwd.clone(),
+            }),
+            token: turn.plan.launch.agents.1.clone(),
             ..Running::default()
         };
         self.turns
@@ -937,6 +1005,7 @@ impl Server {
             .get(&turn.thread)
             .is_none_or(|running| running.stopped);
         let error = outcome.as_ref().err().cloned();
+        let calls = heard.counted;
         let settled = self.settle(&turn, heard, session.as_deref(), outcome, stopped);
         let said = settled.unwrap_or_else(|error| {
             eprintln!("omb-server: storing the turn of {}: {error}", turn.thread);
@@ -945,17 +1014,31 @@ impl Server {
             self.turns.state().running.remove(&turn.thread);
             None
         });
-        if let Some(run) = &turn.run {
-            let error = error.map(|error| turn.plan.held.redact(&error));
-            let ended = RunEnd {
-                said: said.as_deref().unwrap_or_default(),
+        let said = said.as_deref().unwrap_or_default();
+        let error = error.map(|error| turn.plan.held.redact(&error));
+        let error = error.as_deref();
+        let work = turn.work.as_ref().map_or(&*turn.id, |work| &*work.id);
+        self.work_ended(
+            work,
+            &WorkEnd {
+                said,
                 stopped,
-                error: error.as_deref(),
+                error,
+                calls,
+            },
+        );
+        if let Some(run) = &turn.run {
+            let ended = RunEnd {
+                said,
+                stopped,
+                error,
+                hands_on: self.awaits_teammates(Some(work), &turn.id),
             };
             self.run_ended(run, &ended);
         }
         self.report_automations();
         self.drain();
+        self.start_work();
     }
 
     fn ask(
@@ -1052,6 +1135,8 @@ impl Server {
                 heard.calls.insert(call.to_owned(), (id, tool));
             }
             Said::ToolEnded { call, ok, result } => {
+                heard.counted.0 += 1;
+                heard.counted.1 += u64::from(ok);
                 let output = result.and_then(|result| tool_text::preview(&turn.plan.held, result));
                 let mut event = json!({ "itemType": "tool", "itemId": call, "ok": ok });
                 if let Some(output) = &output {
@@ -1183,7 +1268,7 @@ impl Server {
                 of.1,
                 running.turn.clone(),
                 more,
-                running.run.clone(),
+                running.asker.as_ref().and_then(|asker| asker.run.clone()),
             )
         };
         let told = if behavior == "deny" {
@@ -1506,25 +1591,29 @@ impl Server {
         }
         if stopped {
             let mut message = row("bot", "activity", None);
-            let tool = json!({ "name": "stopped: You stopped this.", "ok": true });
+            let tool = match self.turns.closing() {
+                true => {
+                    json!({ "name": "OpenMyBot closed before this answer was done", "ok": false })
+                }
+                false => json!({ "name": "stopped: You stopped this.", "ok": true }),
+            };
             message.insert("tool".into(), tool);
             message.insert("turnId".into(), turn.id.as_str().into());
             self.tell_line(thread, message, None)?;
         }
-        self.mark(thread, &turn.asked, &[("requestPending", false.into())])?;
+        if turn.work.is_none() {
+            self.mark(thread, &turn.asked, &[("requestPending", false.into())])?;
+        }
         let usage = outcome
             .as_ref()
             .ok()
             .map(|usage| (usage.input, usage.output));
-        let reports = turn
-            .run
-            .as_ref()
-            .is_some_and(|run| run.reports_to.is_some());
+        let quiet = turn.told_elsewhere();
         let ended = Ended {
             instance: &turn.plan.instance,
             session,
             usage,
-            unread: !stopped && !reports,
+            unread: !stopped && !quiet,
             rewind_over: turn.plan.rewound && succeeded,
         };
         let saved = roster.end_turn(&self.data, &turn.bot, thread, &ended);
@@ -1549,7 +1638,9 @@ impl Server {
             .waiting()?
             .iter()
             .any(|one| one.thread == thread && one.is_owners());
-        if let Some(said) = heard.said.as_ref().filter(|_| !goes_on && !reports) {
+        let work = turn.work.as_ref().map(|work| work.id.as_str());
+        let goes_on = goes_on || (!stopped && self.awaits_teammates(work, &turn.id));
+        if let Some(said) = heard.said.as_ref().filter(|_| !goes_on && !quiet) {
             self.notify(News::Done, bot, thread, said, &[])?;
         }
         Ok(heard.said)
