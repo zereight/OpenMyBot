@@ -43,6 +43,8 @@ it says why in a dialog. The app is not notarized, so it is for the Mac that bui
 - The person's other computers open this one over Tailscale: behind `tailscale serve` at an https address where the
   tailnet hands out certificates and one of ports 443, 8443 and 10000 is free, else at `http://<name>:<port>`. The serve
   ends with the app, and one a crash left is ended at the next start.
+- A phone whose app is closed is woken for an approval, a question, a sign-in or a finished reply: the shell hands the
+  server what it asks the push relay with, at start and whenever the sign-in changes.
 - The MausBot sign-in for reaching this computer from anywhere works in Settings. It is the desktop app's own code
   (`electron/companion-account-service.mjs`) in a Node that leaves after ten minutes without a question; the sign-in is
   kept in the store of saved keys, and the page hears its state only.
@@ -231,7 +233,7 @@ computer hears.
   computer sign-in store and a phone's secret: the browser pane, the sign-in import from your own browsers.
 - No keychain item, and so no store, is made where the desktop app left none.
 - What the desktop app tells its server about your MausBot account and your other places (published pages,
-  X research, phone alerts, older phone apps, commands from your other places, the app's own listening ports) is not
+  X research, commands from your other places, the app's own listening ports) is not
   told: the shell has none of those, and the server's answer without them is the same as theirs with nothing to offer.
 - No registration with the managed connected-apps service, and no phone secret key, is made here: each comes from
   the desktop app's store.

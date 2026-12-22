@@ -104,10 +104,15 @@ pub fn is_installation_credential(credential: &str) -> bool {
         })
 }
 
+/// Where the account service is.
+pub fn service() -> String {
+    std::env::var("OMB_CONTROL_PLANE_URL").unwrap_or_else(|_| SERVICE.to_owned())
+}
+
 /// Asks the account service for this computer's relay token. `devices`: how many paired devices use the encrypted
 /// connection and how many do not, which is all it is told of them.
 pub fn fetch(credential: &str, version: &str, devices: (usize, usize)) -> Result<Grant, Refused> {
-    let service = std::env::var("OMB_CONTROL_PLANE_URL").unwrap_or_else(|_| SERVICE.to_owned());
+    let service = service();
     let connector = native_tls::TlsConnector::new().map_err(|_| Refused::Unreachable)?;
     let asked = ureq::AgentBuilder::new()
         .tls_connector(std::sync::Arc::new(connector))

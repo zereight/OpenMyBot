@@ -17,7 +17,7 @@ use crate::{
     channel::{Arrivals, BoatAsk, Channel, OWNER_HEADER, Speaker},
     computer, keychain, phone_link,
     phone_link::PhoneLink,
-    saved_keys,
+    relay_token, saved_keys,
 };
 
 const BOOT_TIMEOUT: Duration = Duration::from_secs(120);
@@ -34,6 +34,7 @@ pub struct Server {
     keys: Arc<Mutex<saved_keys::Keys>>,
     phone_link: Arc<Mutex<Option<PhoneLinkEnd>>>,
     opened_link: Arc<OnceLock<PhoneLink>>,
+    speaker: Speaker,
     pub approvals: Arc<Approvals>,
     pub bots_browser: Arc<BotsBrowser>,
 }
@@ -75,6 +76,7 @@ impl Server {
             server: channel.speaker(),
             shares: channel.shares(),
         };
+        let speaker = channel.speaker();
         let approvals = Arc::new(Approvals::new(channel.speaker(), channel.approvals()));
         let bots_browser = Arc::new(BotsBrowser::new(channel.speaker(), channel.bots_browser()));
         let port = arrivals.port()?;
@@ -105,7 +107,11 @@ impl Server {
             .envs(managed_apps);
         channel.hand_to(&mut command);
         let mut child = command.spawn()?;
-        let phone_secret_key = saved.phone_secret_key();
+        let first: Vec<Value> = saved
+            .phone_secret_key()
+            .into_iter()
+            .chain([saved.phone_push_access(&relay_token::service())])
+            .collect();
         let keys = Arc::new(Mutex::new(keys));
         let boat_store = {
             let (kept, user_data) = (keys.clone(), user_data.to_owned());
@@ -146,7 +152,7 @@ impl Server {
             channel.start(
                 arrivals,
                 boat_store,
-                phone_secret_key.into_iter().collect(),
+                first,
                 save_phone_secret,
                 computer::LOOK_EVERY,
                 move || computer::grant(&home),
@@ -169,6 +175,7 @@ impl Server {
             keys,
             phone_link: Arc::new(Mutex::new(Some(phone_link))),
             opened_link: Arc::default(),
+            speaker,
             approvals,
             bots_browser,
         })
@@ -206,14 +213,22 @@ impl Server {
         version: String,
         phone_link: PhoneLink,
     ) -> Account {
-        let user_data = self.user_data.clone();
+        let (user_data, keys) = (self.user_data.clone(), self.keys.clone());
+        let server = self.speaker.clone();
         Account::new(
             node.to_owned(),
             tools.to_owned(),
             version,
             self.keys.clone(),
             Arc::new(move || keychain::safe_storage_password(&user_data)),
-            move || phone_link.signed_in_or_out(),
+            move || {
+                let access = {
+                    let keys = keys.lock().unwrap_or_else(|held| held.into_inner());
+                    keys.store.phone_push_access(&relay_token::service())
+                };
+                let _ = server.say(&access);
+                phone_link.signed_in_or_out();
+            },
         )
     }
 

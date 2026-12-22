@@ -123,6 +123,7 @@ struct Link {
     share: Value,
     serve: Option<Serve>,
     awake: Option<Child>,
+    older_phones: usize,
 }
 
 fn port(name: &str, usual: u16) -> u16 {
@@ -157,6 +158,7 @@ impl Link {
             share: no_share(),
             serve: None,
             awake: None,
+            older_phones: 0,
         }
     }
 
@@ -237,11 +239,38 @@ impl Link {
                 self.tell_connection();
             }
         }
+        self.tell_of_older_phones(&state);
         if self.sidecar.is_some() && self.touched.elapsed() > SLEEP_GRACE && is_idle(&state) {
             eprintln!("omb-shell: phone link: nothing paired and no code open; sleeping");
             self.stop();
         }
         self.keep_awake();
+    }
+
+    /// How many paired phones have an app too old for the encrypted connection and lost their way in: the server says so
+    /// where it matters.
+    fn tell_of_older_phones(&mut self, state: &Value) {
+        let Some(devices) = state["devices"]
+            .as_array()
+            .filter(|_| state["error"].is_null() && state["devicesUnreadable"] != true)
+        else {
+            return;
+        };
+        let older = if self.keys().store.older_phones_lost_their_way() {
+            devices
+                .iter()
+                .filter(|device| !device["e2eAt"].is_i64())
+                .count()
+        } else {
+            0
+        };
+        if older != self.older_phones {
+            self.older_phones = older;
+            let _ = self
+                .host
+                .server
+                .say(&json!({ "type": "openmausbot:phone-link", "olderPhoneApps": older }));
+        }
     }
 
     fn settings(&self) -> Settings {

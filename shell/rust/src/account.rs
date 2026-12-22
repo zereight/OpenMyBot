@@ -29,7 +29,7 @@ struct Shared {
     version: String,
     keys: Arc<Mutex<Keys>>,
     password: Password,
-    /// The credential the relay's token is asked for with came, changed or went.
+    /// What the relay's token and the phones' alerts are asked for with came, changed or went.
     changed: Box<dyn Fn() + Send + Sync>,
     service: Mutex<Option<Service>>,
 }
@@ -158,7 +158,11 @@ impl Account {
             return Err("only the sign-in's own fields can be changed".to_owned());
         }
         held(&self.0.keys).change_all(changed, || (self.0.password)())?;
-        if changed.contains_key("companionInstallationCredential") {
+        let theirs = [
+            "companionInstallationCredential",
+            "companionAccountCleanupPending",
+        ];
+        if theirs.iter().any(|field| changed.contains_key(*field)) {
             (self.0.changed)();
         }
         Ok(())
@@ -265,7 +269,7 @@ mod tests {
         assert_eq!(left.saved("companionInstallationCredential"), None);
         assert_eq!(left.saved("companionAccountToken"), None);
         assert_eq!(left.saved("openaiApiKey"), Some("sk-kept"));
-        assert_eq!(changes.load(Ordering::Relaxed), 2);
+        assert_eq!(changes.load(Ordering::Relaxed), 3);
 
         assert!(ask("constructor", json!([])).is_err());
         let foreign = Map::from_iter([("openaiApiKey".to_owned(), json!("x"))]);

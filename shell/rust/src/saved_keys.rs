@@ -10,7 +10,7 @@ use base64::{
 };
 use serde_json::{Map, Value, json};
 
-use crate::safe_storage;
+use crate::{relay_token, safe_storage};
 
 const FILE: &str = "credentials.bin";
 const MCP_SIGN_IN_KEY: &str = "OMB_MCP_SIGN_IN_KEY";
@@ -474,6 +474,24 @@ impl Store {
         Some(URL_SAFE_NO_PAD.encode([vec![4], part("x")?, part("y")?].concat()))
     }
 
+    /// What the server asks the push relay with, to wake a phone whose app is closed, as electron/phone-push-access.mjs
+    /// hands it over: null without a sign-in, or while one is being taken back.
+    pub fn phone_push_access(&self, service: &str) -> Value {
+        let leaving = matches!(self, Self::Read(saved) if saved.get("companionAccountCleanupPending") == Some(&json!(true)));
+        let access = self
+            .saved("companionInstallationCredential")
+            .filter(|credential| !leaving && relay_token::is_installation_credential(credential))
+            .map(|credential| json!({ "controlPlane": service, "credential": credential }));
+        json!({ "type": "openmausbot:phone-push-access", "access": access })
+    }
+
+    /// The account service took back this computer's own address, which older phone apps came in by.
+    pub fn older_phones_lost_their_way(&self) -> bool {
+        matches!(self, Self::Read(saved) if saved.get("companionTunnelRetired") == Some(&json!(true)))
+            && self.saved("companionAccountEmail").is_some()
+            && self.saved("managedCompanionEndpointUrl").is_none()
+    }
+
     /// The private scalar of this computer's key for the encrypted phone connection, which the desktop app made.
     pub fn connection_key(&self) -> Option<&str> {
         let Self::Read(saved) = self else { return None };
@@ -866,6 +884,42 @@ mod tests {
                 .keep_boat_sign_in(Some("x"), || panic!("not asked"))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn the_server_can_wake_phones_only_while_signed_in() {
+        let credential = format!("omb_install_{}.{}", "a".repeat(22), "b".repeat(43));
+        let access = |saved: serde_json::Value| {
+            holding(saved).phone_push_access("https://accounts.test")["access"].clone()
+        };
+        assert_eq!(
+            access(
+                json!({ "companionInstallationCredential": credential, "companionAccountToken": "x" })
+            ),
+            json!({ "controlPlane": "https://accounts.test", "credential": credential })
+        );
+        for none in [
+            json!({}),
+            json!({ "companionInstallationCredential": "omb_install_short" }),
+            json!({ "companionInstallationCredential": credential, "companionAccountCleanupPending": true }),
+        ] {
+            assert_eq!(access(none), json!(null));
+        }
+    }
+
+    #[test]
+    fn older_phones_are_told_of_only_once_the_address_is_gone() {
+        let gone = json!({ "companionTunnelRetired": true, "companionAccountEmail": "a@b.test" });
+        assert!(holding(gone.clone()).older_phones_lost_their_way());
+        for (field, value) in [
+            ("companionTunnelRetired", json!(false)),
+            ("companionAccountEmail", json!("")),
+            ("managedCompanionEndpointUrl", json!("https://a.test")),
+        ] {
+            let mut saved = gone.clone();
+            saved[field] = value;
+            assert!(!holding(saved).older_phones_lost_their_way(), "{field}");
+        }
     }
 
     #[test]
