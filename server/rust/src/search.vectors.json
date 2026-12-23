@@ -1,0 +1,119 @@
+[
+ {
+  "asked": "Rust",
+  "text": "a rust b RUST",
+  "hit": {
+   "snippet": "a rust b RUST",
+   "start": 2,
+   "length": 4
+  }
+ },
+ {
+  "asked": " two  words ",
+  "text": "x two  words y",
+  "hit": {
+   "snippet": "x two words y",
+   "start": 2,
+   "length": 9
+  }
+ },
+ {
+  "asked": "끝",
+  "text": "가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 끝",
+  "hit": {
+   "snippet": "…😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 끝",
+   "start": 60,
+   "length": 1
+  }
+ },
+ {
+  "asked": "mid",
+  "text": "가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 MID가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 ",
+  "hit": {
+   "snippet": "…😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 MID가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀…",
+   "start": 60,
+   "length": 3
+  }
+ },
+ {
+  "asked": "i̇",
+  "text": "xİy İ",
+  "hit": {
+   "snippet": "xİy İ",
+   "start": 1,
+   "length": 1
+  }
+ },
+ {
+  "asked": "😀",
+  "text": "가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 ",
+  "hit": {
+   "snippet": "가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀 가나다 😀…",
+   "start": 4,
+   "length": 2
+  }
+ },
+ {
+  "asked": "100%",
+  "text": "it is 100% done",
+  "hit": {
+   "snippet": "it is 100% done",
+   "start": 6,
+   "length": 4
+  }
+ },
+ {
+  "asked": "a_b",
+  "text": "axb a_b",
+  "hit": {
+   "snippet": "axb a_b",
+   "start": 4,
+   "length": 3
+  }
+ },
+ {
+  "asked": "line two",
+  "text": "line one\nline two\n\nline three",
+  "hit": {
+   "snippet": "line one line two line three",
+   "start": 9,
+   "length": 8
+  }
+ },
+ {
+  "asked": "end",
+  "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀end",
+  "hit": {
+   "snippet": "…xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀end",
+   "start": 61,
+   "length": 3
+  }
+ },
+ {
+  "asked": "start",
+  "text": "startxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀 tail",
+  "hit": {
+   "snippet": "startxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀…",
+   "start": 0,
+   "length": 5
+  }
+ },
+ {
+  "asked": "ß",
+  "text": "Straße STRASSE",
+  "hit": {
+   "snippet": "Straße STRASSE",
+   "start": 4,
+   "length": 1
+  }
+ },
+ {
+  "asked": "tab\there",
+  "text": "a tab\there",
+  "hit": {
+   "snippet": "a tab here",
+   "start": 2,
+   "length": 8
+  }
+ }
+]

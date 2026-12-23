@@ -647,6 +647,28 @@ impl Roster {
         })
     }
 
+    /// The next turn starts from nothing (server/fresh-start.ts).
+    pub fn start_fresh(&mut self, data: &Path, bot: &str, thread: &str) -> Result<(), Error> {
+        self.change(data, bot, thread, |bot, task| {
+            let fresh = |fields: &mut Fields| {
+                fields.put("rewound", &true);
+                fields.put("resumeCursors", &json!({}));
+            };
+            fresh(task);
+            if bot.get("threadId") == task.get("threadId") {
+                fresh(bot);
+            }
+            for name in ["appliedCompactionId", "contextFloor", "lastContextModel"] {
+                task.remove(name);
+            }
+            let usage = task.get("usage").map(serde_json::from_str::<Map<_, _>>);
+            if let Some(Ok(mut usage)) = usage {
+                usage.shift_remove("context");
+                task.put("usage", &usage);
+            }
+        })
+    }
+
     /// The owner's words reached the conversation and an engine is about to answer them.
     pub fn start_turn(
         &mut self,
@@ -1619,6 +1641,10 @@ fn responder(kept: &Value, members: &[&String]) -> Value {
 }
 
 impl Room {
+    pub fn record(&self) -> Result<Value, Error> {
+        Ok(serde_json::from_str(self.json.get())?)
+    }
+
     fn without(&self, bot: &str) -> Result<Self, Error> {
         let mut room: Fields = serde_json::from_str(self.json.get())?;
         let members = self.about.member_ids.iter();

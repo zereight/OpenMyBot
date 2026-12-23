@@ -15,7 +15,7 @@ jiff = { version = "0.2", default-features = false, features = ["std", "tz-syste
 libc = "0.2"
 omb-gate = { path = "../../gate/rust" }
 regress = "0.12"
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.37", features = ["bundled", "functions"] }
 ryu-js = "1"
 unicode-normalization = "0.1.26"
 serde = { version = "1", features = ["derive"] }

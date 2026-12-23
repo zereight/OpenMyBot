@@ -203,10 +203,9 @@ impl Server {
                 .await
                 .expect("a reading task neither panics nor is cancelled");
         }
-        reply::error(
-            StatusCode::NOT_IMPLEMENTED,
-            &format!("{} {} is not ported to omb-server", method, url.path()),
-        )
+        let why = format!("{method} {} is not ported to omb-server", url.path());
+        eprintln!("omb-server: {why}");
+        reply::error(StatusCode::NOT_IMPLEMENTED, &why)
     }
 
     fn read(&self, route: &Route, url: &Url) -> Reply {
@@ -253,6 +252,24 @@ impl Server {
                     Some(at) => self.message_picture(thread, id, at),
                     None => Err(missing("the linked image is unavailable")),
                 }
+            }
+            Route::Search => {
+                let limit = asked.raw("limit").filter(|limit| !limit.is_empty());
+                let limit = limit.map_or(40.0, |limit| number(&limit).unwrap_or(0.0));
+                let thread = asked.raw("threadId").map(|id| id.trim().to_owned());
+                let thread = thread.filter(|id| !id.is_empty());
+                let words = asked.raw("q").unwrap_or_default();
+                self.search(&words, thread.as_deref(), limit.clamp(1.0, 100.0) as usize)
+            }
+            Route::Skills(bot) => match asked.raw("threadId") {
+                Some(thread) => self.offered_skills(bot, &thread),
+                None => Err(Refused::Asked(
+                    StatusCode::NOT_IMPLEMENTED,
+                    "a bot's skill settings are not ported to omb-server".into(),
+                )),
+            },
+            Route::FrequentSkills(bot) => {
+                self.frequent_skills(bot, &asked.raw("threadId").unwrap_or_default())
             }
             Route::Webhooks => automations::webhooks(&self.data, self.ingress())
                 .map(|listing| reply::json(StatusCode::OK, &listing))
@@ -354,6 +371,20 @@ impl Server {
             Change::SteerQueued(bot, queued) => {
                 return self.steer_queued(bot, queued, body, pinned);
             }
+            Change::SayAgain(bot, id) => return self.say_again(bot, id, body, pinned),
+            Change::StartFresh(bot) => {
+                let thread = asked_thread(&self.roster(), bot, body, pinned)?;
+                return self.start_fresh(bot, &thread);
+            }
+            Change::Compact(bot) => {
+                let thread = asked_thread(&self.roster(), bot, body, pinned)?;
+                return self.compact(bot, &thread);
+            }
+            Change::Context(bot) => {
+                let thread = asked_thread(&self.roster(), bot, body, pinned)?;
+                let body = json!({ "threadId": thread, "breakdown": null });
+                return Ok(reply::json(StatusCode::OK, &body));
+            }
             Change::Respond(thread) => return self.respond(thread, body),
             Change::RespondIn(bot) => {
                 let thread = asked_thread(&self.roster(), bot, body, pinned)?;
@@ -404,6 +435,10 @@ impl Server {
             | Change::Webhook(_)
             | Change::Automation(_)
             | Change::Send(_)
+            | Change::SayAgain(..)
+            | Change::StartFresh(_)
+            | Change::Compact(_)
+            | Change::Context(_)
             | Change::SteerQueued(..)
             | Change::Respond(_)
             | Change::RespondIn(_) => unreachable!("answered above"),
@@ -1573,6 +1608,12 @@ enum Change {
     /// A file a message shows or links to: the path is in the body, so it never is in an address.
     OpenFile(String, String),
     CancelCheckBack(String),
+    /// An earlier message of the owner's, said again.
+    SayAgain(String, String),
+    StartFresh(String),
+    Compact(String),
+    /// What fills the context, which Pi does not tell.
+    Context(String),
 }
 
 impl Change {
@@ -1653,6 +1694,10 @@ impl Change {
             ["bots", bot, "read"] => word(bot).map(Self::Read),
             ["bots", bot, "active-branch"] => word(bot).map(Self::Branch),
             ["bots", bot, "messages"] => word(bot).map(Self::Send),
+            ["bots", bot, "messages", id, "edit"] => Some(Self::SayAgain(word(bot)?, word(id)?)),
+            ["bots", bot, "start-fresh"] => word(bot).map(Self::StartFresh),
+            ["bots", bot, "compact"] => word(bot).map(Self::Compact),
+            ["bots", bot, "context"] => word(bot).map(Self::Context),
             ["bots", bot, "interrupt"] => word(bot).map(Self::Interrupt),
             ["bots", bot, "respond"] => word(bot).map(Self::RespondIn),
             ["threads", thread, "respond"] => word(thread).map(Self::Respond),
@@ -1856,6 +1901,10 @@ enum Route {
     ReadAll,
     ReadOne(String),
     Clear,
+    Search,
+    /// The skills `/` offers.
+    Skills(String),
+    FrequentSkills(String),
 }
 
 impl Route {
@@ -1901,11 +1950,18 @@ impl Route {
             "/api/announcements" => return Some(Self::Announcements),
             "/api/inbox" => return Some(Self::Inbox),
             "/api/inbox/count" => return Some(Self::InboxCount),
+            "/api/search" => return Some(Self::Search),
             "/api/health" => return Some(Self::Health),
             "/api/bot-defaults" => return Some(Self::BotDefaults),
             _ => {}
         }
         if let Some(id) = path.strip_prefix("/api/bots/") {
+            if let Some(id) = id.strip_suffix("/skills") {
+                return word(id).map(Self::Skills);
+            }
+            if let Some(id) = id.strip_suffix("/frequent-skills") {
+                return word(id).map(Self::FrequentSkills);
+            }
             return word(id).map(Self::Bot);
         }
         if let Some(name) = path.strip_prefix("/api/attachments/") {

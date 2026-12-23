@@ -2,6 +2,7 @@
 //! ones the library gives it. Security: a skill whose files changed since a person let it in is left out, as on the
 //! Node server, and nothing is read through a link. Skills are only read.
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::Read;
@@ -9,13 +10,20 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
+use hyper::StatusCode;
 use omb_gate::json::is_js_space;
 use regress::Regex;
+use rusqlite::Connection;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{Value, json};
 
+use crate::commands;
 use crate::engine::digest;
+use crate::messages::Error;
+use crate::pi_app;
+use crate::reply::{self, Reply};
+use crate::routes::{Refused, Server, missing};
 use crate::team::Departments;
 
 const MAX_SKILLS: usize = 100;
@@ -95,6 +103,7 @@ struct Skill {
     /// Only the person may call for it.
     hidden: bool,
     folder: PathBuf,
+    description: String,
     line: String,
 }
 
@@ -260,6 +269,7 @@ fn own(data: &Path, id: &str) -> (Vec<Skill>, HashSet<String>) {
                 && entry.all_bots.is_none(),
             hidden: hidden(&text),
             line: line(&name, &entry.description, &folder),
+            description: entry.description,
             folder,
             name,
         })
@@ -350,6 +360,7 @@ fn from_library(
                 learned: false,
                 hidden: hidden(&text),
                 line: line(&skill.name, description, &folder),
+                description: description.clone(),
                 folder,
                 name: skill.name,
             })
@@ -395,6 +406,63 @@ fn enabled(data: &Path, bot: &Value, library: bool, started: Option<f64>) -> Vec
         skills.extend(from_library(data, bot, id, started, &taken));
     }
     skills
+}
+
+/// The frontmatter's `description`, on one line.
+fn description_of(text: &str) -> Option<String> {
+    let block = FRONTMATTER.find(text)?.group(1)?;
+    let mut lines = text[block].lines();
+    let first = lines
+        .find_map(|line| line.strip_prefix("description:"))?
+        .trim();
+    let more = lines
+        .take_while(|line| line.trim().is_empty() || line.starts_with([' ', '\t']))
+        .map(str::trim);
+    let folded = [">", "|"].iter().any(|mark| first.starts_with(mark));
+    let parts = Some(first).filter(|_| !folded).into_iter().chain(more);
+    let said: Vec<&str> = parts.filter(|part| !part.is_empty()).collect();
+    let said = said.join(" ");
+    let quoted = |mark: char| said.strip_prefix(mark)?.strip_suffix(mark);
+    Some(match (quoted('"'), quoted('\'')) {
+        (Some(inside), _) => serde_json::from_str(&said).unwrap_or_else(|_| inside.to_owned()),
+        (_, Some(inside)) => inside.replace("''", "'"),
+        _ => said,
+    })
+}
+
+/// The skills a person can call by name, each with what it is for: the bot's, then those of their own that Pi loads by
+/// itself from `home`.
+pub fn offered(
+    data: &Path,
+    bot: &Value,
+    library: bool,
+    home: Option<&Path>,
+) -> Vec<(String, String)> {
+    let mut offered: Vec<(String, String)> = enabled(data, bot, library, None)
+        .into_iter()
+        .map(|skill| (skill.name, skill.description))
+        .collect();
+    let folder = home.map(|home| home.join(".agents/skills"));
+    let own = folder.and_then(|folder| fs::read_dir(folder).ok());
+    let names = own.into_iter().flatten().flatten();
+    let mut names: Vec<String> = names
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .collect();
+    names.sort();
+    let files = files(data, bot, library, home, &names);
+    for name in names {
+        if offered.iter().any(|(known, _)| *known == name) {
+            continue;
+        }
+        let text = files.get(&name).and_then(|file| {
+            let (bytes, _) = plain_file(Path::new(file), SKILL_FILE_MAX)?;
+            Some(String::from_utf8_lossy(&bytes).into_owned())
+        });
+        if let Some(text) = text {
+            offered.push((name, description_of(&text).unwrap_or_default()));
+        }
+    }
+    offered
 }
 
 /// The SKILL.md of each skill `called` by name: one the bot has, else one of the person's own that Pi loads by itself
@@ -444,6 +512,102 @@ pub fn index(data: &Path, bot: &Value, library: bool, started: Option<f64>) -> S
         }
     }
     block(&listed, skills.len() - listed.len())
+}
+
+const FREQUENT: usize = 5;
+
+impl Server {
+    fn skills_of(&self, id: &str, thread: &str) -> Result<(Value, Vec<(String, String)>), Refused> {
+        let roster = self.roster();
+        let bot = roster.bot(id).ok_or_else(|| missing("no such bot"))?;
+        let record = bot.record()?;
+        let config = pi_app::config_file(&self.data)
+            .map_err(|why| Refused::Asked(StatusCode::INTERNAL_SERVER_ERROR, why))?;
+        let tasks = record["tasks"].as_array().into_iter().flatten();
+        let task = tasks.into_iter().find(|task| task["threadId"] == *thread);
+        let picked = task.map_or(&Value::Null, |task| &task["modelSelection"]);
+        let picked = if picked.is_null() {
+            &record["modelSelection"]
+        } else {
+            picked
+        };
+        let instance = picked["instanceId"].as_str().unwrap_or_default();
+        let set = config["instances"][instance]["environment"]["HOME"].as_str();
+        let home = set.map(PathBuf::from);
+        let home = home.or_else(|| std::env::var_os("HOME").map(PathBuf::from));
+        let library = config["features"]["skillsLibrary"] == true;
+        let offered = offered(&self.data, &record, library, home.as_deref());
+        Ok((config, offered))
+    }
+
+    pub(crate) fn offered_skills(&self, id: &str, thread: &str) -> Result<Reply, Refused> {
+        let (_, offered) = self.skills_of(id, thread)?;
+        let skills = offered.into_iter().map(
+            |(name, description)| json!({ "name": name, "description": description, "enabled": true }),
+        );
+        let skills: Vec<Value> = skills.collect();
+        Ok(reply::json(
+            StatusCode::OK,
+            &json!({ "skills": skills, "staged": [] }),
+        ))
+    }
+
+    /// The pinned skills, then the ones the owner calls most in this bot's conversations.
+    pub(crate) fn frequent_skills(&self, id: &str, thread: &str) -> Result<Reply, Refused> {
+        let (config, offered) = self.skills_of(id, thread)?;
+        let record = self.roster().bot(id).map(|bot| bot.record());
+        let record = record.ok_or_else(|| missing("no such bot"))??;
+        let tasks = record["tasks"].as_array().into_iter().flatten();
+        let threads: Vec<&Value> = tasks.map(|task| &task["threadId"]).collect();
+        let threads = json!(threads).to_string();
+        let typed = self
+            .messages
+            .snapshot(|database| typed_calls(database, &threads))?;
+        let mut uses: Vec<(String, u64, i64)> = Vec::new();
+        for (text, at) in typed {
+            for name in commands::called(&text) {
+                match uses.iter_mut().find(|(known, ..)| *known == name) {
+                    Some((_, count, last)) => (*count, *last) = (*count + 1, at.max(*last)),
+                    None => uses.push((name, 1, at)),
+                }
+            }
+        }
+        uses.sort_by_key(|(_, count, last)| (Reverse(*count), Reverse(*last)));
+        let pinned = config["pinnedSkills"].as_array().into_iter().flatten();
+        let pinned: Vec<&str> = pinned.filter_map(Value::as_str).collect();
+        let shown = |name: &str, pinned: bool| {
+            let (_, description) = offered.iter().find(|(known, _)| known == name)?;
+            Some(json!({ "name": name, "description": description, "pinned": pinned }))
+        };
+        let used = uses.iter().map(|(name, ..)| &**name);
+        let used = used.filter(|name| !pinned.contains(name));
+        let used = used.filter_map(|name| shown(name, false)).take(FREQUENT);
+        let kept = pinned.iter().filter_map(|name| shown(name, true));
+        let skills: Vec<Value> = kept.chain(used).collect();
+        Ok(reply::json(StatusCode::OK, &json!({ "skills": skills })))
+    }
+}
+
+/// The owner's own typed messages that may call a skill (server/message-db-typed-lines.ts).
+fn typed_calls(database: &Connection, threads: &str) -> Result<Vec<(String, i64)>, Error> {
+    let not_typed = [
+        "steered",
+        "automated",
+        "relayed",
+        "aside",
+        "via",
+        "peerAsk",
+        "fromApp",
+    ];
+    let not_typed = not_typed.map(|name| format!("json_extract(m.json, '$.{name}')"));
+    let mut query = database.prepare_cached(&format!(
+        "SELECT m.text, m.at FROM json_each(?) j JOIN messages m ON m.thread_id = j.value
+         WHERE m.role = 'user' AND m.kind = 'text' AND instr(m.text, '/') > 0
+           AND json_extract(m.json, '$.sendId') IS NOT NULL AND COALESCE({}) IS NULL",
+        not_typed.join(", ")
+    ))?;
+    let rows = query.query_map([threads], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 #[cfg(test)]

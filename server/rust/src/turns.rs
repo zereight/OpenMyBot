@@ -98,6 +98,33 @@ impl Turns {
         Some(running.steering.clone().filter(|_| !running.stopped))
     }
 
+    /// Something other than a turn works in the conversation, and holds it as one does.
+    pub(crate) fn works_on(&self, thread: &str, bot: &str, instance: &str) {
+        let running = Running {
+            bot: bot.to_owned(),
+            turn: engine::uuid(),
+            instance: instance.to_owned(),
+            ..Running::default()
+        };
+        self.state().running.insert(thread.to_owned(), running);
+    }
+
+    /// Names the process that works there now. False once it was stopped.
+    pub(crate) fn holds(&self, thread: &str, pid: Option<u32>) -> bool {
+        let mut state = self.state();
+        let running = state.running.get_mut(thread);
+        running.is_some_and(|running| {
+            running.pid = pid;
+            !running.stopped
+        })
+    }
+
+    /// Says whether it was stopped.
+    pub(crate) fn done_with(&self, thread: &str) -> bool {
+        let running = self.state().running.remove(thread);
+        running.is_none_or(|running| running.stopped)
+    }
+
     pub(crate) fn gate(&self, thread: &str) -> Arc<Mutex<()>> {
         self.state()
             .gates
@@ -356,6 +383,8 @@ pub(crate) struct Line<'a> {
     pub unseen: bool,
     /// The goal whose turn it starts.
     pub goal: Option<&'a Arc<Goal>>,
+    /// The owner's earlier message it stands in place of.
+    pub instead_of: Option<&'a Value>,
 }
 
 impl<'a> Line<'a> {
@@ -371,6 +400,7 @@ impl<'a> Line<'a> {
             work: None,
             unseen: false,
             goal: None,
+            instead_of: None,
         }
     }
 }
@@ -378,7 +408,7 @@ impl<'a> Line<'a> {
 /// A conversation as it stands.
 pub(crate) struct Earlier {
     pub messages: Vec<Value>,
-    leaf: Option<String>,
+    pub leaf: Option<String>,
 }
 
 fn queued(thread: &str, id: &str, reason: Option<&str>) -> Reply {
@@ -533,6 +563,65 @@ impl Server {
                 json!({ "ok": true, "steered": true, "threadId": thread, "message": stored });
             return Ok(reply::json(StatusCode::ACCEPTED, &body));
         }
+    }
+
+    /// The owner says an earlier message again, in other words or the same: a branch beside it, answered from where it
+    /// was said (`/messages/:id/edit` in server/routes/bot-messages.ts).
+    pub(crate) fn say_again(
+        self: &Arc<Self>,
+        id: &str,
+        message: &str,
+        body: &Value,
+        pinned: bool,
+    ) -> Result<Reply, Refused> {
+        let known = |key: &&String| !["text", "threadId", "sendId"].contains(&key.as_str());
+        if let Some(key) = body.as_object().and_then(|body| body.keys().find(known)) {
+            return Err(refused(
+                StatusCode::NOT_IMPLEMENTED,
+                format!("an edited message with {key} is not ported to omb-server"),
+            ));
+        }
+        let mut sent = Sent::read(body)?;
+        let thread = asked_thread(&self.held_roster(), id, body, pinned)?;
+        let gate = self.turns.gate(&thread);
+        let _alone = gate.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut roster = self.held_roster();
+        if roster.bot(id).and_then(|bot| bot.has(&thread)).is_none() {
+            return Err(refused(StatusCode::NOT_FOUND, "no such task"));
+        }
+        let earlier = self.earlier(&thread)?;
+        let source = named(&earlier.messages, Some(&message.into())).cloned();
+        let source = source.filter(|one| one["role"] == "user" && one["kind"] == "text");
+        let why = "only user messages can be edited";
+        let source = source.ok_or_else(|| refused(StatusCode::NOT_FOUND, why))?;
+        sent.answers = source.get("replyToId").cloned();
+        let same = |one: &&Value| sent.send_id.as_deref() == one["sendId"].as_str();
+        let known = earlier.messages.iter().find(same);
+        if let Some(known) = known.filter(|_| sent.send_id.is_some()) {
+            if known["text"] != *sent.text
+                || known["parentId"] != source["parentId"]
+                || known["replyToId"] != source["replyToId"]
+            {
+                let why = "sendId already belongs to another message";
+                return Err(refused(StatusCode::CONFLICT, why));
+            }
+            let body = json!({ "ok": true, "message": known });
+            return Ok(reply::json(StatusCode::ACCEPTED, &body));
+        }
+        if self.turns.is_running(&thread) || self.goals.is_live(&thread) {
+            let why = "the thread is working — stop it before editing";
+            let body = json!({ "error": why, "errorKey": "serverError.chat.busyEdit" });
+            return Err(Refused::Told(StatusCode::CONFLICT, body));
+        }
+        let line = Line {
+            send_id: sent.send_id.as_deref(),
+            answers: sent.answers.as_ref(),
+            instead_of: Some(&source),
+            ..Line::of(&sent.text)
+        };
+        let stored = self.start(&mut roster, id, &thread, &line, earlier)?;
+        let body = json!({ "ok": true, "message": stored });
+        Ok(reply::json(StatusCode::ACCEPTED, &body))
     }
 
     pub(crate) fn held_roster(&self) -> RwLockWriteGuard<'_, Roster> {
@@ -837,9 +926,16 @@ impl Server {
         line: &Line<'_>,
         earlier: Earlier,
     ) -> Result<Box<RawValue>, Refused> {
-        let record = roster.bot(id).expect("the caller found the bot").record()?;
+        let mut record = roster.bot(id).expect("the caller found the bot").record()?;
         let extension = self.pi_extension.as_deref();
-        let leaf = earlier.leaf.as_deref();
+        let mut leaf = earlier.leaf.as_deref();
+        if let Some(replaced) = line.instead_of {
+            leaf = replaced["parentId"].as_str();
+            let tasks = record["tasks"].as_array_mut().into_iter().flatten();
+            for task in tasks.filter(|task| task["threadId"] == *thread) {
+                task["rewound"] = true.into();
+            }
+        }
         let mut plan = admission::plan(
             &self.data,
             extension,
@@ -932,6 +1028,9 @@ impl Server {
         let at = message["at"].as_u64().expect("a row has a time");
         let cwd = turn.plan.launch.cwd.to_string_lossy().into_owned();
         let from = (&*cwd, turn.plan.moved, turn.plan.summary.as_deref());
+        if line.instead_of.is_some() {
+            roster.mark_rewound(&self.data, id, thread)?;
+        }
         let set = line.goal.map(|goal| &*goal.text).unwrap_or(line.text);
         let first = line.goal.is_none_or(|goal| goal.is_first_turn());
         if line.run.is_none() && line.work.is_none() && !line.unseen && first {
@@ -942,7 +1041,14 @@ impl Server {
             roster.start_run(&self.data, id, thread, from, own, at)?;
         }
         if shown {
-            self.tell_line(thread, message, line.waited)?;
+            match line.instead_of {
+                None => drop(self.tell_line(thread, message, line.waited)?),
+                Some(replaced) => {
+                    message.insert("parentId".into(), replaced["parentId"].clone());
+                    let stored = self.messages.append(thread, &message)?;
+                    self.said(thread, &stored);
+                }
+            }
             if turn.waits {
                 self.mark(thread, &turn.asked, &[("requestPending", true.into())])?;
             }

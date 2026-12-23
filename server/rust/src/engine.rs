@@ -399,6 +399,21 @@ impl Pi {
         }
     }
 
+    /// Has pi replace what its session holds with a summary.
+    pub fn compact(&mut self) -> Result<(), String> {
+        self.send(&json!({ "id": "compact", "type": "compact" }))?;
+        loop {
+            let frame = self.next()?;
+            if frame["type"] == "response" && frame["command"] == "compact" {
+                let why = frame["error"].as_str().unwrap_or("it did not say why");
+                return match frame["success"] == true {
+                    true => Ok(()),
+                    false => Err(why.to_owned()),
+                };
+            }
+        }
+    }
+
     /// The session pi opened, once it says it runs the model it was asked for.
     pub fn open(&mut self, launch: &Launch) -> Result<String, String> {
         self.send(&json!({ "id": "get_state", "type": "get_state" }))?;
