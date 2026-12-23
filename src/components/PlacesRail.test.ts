@@ -10,6 +10,9 @@ vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 vi.mock("./cloud-buy/CloudMascotScene", () => ({ CloudMascotScene: () => null }));
 const { PlacesRail, matchingPlaces, placeLabel, shownPlaces } = await import("./PlacesRail");
 const { DesktopWorkspaceSwitcher } = await import("./DesktopWorkspaceSwitcher");
+// Loaded with the rest, before any test: a rail drawn with `chrome` starts a lazy import of RailFoot, which imports this
+// whole module in the background, and a test importing it again meanwhile got it half-evaluated.
+const { placeMenuItems } = await import("./SidebarProfileMenu");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const place = (id: string, name: string, extra: Partial<RailPlace> = {}): RailPlace => ({ id, name, color: null, kind: "cloud", opens: true, ...extra });
@@ -443,7 +446,6 @@ it("beside the window's own rail (main says so; the page never reads the list), 
   await mount(createElement("div", null, createElement(PlacesRail), createElement(DesktopWorkspaceSwitcher, { inline: true })));
   expect(host.querySelector("[data-places-rail]"), "no rail drawn on the page itself").toBeNull();
   expect(host.querySelector("[data-switcher-beside-rail]")?.className).toBe("hidden");
-  const { placeMenuItems } = await import("./SidebarProfileMenu");
   const place = { bridge: workspaces, current: { local: false, name: "Office" }, cloudHome: false, onLine: "", openMenu: () => {}, switchable: true } as never;
   expect(placeMenuItems(place, { owner: null, onCloudSettings: () => {} }).map((item) => item.key)).toEqual(["place", "switch-place"]);
   expect(placeMenuItems(place, { owner: null, onCloudSettings: () => {}, besideRail: true }).map((item) => item.key), "one switcher: the rail").toEqual(["place"]);
