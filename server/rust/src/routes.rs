@@ -29,6 +29,7 @@ use crate::fields::Fields;
 use crate::goals::Goals;
 use crate::inbox::{self, Marked};
 use crate::leftovers::{self, Leftovers};
+use crate::memory::{Edit, Look, Memory};
 use crate::messages::{Error, Messages, Page, Place, Reaction};
 use crate::new_bot;
 use crate::notifications;
@@ -66,6 +67,7 @@ pub struct Server {
     pub webhooks: Webhooks,
     pub goals: Goals,
     pub sides: Sides,
+    pub memory: Memory,
     pub board: Board,
     pub port: u16,
 }
@@ -198,6 +200,17 @@ impl Server {
                     "a signed-in device's automations are not ported to omb-server",
                 );
             }
+            let own_files = match &route {
+                Route::Memory(_, look) => *look != Look::Capacity,
+                Route::Learned => true,
+                _ => false,
+            };
+            if own_files && session {
+                return reply::error(
+                    StatusCode::NOT_IMPLEMENTED,
+                    "a bot's memory on a signed-in device is not ported to omb-server",
+                );
+            }
             if let Route::Session = route {
                 return startup::session(&self.environment, session);
             }
@@ -275,6 +288,11 @@ impl Server {
             Route::FrequentSkills(bot) => {
                 self.frequent_skills(bot, &asked.raw("threadId").unwrap_or_default())
             }
+            Route::Memory(bot, look) => {
+                let limit = asked.raw("limit").as_deref().and_then(number);
+                self.memory_page(bot, look, asked.raw("path"), limit)
+            }
+            Route::Learned => self.learned(),
             Route::Webhooks => automations::webhooks(&self.data, self.ingress())
                 .map(|listing| reply::json(StatusCode::OK, &listing))
                 .map_err(Refused::Failed),
@@ -419,6 +437,12 @@ impl Server {
             return self.change_automation(&view, change, body);
         }
         match change {
+            Change::Memory(..) | Change::Unlearn(_) if pinned => {
+                let why = "a bot's memory on a signed-in device is not ported to omb-server";
+                return Err(Refused::Asked(StatusCode::NOT_IMPLEMENTED, why.into()));
+            }
+            Change::Memory(bot, edit) => return self.edit_memory(bot, edit, body),
+            Change::Unlearn(id) => return self.unlearn(id),
             Change::DropAttachment(name) => return self.drop_attachment(name),
             Change::OpenFile(thread, id) => return self.message_file(thread, id, body),
             Change::CancelCheckBack(id) => {
@@ -445,6 +469,8 @@ impl Server {
         let mut roster = self.roster.write().unwrap_or_else(PoisonError::into_inner);
         match change {
             Change::DropAttachment(_)
+            | Change::Memory(..)
+            | Change::Unlearn(_)
             | Change::OpenFile(..)
             | Change::CancelCheckBack(_)
             | Change::Interrupt(_)
@@ -780,7 +806,7 @@ impl Server {
         Ok(self.with_thread(StatusCode::OK, bot, thread)?)
     }
 
-    fn save_settings(&self, body: &Value) -> Result<Reply, Refused> {
+    pub(crate) fn save_settings(&self, body: &Value) -> Result<Reply, Refused> {
         let refused = |(status, why)| Refused::Asked(status, why);
         pi_app::told(&self.data).map_err(refused)?;
         settings::save(&self.data, body).map_err(refused)?;
@@ -1066,6 +1092,7 @@ impl Server {
         }
         let (server, id) = (self.clone(), id.to_owned());
         tokio::task::spawn_blocking(move || {
+            server.memory.forget(&id);
             leftovers::remove_bot(&server.data, &id);
             server.forget_work(&gone);
             leftovers::remove(&server.data, &server.messages, &left);
@@ -1673,6 +1700,9 @@ enum Change {
     Automation(Automation),
     Webhook(Webhook),
     DropAttachment(String),
+    Memory(String, Edit),
+    /// A fact bots learned about the owner.
+    Unlearn(String),
     /// A file a message shows or links to: the path is in the body, so it never is in an address.
     OpenFile(String, String),
     CancelCheckBack(String),
@@ -1735,6 +1765,21 @@ impl Change {
             ("PUT", ["window-prefs"])
             | ("POST", ["presence", "active"] | ["diagnostics", "launch"]) => {
                 return Some(Self::Noted);
+            }
+            ("POST", ["profile", "learned", id, "remove"]) => return word(id).map(Self::Unlearn),
+            (_, ["bots", bot, "memory", rest @ ..]) => {
+                let edit = match (method.as_str(), rest) {
+                    ("PUT", ["file"]) => Edit::Save,
+                    ("DELETE", ["file"]) => {
+                        Edit::Delete(Asked(url).raw("path").unwrap_or_default())
+                    }
+                    ("PUT", ["thread", thread]) => Edit::SaveThread(word(thread)?),
+                    ("DELETE", ["thread", thread]) => Edit::DeleteThread(word(thread)?),
+                    ("POST", ["journal", id, "revert"]) => Edit::Revert(word(id)?),
+                    ("POST", ["open"]) => Edit::Open,
+                    _ => return None,
+                };
+                return Some(Self::Memory(word(bot)?, edit));
             }
             ("DELETE", ["attachments", name]) => {
                 return Some(Self::DropAttachment((*name).to_owned()));
@@ -1970,6 +2015,8 @@ enum Route {
     Routines,
     WakeHold,
     WebhookAddress(String),
+    Memory(String, Look),
+    Learned,
     Attachment(String),
     ShownPicture(String, String),
     Webhooks,
@@ -2047,6 +2094,7 @@ impl Route {
             "/api/search" => return Some(Self::Search),
             "/api/health" => return Some(Self::Health),
             "/api/bot-defaults" => return Some(Self::BotDefaults),
+            "/api/profile/learned" => return Some(Self::Learned),
             _ => {}
         }
         if let Some(id) = path.strip_prefix("/api/bots/") {
@@ -2055,6 +2103,17 @@ impl Route {
             }
             if let Some(id) = id.strip_suffix("/frequent-skills") {
                 return word(id).map(Self::FrequentSkills);
+            }
+            if let Some((id, rest)) = id.split_once("/memory") {
+                let look = match rest {
+                    "" => Look::Overview,
+                    "/capacity" => Look::Capacity,
+                    "/file" => Look::File,
+                    "/journal" => Look::Journal,
+                    "/upkeep" => Look::Upkeep,
+                    _ => Look::Thread(word(rest.strip_prefix("/thread/")?)?),
+                };
+                return Some(Self::Memory(word(id)?, look));
             }
             return word(id).map(Self::Bot);
         }

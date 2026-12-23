@@ -1173,7 +1173,9 @@ impl Server {
         self.runtime(&turn, "turn.started", json!({}));
         let mut heard = Heard::default();
         let mut session = None;
+        self.memory.turn_starts(&self.data, &turn.bot);
         let outcome = self.ask(&turn, &mut heard, &mut session);
+        self.memory.turn_ends(&self.data, &turn.bot, &turn.thread);
         let stopped = self
             .turns
             .state()
