@@ -415,7 +415,7 @@ mod tests {
     #[test]
     fn pinning_one_more_skill_keeps_those_pinned_before() {
         let data = folder(r#"{"pinnedSkills":["ui-diff","goal","ui-diff"]}"#);
-        let told = || pi_app::told(&data).unwrap()["pinnedSkills"].clone();
+        let told = || json!(commands::pinned(&pi_app::config_file(&data).unwrap()));
         assert_eq!(told(), json!(["ui-diff"]));
         let mut names = told();
         names.as_array_mut().unwrap().push("n-whys".into());
