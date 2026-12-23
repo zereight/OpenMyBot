@@ -28,6 +28,7 @@ use crate::events::{Events, Form};
 use crate::fields::Fields;
 use crate::goals::Goals;
 use crate::inbox::{self, Marked};
+use crate::jobs;
 use crate::leftovers::{self, Leftovers};
 use crate::memory::{Edit, Look, Memory};
 use crate::messages::{Error, Messages, Page, Place, Reaction};
@@ -211,6 +212,13 @@ impl Server {
                     "a bot's memory on a signed-in device is not ported to omb-server",
                 );
             }
+            if let Route::Job(thread) = route {
+                let held = match jobs::Asked::read(thread, |name| Asked(&url).raw(name)) {
+                    Ok(asked) => self.held_job(asked).await,
+                    Err(refused) => Err(refused),
+                };
+                return held.unwrap_or_else(|refused| refused.reply(url.path()));
+            }
             if let Route::Session = route {
                 return startup::session(&self.environment, session);
             }
@@ -237,7 +245,7 @@ impl Server {
             Route::Clear => self.clear(&asked),
             Route::Routines => self.routines(&asked),
             Route::WakeHold => self.wake_hold(),
-            Route::Session => unreachable!("answered before the data is read"),
+            Route::Session | Route::Job(_) => unreachable!("answered before the data is read"),
             Route::Brand => Ok(startup::brand(&self.data)),
             Route::LiveCall => Ok(startup::live_call()),
             Route::Theme => Ok(startup::theme(&self.data)),
@@ -248,6 +256,8 @@ impl Server {
             Route::Announcements => Ok(pi_app::announcements()),
             Route::AppTriggers => Ok(pi_app::app_triggers()),
             Route::LimitResets => Ok(pi_app::limit_resets()),
+            Route::Storage => Ok(reply::json(StatusCode::OK, &json!({ "storage": null }))),
+            Route::TerminalSignIns => Ok(reply::json(StatusCode::OK, &json!({ "requests": [] }))),
             Route::Inbox => inbox::view(&self.data, &self.messages, &self.roster())
                 .map(|view| reply::json(StatusCode::OK, &view))
                 .map_err(Refused::Failed),
@@ -443,6 +453,7 @@ impl Server {
             }
             Change::Memory(bot, edit) => return self.edit_memory(bot, edit, body),
             Change::Unlearn(id) => return self.unlearn(id),
+            Change::StopHandoff(thread, id) => return self.stop_handoff(thread, id),
             Change::DropAttachment(name) => return self.drop_attachment(name),
             Change::OpenFile(thread, id) => return self.message_file(thread, id, body),
             Change::CancelCheckBack(id) => {
@@ -471,6 +482,7 @@ impl Server {
             Change::DropAttachment(_)
             | Change::Memory(..)
             | Change::Unlearn(_)
+            | Change::StopHandoff(..)
             | Change::OpenFile(..)
             | Change::CancelCheckBack(_)
             | Change::Interrupt(_)
@@ -1700,6 +1712,8 @@ enum Change {
     Automation(Automation),
     Webhook(Webhook),
     DropAttachment(String),
+    /// One piece of work the conversation handed to another bot.
+    StopHandoff(String, String),
     Memory(String, Edit),
     /// A fact bots learned about the owner.
     Unlearn(String),
@@ -1786,6 +1800,9 @@ impl Change {
             }
             ("POST", ["threads", thread, "messages", id, "file"]) => {
                 return Some(Self::OpenFile(word(thread)?, word(id)?));
+            }
+            ("POST", ["threads", thread, "job", id, "stop"]) => {
+                return Some(Self::StopHandoff(word(thread)?, word(id)?));
             }
             ("POST", ["check-backs", id, "cancel"]) => return word(id).map(Self::CancelCheckBack),
             _ => {}
@@ -2017,6 +2034,9 @@ enum Route {
     WebhookAddress(String),
     Memory(String, Look),
     Learned,
+    Job(String),
+    Storage,
+    TerminalSignIns,
     Attachment(String),
     ShownPicture(String, String),
     Webhooks,
@@ -2094,6 +2114,8 @@ impl Route {
             "/api/search" => return Some(Self::Search),
             "/api/health" => return Some(Self::Health),
             "/api/bot-defaults" => return Some(Self::BotDefaults),
+            "/api/diagnostics/storage" => return Some(Self::Storage),
+            "/api/auth/cli-login" => return Some(Self::TerminalSignIns),
             "/api/profile/learned" => return Some(Self::Learned),
             _ => {}
         }
@@ -2125,6 +2147,7 @@ impl Route {
         }
         let parts: Vec<&str> = path.strip_prefix("/api/threads/")?.split('/').collect();
         match parts[..] {
+            [thread, "job"] => word(thread).map(Self::Job),
             [thread, "messages"] => word(thread).map(Self::Messages),
             [thread, "messages", id, "image"] => Some(Self::Picture(word(thread)?, word(id)?)),
             [thread, "messages", id, "file"] => Some(Self::ShownPicture(word(thread)?, word(id)?)),

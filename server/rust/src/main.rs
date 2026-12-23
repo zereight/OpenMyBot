@@ -18,6 +18,7 @@ mod goals;
 mod held;
 mod history;
 mod inbox;
+mod jobs;
 mod lease;
 mod leftovers;
 mod limits;

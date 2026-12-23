@@ -113,6 +113,14 @@ impl Board {
         self.rows(query, Some(id))
     }
 
+    /// What the conversation began or was given, and had not ended by `since`, oldest first.
+    pub fn given_since(&self, thread: &str, since: u64) -> Result<Vec<Value>, Error> {
+        let query = format!(
+            "SELECT json FROM assignments WHERE assignee_thread_id = ? AND (finished_at IS NULL OR finished_at >= {since}) ORDER BY created_at, rowid"
+        );
+        self.rows(&query, Some(thread))
+    }
+
     /// Everything not ended, oldest first.
     pub fn live(&self) -> Result<Vec<Value>, Error> {
         let query = format!("SELECT json FROM assignments WHERE {LIVE} ORDER BY created_at, rowid");

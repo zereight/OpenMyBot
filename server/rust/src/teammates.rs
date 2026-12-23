@@ -701,6 +701,12 @@ impl Server {
         Ok(())
     }
 
+    pub(crate) fn stop_work(self: &Arc<Self>, node: &Value) -> Result<(), Error> {
+        self.cancel_work(node, STOPPED)?;
+        self.start_work();
+        Ok(())
+    }
+
     /// The owner stops a conversation: what it waits on ends too. True where something did.
     pub(crate) fn stop_waiting(self: &Arc<Self>, thread: &str) -> bool {
         let stopped = (|| {
