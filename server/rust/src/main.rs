@@ -6,6 +6,7 @@ mod attachments;
 mod automations;
 mod board;
 mod bot_edit;
+mod browser;
 mod cjk;
 mod commands;
 mod context;
@@ -73,6 +74,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use crate::access::Gate;
 use crate::asides::Sides;
 use crate::board::Board;
+use crate::browser::Browser;
 use crate::events::Events;
 use crate::goals::Goals;
 use crate::lease::Lease;
@@ -86,7 +88,7 @@ use crate::sessions::{Sessions, cookie_name};
 use crate::turns::Turns;
 use crate::webhooks::Webhooks;
 
-const HELP: &str = "Usage: omb-server --data <folder> --port <number> --pages <folder> [--own] [--pi-extension <file>] [--window-token-stdin]
+const HELP: &str = "Usage: omb-server --data <folder> --port <number> --pages <folder> [--own] [--pi-extension <file>] [--browser <file>] [--window-token-stdin]
 
 Answers the routes ported so far on 127.0.0.1 from an OpenMyBot data folder that the Node server has opened.
 Any other route answers 501.
@@ -99,6 +101,8 @@ Any other route answers 501.
   --pi-extension <file>
                     The extension every Pi turn loads (server/drivers/pi-mcp-extension.ts in a checkout). Without
                     it no turn runs.
+  --browser <file>  The program that drives the bots' browsers (dist-server/browser-desk.js), started with the Node
+                    on the PATH at the first use of one. Without it bots have no browser.
   --window-token-stdin
                     Read a secret from the first line of standard input; the page that sends it back as the
                     omb_window cookie is the owner's. For the desktop shell's window.
@@ -110,11 +114,13 @@ struct Arguments {
     pages: PathBuf,
     own: bool,
     pi_extension: Option<PathBuf>,
+    browser: Option<PathBuf>,
     window_token: bool,
 }
 
 fn arguments(mut words: impl Iterator<Item = String>) -> Result<Option<Arguments>, String> {
-    let (mut data, mut port, mut pages, mut pi_extension) = (None, None, None, None);
+    let (mut data, mut port, mut pages) = (None, None, None);
+    let (mut pi_extension, mut browser) = (None, None);
     let (mut own, mut window_token) = (false, false);
     while let Some(word) = words.next() {
         if word == "--help" {
@@ -135,6 +141,7 @@ fn arguments(mut words: impl Iterator<Item = String>) -> Result<Option<Arguments
             "--data" => data = Some(PathBuf::from(value)),
             "--pages" => pages = Some(PathBuf::from(value)),
             "--pi-extension" => pi_extension = Some(PathBuf::from(value)),
+            "--browser" => browser = Some(PathBuf::from(value)),
             "--port" => {
                 port = Some(
                     value
@@ -151,6 +158,7 @@ fn arguments(mut words: impl Iterator<Item = String>) -> Result<Option<Arguments
         pages: pages.ok_or("--pages is required; see --help")?,
         own,
         pi_extension,
+        browser,
         window_token,
     }))
 }
@@ -189,6 +197,7 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         roster: RwLock::new(Roster::read(&arguments.data)?),
         messages: Messages::open(&arguments.data, arguments.own)?,
         turns: Turns::default(),
+        browser: Browser::new(arguments.browser.clone()),
         runner: Runner::default(),
         webhooks: Webhooks::default(),
         goals: Goals::default(),
@@ -229,6 +238,7 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
             });
             if let Err(error) = http1::Builder::new()
                 .serve_connection(TokioIo::new(stream), service)
+                .with_upgrades()
                 .await
             {
                 eprintln!("omb-server: connection ended: {error}");
@@ -237,6 +247,7 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
     }
     server.turns.close();
     server.runner.close();
+    server.browser.close();
     Ok(())
 }
 
@@ -287,11 +298,12 @@ fn run(arguments: &Arguments) -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
-    if std::env::args().nth(1).as_deref() == Some("agents") {
-        return match agents::serve() {
+    let first = std::env::args().nth(1).unwrap_or_default();
+    if let Some(tools) = agents::Tools::named(&first) {
+        return match agents::serve(tools) {
             Ok(()) => ExitCode::SUCCESS,
             Err(why) => {
-                eprintln!("omb-server agents: {why}");
+                eprintln!("omb-server {first}: {why}");
                 ExitCode::FAILURE
             }
         };

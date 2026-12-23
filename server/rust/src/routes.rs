@@ -24,6 +24,7 @@ use crate::asides::Sides;
 use crate::automations::{self, Runs};
 use crate::board::Board;
 use crate::bot_edit;
+use crate::browser::{self, Browser};
 use crate::events::{Events, Form};
 use crate::fields::Fields;
 use crate::goals::Goals;
@@ -64,6 +65,7 @@ pub struct Server {
     pub roster: RwLock<Roster>,
     pub messages: Messages,
     pub turns: Turns,
+    pub browser: Browser,
     pub runner: Runner,
     pub webhooks: Webhooks,
     pub goals: Goals,
@@ -100,13 +102,20 @@ impl Server {
                     )
                 });
         }
-        if request.method() == Method::POST && url.path() == agents::PATH {
+        if request.method() == Method::POST && [agents::PATH, browser::PATH].contains(&url.path()) {
             return self.answer_tool(request).await;
         }
         let allowed = match self.gate.judge(request.method(), request.headers()) {
             Ok(allowed) => allowed,
             Err(refusal) => return refusal.reply(),
         };
+        if browser::answers(url.path()) {
+            if allowed.until.is_some() {
+                let why = "a bot's browser on a signed-in device is not ported to omb-server";
+                return reply::error(StatusCode::NOT_IMPLEMENTED, why);
+            }
+            return self.browser_panel(request).await;
+        }
         let stream = request.method() == Method::GET && url.path() == "/api/events";
         let mut reply = if stream {
             let asked = Asked(&url);
@@ -139,6 +148,7 @@ impl Server {
 
     /// A bot's own call, which the secret of its running turn lets in and nothing else does.
     async fn answer_tool(self: Arc<Self>, request: Request<Incoming>) -> Reply {
+        let browser = request.uri().path() == browser::PATH;
         let token = request.headers().get(agents::HEADER);
         let token = token
             .and_then(|token| token.to_str().ok())
@@ -152,7 +162,11 @@ impl Server {
             Ok(call) => call,
             Err(refused) => return refused.reply(agents::PATH),
         };
-        let done = tokio::task::spawn_blocking(move || self.tool(&token, &call)).await;
+        let done = tokio::task::spawn_blocking(move || match browser {
+            true => self.browser_tool(&token, &call),
+            false => self.tool(&token, &call),
+        })
+        .await;
         match done.expect("a tool neither panics nor is cancelled") {
             Some(done) => reply::json(StatusCode::OK, &done),
             None => reply::error(
@@ -249,8 +263,8 @@ impl Server {
             Route::Brand => Ok(startup::brand(&self.data)),
             Route::LiveCall => Ok(startup::live_call()),
             Route::Theme => Ok(startup::theme(&self.data)),
-            Route::Config => Ok(pi_app::config(&self.data)),
-            Route::Instances => Ok(pi_app::instances(&self.data)),
+            Route::Config => Ok(pi_app::config(&self.data, &self.browser)),
+            Route::Instances => Ok(pi_app::instances(&self.data, &self.browser)),
             Route::PublishedApps => Ok(pi_app::published_apps()),
             Route::ConnectedApps => Ok(pi_app::connected_apps()),
             Route::Announcements => Ok(pi_app::announcements()),
@@ -820,9 +834,9 @@ impl Server {
 
     pub(crate) fn save_settings(&self, body: &Value) -> Result<Reply, Refused> {
         let refused = |(status, why)| Refused::Asked(status, why);
-        pi_app::told(&self.data).map_err(refused)?;
+        pi_app::told(&self.data, &self.browser).map_err(refused)?;
         settings::save(&self.data, body).map_err(refused)?;
-        let told = pi_app::told(&self.data).map_err(refused)?;
+        let told = pi_app::told(&self.data, &self.browser).map_err(refused)?;
         let mut event = json!({ "kind": "config" });
         let members = event.as_object_mut().expect("it was just made");
         members.extend(
@@ -884,7 +898,12 @@ impl Server {
         Ok(reply::json(StatusCode::CREATED, &One { bot }))
     }
 
-    fn edit_bot(&self, roster: &mut Roster, id: &str, body: &Value) -> Result<Reply, Refused> {
+    fn edit_bot(
+        self: &Arc<Self>,
+        roster: &mut Roster,
+        id: &str,
+        body: &Value,
+    ) -> Result<Reply, Refused> {
         let refused = |status, why: &str| Refused::Asked(status, why.to_owned());
         let wrong = |why: &str| refused(StatusCode::BAD_REQUEST, why);
         let asked = body
@@ -924,6 +943,19 @@ impl Server {
             let why = "A bot is working right now, so this change has to wait. Try again once every bot is idle.";
             return Err(refused(StatusCode::CONFLICT, why));
         }
+        let of = |record: &Value| {
+            let on = record["browser"] != false && record["computer"] != "off";
+            (on, record["browserProfile"].clone())
+        };
+        let mut wanted = before.clone();
+        for (name, value) in &patch {
+            wanted[*name] = value.clone().unwrap_or_default();
+        }
+        let browser_changes = of(&before) != of(&wanted);
+        if browser_changes && self.turns.works(id) {
+            let why = "stop this bot's turn before changing its browser";
+            return Err(refused(StatusCode::CONFLICT, why));
+        }
         if patch.is_empty() && model.is_none() {
             return Ok(reply::json(
                 StatusCode::OK,
@@ -934,6 +966,10 @@ impl Server {
         }
         roster.edit_bot(&self.data, id, &patch, model.as_ref())?;
         let bot = roster.bot(id).expect("a change keeps the bot");
+        if browser_changes {
+            let (server, record) = (self.clone(), bot.record()?);
+            tokio::task::spawn_blocking(move || server.browser.changed(&server.data, &record));
+        }
         if let Some(soul) = asked.get("soul").and_then(Value::as_str)
             && let Err(error) = bot_edit::mirror_soul(&self.data, id, soul)
         {
@@ -1108,6 +1144,7 @@ impl Server {
             leftovers::remove_bot(&server.data, &id);
             server.forget_work(&gone);
             leftovers::remove(&server.data, &server.messages, &left);
+            server.browser.erase(&server.data, &id);
         });
         Ok(reply::json(StatusCode::OK, &json!({ "ok": true })))
     }

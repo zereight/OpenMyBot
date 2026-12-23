@@ -14,6 +14,7 @@ use serde_json::value::RawValue;
 use serde_json::{Map, Value, json};
 
 use crate::admission::{self, Plan};
+use crate::browser;
 use crate::commands;
 use crate::engine::{self, Said, Steered, Steering, Usage};
 use crate::followups::{self, Waiting};
@@ -987,6 +988,12 @@ impl Server {
         plan.launch.system.push_str(&self.teammates(roster, id));
         plan.launch.system.push_str(&prompt::tagged(&named));
         plan.launch.agents = (self.port, format!("{}{}", engine::uuid(), engine::uuid()));
+        plan.launch.browser = self.browser.mounts(&self.data, &record);
+        if plan.launch.browser {
+            plan.launch
+                .system
+                .push_str(browser::TOLD["prompt"].as_str().expect("the file has it"));
+        }
         let mut message = match line.work {
             None if !line.unseen && line.goal.is_none() => {
                 owners_row(line.text, line.answers, line.send_id)
@@ -1200,6 +1207,7 @@ impl Server {
             self.turns.state().running.remove(&turn.thread);
             None
         });
+        self.browser.turn_ended(&self.data, &turn.thread, &turn.id);
         let said = said.as_deref().unwrap_or_default();
         let error = error.map(|error| turn.plan.held.redact(&error));
         let error = error.as_deref();

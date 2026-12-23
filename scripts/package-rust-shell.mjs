@@ -18,7 +18,8 @@ what is built and builds nothing. Apple silicon Macs only.
                      Rust Test" with an identifier of its own, so it cannot undo what you allowed the signed app.
   --out <folder>     Where to put the app instead, within the checkout: an app that is there is replaced.
   --rust-server      An app for Pi alone: the Rust server (server/rust) in place of the Node one, without Node, the
-                     phone sidecar, browser, computer or data tools. It checks for no updates.
+                     phone sidecar, computer or data tools. The bots' browser runs on the
+                     Node that Pi needs. It checks for no updates.
   --dry-run          Print what would be copied and change nothing.
   --help, -h         Show this help.
 
@@ -53,6 +54,7 @@ const copies = [
   ...(piOnly ? [
     { from: join(repo, "server/rust/target/release/omb-server"), to: join(resources, "omb-server") },
     { from: join(repo, "dist-server/drivers/pi-mcp-extension.ts"), to: join(resources, "pi-extension.ts") },
+    { from: join(repo, "dist-server/browser-desk.js"), to: join(resources, "browser-desk.mjs") },
   ] : [
     { from: process.execPath, to: join(resources, "node") },
     { from: join(dirname(process.execPath), "..", "LICENSE"), to: join(resources, "licenses", "node-LICENSE.txt") },

@@ -41,6 +41,8 @@ pub struct Launch {
     pub limits: Limits,
     /// Where the app's own tools are answered for this turn, and the secret that says it is this one; no port, no tools.
     pub agents: (u16, String),
+    /// The built-in browser's tools are answered there too.
+    pub browser: bool,
 }
 
 const STEER_WAIT: Duration = Duration::from_secs(20);
@@ -246,12 +248,18 @@ impl Launch {
         let (port, token) = &self.agents;
         if *port > 0 {
             let program = std::env::current_exe().map_err(failed)?;
-            let server = json!({
-                "command": program,
-                "args": ["agents"],
-                "env": { agents::PORT: port.to_string(), agents::TOKEN: token },
-            });
-            config.insert("mcpServers".into(), json!({ "agents": server }));
+            let server = |name: &str| {
+                json!({
+                    "command": program,
+                    "args": [name],
+                    "env": { agents::PORT: port.to_string(), agents::TOKEN: token },
+                })
+            };
+            let mut servers = json!({ "agents": server("agents") });
+            if self.browser {
+                servers["browser"] = server("browser");
+            }
+            config.insert("mcpServers".into(), servers);
         }
         let servers = private.join("mcp.json");
         fs::OpenOptions::new()
@@ -573,6 +581,7 @@ mod tests {
             extension: root.join("extension.ts"),
             limits: crate::limits::of(&root, &serde_json::json!({})).unwrap(),
             agents: (0, String::new()),
+            browser: false,
         };
         let mut pi = launch.spawn().unwrap();
         assert!(pi.next().is_err(), "it says nothing and ends");

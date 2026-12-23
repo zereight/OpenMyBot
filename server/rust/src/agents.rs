@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
+use crate::browser;
 use crate::routes::Server;
 use crate::routines::text;
 
@@ -19,14 +20,19 @@ pub const PATH: &str = "/api/internal/tool";
 /// Names, descriptions and shapes as the Node server lists them, written by server/agents-vectors.test.ts.
 const TOOLS: &str = include_str!("agents.json");
 
-/// Asks the server that runs the turn.
-fn ask(port: u16, token: &str, call: &Value) -> Result<Value, String> {
+/// Asks a program of this app on this computer.
+pub fn ask(
+    port: u16,
+    path: &str,
+    (header, secret): (&str, &str),
+    call: &Value,
+) -> Result<Value, String> {
     let gone = |error: std::io::Error| format!("OpenMyBot did not answer: {error}");
     let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).map_err(gone)?;
     let body = call.to_string();
     write!(
         stream,
-        "POST {PATH} HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\n{HEADER}: {token}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+        "POST {path} HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\n{header}: {secret}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
         body.len()
     )
     .map_err(gone)?;
@@ -45,8 +51,48 @@ fn ask(port: u16, token: &str, call: &Value) -> Result<Value, String> {
     }
 }
 
+/// Which of a turn's MCP servers this program is.
+#[derive(Clone, Copy)]
+pub enum Tools {
+    App,
+    Browser,
+}
+
+impl Tools {
+    pub fn named(name: &str) -> Option<Self> {
+        match name {
+            "agents" => Some(Self::App),
+            "browser" => Some(Self::Browser),
+            _ => None,
+        }
+    }
+
+    fn list(self) -> Value {
+        match self {
+            Self::App => serde_json::from_str(TOOLS).expect("the list is part of this program"),
+            Self::Browser => browser::TOLD["tools"].clone(),
+        }
+    }
+
+    fn call(self, port: u16, token: &str, call: &Value) -> Value {
+        let path = match self {
+            Self::App => PATH,
+            Self::Browser => browser::PATH,
+        };
+        let failed = |why| json!({ "content": [{ "type": "text", "text": why }], "isError": true });
+        match (self, ask(port, path, (HEADER, token), call)) {
+            (_, Err(why)) => failed(why),
+            (Self::App, Ok(answer)) => json!({
+                "content": [{ "type": "text", "text": text(&answer, "text") }],
+                "isError": answer["isError"] == true,
+            }),
+            (Self::Browser, Ok(result)) => result,
+        }
+    }
+}
+
 /// Serves one Pi process until it closes standard input.
-pub fn serve() -> Result<(), String> {
+pub fn serve(tools: Tools) -> Result<(), String> {
     let set = |name: &str| std::env::var(name).map_err(|_| format!("{name} is not set"));
     let port = set(PORT)?
         .parse()
@@ -66,16 +112,10 @@ pub fn serve() -> Result<(), String> {
             } }),
             "ping" => json!({ "result": {} }),
             "tools/list" => {
-                let tools: Value =
-                    serde_json::from_str(TOOLS).expect("the list is part of this program");
-                json!({ "result": { "tools": tools } })
+                json!({ "result": { "tools": tools.list() } })
             }
             "tools/call" => {
-                let (said, failed) = match ask(port, &token, &asked["params"]) {
-                    Ok(answer) => (text(&answer, "text").to_owned(), answer["isError"] == true),
-                    Err(why) => (why, true),
-                };
-                json!({ "result": { "content": [{ "type": "text", "text": said }], "isError": failed } })
+                json!({ "result": tools.call(port, &token, &asked["params"]) })
             }
             other => {
                 json!({ "error": { "code": -32601, "message": format!("Method not found: {other}") } })

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use hyper::StatusCode;
 use serde_json::{Map, Value, json};
 
+use crate::browser::Browser;
 use crate::programs;
 use crate::reply::{self, Reply};
 use crate::stored;
@@ -117,21 +118,25 @@ fn status(config: &Value, off_the_grid: bool, do_not_track: bool) -> Value {
 }
 
 /// The settings as the app is told them, or why it is not.
-pub fn told(data: &Path) -> Result<Value, (StatusCode, String)> {
+pub fn told(data: &Path, browser: &Browser) -> Result<Value, (StatusCode, String)> {
     if let Some(why) = managed(data) {
         return Err((StatusCode::NOT_IMPLEMENTED, why.into()));
     }
     let set = |name: &str| std::env::var(name).is_ok_and(|value| value == "1");
     config_file(data)
-        .map(|config| status(&config, set("OMB_OFF_THE_GRID"), set("DO_NOT_TRACK")))
+        .map(|config| {
+            let mut out = status(&config, set("OMB_OFF_THE_GRID"), set("DO_NOT_TRACK"));
+            browser.tell(data, &config, &mut out);
+            out
+        })
         .map_err(|why| {
             let why = format!("config.json: {why}");
             (StatusCode::INTERNAL_SERVER_ERROR, why)
         })
 }
 
-pub fn config(data: &Path) -> Reply {
-    match told(data) {
+pub fn config(data: &Path, browser: &Browser) -> Reply {
+    match told(data, browser) {
         Ok(told) => reply::json(StatusCode::OK, &told),
         Err((status, why)) => reply::error(status, &why),
     }
@@ -226,7 +231,7 @@ pub fn offer(data: &Path, instance: &str, model: &str) -> Offer {
     }
 }
 
-fn instance(data: &Path, id: &str, entry: &Value) -> Value {
+fn instance(data: &Path, browser: bool, id: &str, entry: &Value) -> Value {
     let cli = entry["config"]["cli"]
         .as_str()
         .map(str::trim)
@@ -254,7 +259,7 @@ fn instance(data: &Path, id: &str, entry: &Value) -> Value {
             "deviceMcp": false,
             "dataMcp": false,
             "emailMcp": false,
-            "browserMcp": false,
+            "browserMcp": browser,
             "images": false,
             "nativeImageInput": false,
             "effortLevels": EFFORTS,
@@ -284,7 +289,7 @@ fn instance(data: &Path, id: &str, entry: &Value) -> Value {
     out
 }
 
-pub fn instances(data: &Path) -> Reply {
+pub fn instances(data: &Path, browser: &Browser) -> Reply {
     if let Some(why) = managed(data) {
         return reply::error(StatusCode::NOT_IMPLEMENTED, why);
     }
@@ -301,10 +306,11 @@ pub fn instances(data: &Path) -> Reply {
     entries
         .entry("pi")
         .or_insert_with(|| json!({ "driver": "piAgent" }));
+    let browser = browser.is_ready(data);
     let shown: Vec<Value> = entries
         .iter()
         .filter(|(_, entry)| entry["driver"] == "piAgent" && entry["hidden"] != true)
-        .map(|(id, entry)| instance(data, id, entry))
+        .map(|(id, entry)| instance(data, browser, id, entry))
         .collect();
     reply::json(
         StatusCode::OK,

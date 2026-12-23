@@ -81,6 +81,8 @@ const ENTRY_POINTS = [
 // executed inside isolated sandboxes (box-bridge/box-probe), or run as root
 // with file-level trust checks (cloud-home-start).
 const STANDALONE_ENTRIES = [
+  // the bots' browsers beside the Rust server, which ships no other part of this one
+  "browser-desk.ts",
   // the OMB Cloud Pro home image's entry point
   "cloud-home-start.ts",
   // the bot box (server/bot-box): the in-box bridge and the probe run inside a box

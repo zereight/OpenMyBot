@@ -27,7 +27,7 @@ const CROPS: [&str; 4] = ["mascot", "circle", "rounded", "square"];
 const FACES: [&str; 2] = ["white", "black"];
 const MATERIALS: [&str; 3] = ["fluffy", "matte", "metallic"];
 const SOUL_MAX: usize = 24_000;
-const KNOWN: [&str; 27] = [
+const KNOWN: [&str; 30] = [
     "name",
     "title",
     "description",
@@ -51,6 +51,9 @@ const KNOWN: [&str; 27] = [
     "welcomed",
     "section",
     "cwd",
+    "browser",
+    "browserProfile",
+    "computer",
     "modelSelection",
     "threadId",
     "keepThreadModels",
@@ -139,6 +142,7 @@ pub fn read(
         let cwd = folder(cwd).map_err(|why| (StatusCode::BAD_REQUEST, why))?;
         patch.push(("cwd", cwd.map(Value::String)));
     }
+    browser(data, asked, &mut patch)?;
     if asked.get("hidden") == Some(&Value::Bool(true)) {
         if is_default {
             let why = kept_for_good(record["name"].as_str().unwrap_or_default());
@@ -290,6 +294,45 @@ fn profile(data: &Path, asked: &Map<String, Value>, patch: &mut Patch) -> Result
         if !data.join("attachments").join(name).is_file() {
             return Err("avatarUrl must reference an existing stored image".into());
         }
+    }
+    Ok(())
+}
+
+/// Where a bot works on screen: its built-in browser or nowhere, as no computer is ported.
+fn browser(
+    data: &Path,
+    asked: &Map<String, Value>,
+    patch: &mut Patch,
+) -> Result<(), (StatusCode, String)> {
+    let wrong = |why: &str| (StatusCode::BAD_REQUEST, why.to_owned());
+    if let Some(on) = asked.get("browser") {
+        if !on.is_boolean() {
+            return Err(wrong("browser must be true or false"));
+        }
+        patch.push(("browser", Some(on.clone())));
+    }
+    if let Some(place) = asked.get("computer") {
+        match place.as_str() {
+            Some("browser" | "off") => patch.push(("computer", Some(place.clone()))),
+            None if place.is_null() => patch.push(("computer", None)),
+            _ => {
+                let why = "a bot that works on a computer is not ported to omb-server";
+                return Err((StatusCode::NOT_IMPLEMENTED, why.into()));
+            }
+        }
+    }
+    if let Some(profile) = asked.get("browserProfile") {
+        let id = profile.as_str().unwrap_or_default();
+        let config = crate::pi_app::config_file(data).unwrap_or_default();
+        let mut saved = config["browserProfiles"].as_array().into_iter().flatten();
+        if !(profile.is_null() || profile == "")
+            && (id.is_empty() || (id != "guest" && !saved.any(|saved| saved["id"] == id)))
+        {
+            return Err(wrong(
+                "browserProfile must name an existing browser profile",
+            ));
+        }
+        patch.push(("browserProfile", (!id.is_empty()).then(|| id.into())));
     }
     Ok(())
 }
@@ -466,7 +509,6 @@ mod tests {
             "toolsOff",
             "connectorScopes",
             "mcpServers",
-            "computer",
             "chiefOfStaff",
             "managedSections",
             "visibility",
@@ -475,9 +517,39 @@ mod tests {
             let refused = asked(json!({ "name": "N", name: null })).unwrap_err();
             assert_eq!(refused.0, StatusCode::NOT_IMPLEMENTED, "{name}");
         }
+        for place in ["cloud", "vm", "local"] {
+            let refused = asked(json!({ "computer": place })).unwrap_err();
+            assert_eq!(refused.0, StatusCode::NOT_IMPLEMENTED, "{place}");
+        }
         let made = asked(json!({ "section": "Brand new" })).unwrap_err();
         assert_eq!(made.0, StatusCode::NOT_IMPLEMENTED);
         assert!(asked(json!({ "section": "New" })).is_ok());
+    }
+
+    #[test]
+    fn a_bots_browser_is_set_to_what_there_is() {
+        let set =
+            asked(json!({ "computer": "browser", "browser": true, "browserProfile": "guest" }));
+        let set = set.unwrap();
+        assert_eq!(set.len(), 3);
+        for (own, none) in [
+            ("browserProfile", json!(null)),
+            ("browserProfile", json!("")),
+            ("computer", json!(null)),
+        ] {
+            assert_eq!(asked(json!({ own: none })).unwrap(), [(own, None)]);
+        }
+        for wrong in [
+            json!({ "browser": "yes" }),
+            json!({ "browserProfile": "gone" }),
+            json!({ "browserProfile": 5 }),
+        ] {
+            assert_eq!(
+                asked(wrong.clone()).unwrap_err().0,
+                StatusCode::BAD_REQUEST,
+                "{wrong}"
+            );
+        }
     }
 
     #[test]
