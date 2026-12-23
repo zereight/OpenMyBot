@@ -358,14 +358,7 @@ pub fn plan(
     let extension = extension
         .filter(|extension| extension.is_file())
         .ok_or("omb-server was not given the extension Pi turns load (--pi-extension)")?;
-    let switches = data.join("skill-state").join(id);
-    if ["native-skills.json", "imported-skills-removed.json"]
-        .iter()
-        .any(|name| switches.join(name).exists())
-    {
-        return Err("the bot has skills switched off, which omb-server does not apply yet".into());
-    }
-    let limits = limits::of(data, bot)?;
+    let mut limits = limits::of(data, bot)?;
     let workspace = data.join("task-workspaces").join(id).join(thread);
     let (cwd, moved) = folder_of(bot, task, &workspace)?;
     if let Some(default) = bot.get("defaultBot")
@@ -428,6 +421,20 @@ pub fn plan(
     let library = config["features"]["skillsLibrary"] == true;
     let started = messages.first().and_then(|first| first["at"].as_f64());
     system.push_str(&skills::index(data, bot, library, started));
+    let agent_dir = engine::agent_dir(data, instance, &environment)?;
+    let set = |name: &str| {
+        let set = environment.iter().find(|(known, _)| known == name);
+        let set = set.map(|(_, value)| PathBuf::from(value));
+        set.or_else(|| std::env::var_os(name).map(PathBuf::from))
+    };
+    let home = set("HOME");
+    let own = home.as_ref().map(|home| home.join(".pi/agent"));
+    let agent = agent_dir
+        .clone()
+        .or_else(|| set("PI_CODING_AGENT_DIR"))
+        .or(own);
+    let kept_off = crate::skills_page::pi_arguments(data, id, agent.as_deref(), home.as_deref());
+    limits.args.extend(kept_off);
     Ok(Plan {
         instance: instance.to_owned(),
         clock: prompt::clock(&now, sessions::time_zone().as_deref()),
@@ -440,7 +447,7 @@ pub fn plan(
         held: Held::read(data)?,
         launch: Launch {
             cli: entry["config"]["cli"].as_str().unwrap_or("pi").to_owned(),
-            agent_dir: engine::agent_dir(data, instance, &environment)?,
+            agent_dir,
             environment,
             session_dir,
             resume,

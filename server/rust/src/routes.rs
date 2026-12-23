@@ -44,6 +44,7 @@ use crate::routines::unported;
 use crate::runner::{Automation, Runner};
 use crate::sessions::now;
 use crate::settings;
+use crate::skills_page;
 use crate::startup;
 use crate::stored::Text;
 use crate::turns::Turns;
@@ -302,13 +303,10 @@ impl Server {
                 let words = asked.raw("q").unwrap_or_default();
                 self.search(&words, thread.as_deref(), limit.clamp(1.0, 100.0) as usize)
             }
-            Route::Skills(bot) => match asked.raw("threadId") {
-                Some(thread) => self.offered_skills(bot, &thread),
-                None => Err(Refused::Asked(
-                    StatusCode::NOT_IMPLEMENTED,
-                    "a bot's skill settings are not ported to omb-server".into(),
-                )),
-            },
+            Route::Skills(bot) => self.bot_skills(bot),
+            Route::Skill(bot, name) => self.bot_skill(bot, name),
+            Route::Library => self.library(),
+            Route::LibrarySkill(name) => self.library_skill(name),
             Route::FrequentSkills(bot) => {
                 self.frequent_skills(bot, &asked.raw("threadId").unwrap_or_default())
             }
@@ -461,6 +459,12 @@ impl Server {
             return self.change_automation(&view, change, body);
         }
         match change {
+            Change::Skills(..) | Change::LibrarySkill(_) if pinned => {
+                let why = "skills on a signed-in device are not ported to omb-server";
+                return Err(Refused::Asked(StatusCode::NOT_IMPLEMENTED, why.into()));
+            }
+            Change::Skills(bot, edit) => return self.edit_skills(bot, edit, body),
+            Change::LibrarySkill(name) => return self.edit_library(name, body),
             Change::Memory(..) | Change::Unlearn(_) if pinned => {
                 let why = "a bot's memory on a signed-in device is not ported to omb-server";
                 return Err(Refused::Asked(StatusCode::NOT_IMPLEMENTED, why.into()));
@@ -495,6 +499,8 @@ impl Server {
         match change {
             Change::DropAttachment(_)
             | Change::Memory(..)
+            | Change::Skills(..)
+            | Change::LibrarySkill(_)
             | Change::Unlearn(_)
             | Change::StopHandoff(..)
             | Change::OpenFile(..)
@@ -1752,6 +1758,8 @@ enum Change {
     /// One piece of work the conversation handed to another bot.
     StopHandoff(String, String),
     Memory(String, Edit),
+    Skills(String, skills_page::Edit),
+    LibrarySkill(String),
     /// A fact bots learned about the owner.
     Unlearn(String),
     /// A file a message shows or links to: the path is in the body, so it never is in an address.
@@ -1818,6 +1826,22 @@ impl Change {
                 return Some(Self::Noted);
             }
             ("POST", ["profile", "learned", id, "remove"]) => return word(id).map(Self::Unlearn),
+            ("PATCH", ["skills-library", name]) => return word(name).map(Self::LibrarySkill),
+            (_, ["bots", bot, "skills", name]) => {
+                let edit = match method.as_str() {
+                    "PATCH" => skills_page::Edit::Switch(word(name)?),
+                    "DELETE" => skills_page::Edit::Remove(word(name)?),
+                    _ => return None,
+                };
+                return Some(Self::Skills(word(bot)?, edit));
+            }
+            ("PUT", ["bots", bot, "skills-library"]) => {
+                return Some(Self::Skills(word(bot)?, skills_page::Edit::Assign));
+            }
+            ("DELETE", ["bots", bot, "skills-library", name]) => {
+                let edit = skills_page::Edit::Unassign(word(name)?);
+                return Some(Self::Skills(word(bot)?, edit));
+            }
             (_, ["bots", bot, "memory", rest @ ..]) => {
                 let edit = match (method.as_str(), rest) {
                     ("PUT", ["file"]) => Edit::Save,
@@ -2100,6 +2124,9 @@ enum Route {
     Search,
     /// The skills `/` offers.
     Skills(String),
+    Skill(String, String),
+    Library,
+    LibrarySkill(String),
     FrequentSkills(String),
 }
 
@@ -2153,12 +2180,16 @@ impl Route {
             "/api/bot-defaults" => return Some(Self::BotDefaults),
             "/api/diagnostics/storage" => return Some(Self::Storage),
             "/api/auth/cli-login" => return Some(Self::TerminalSignIns),
+            "/api/skills-library" => return Some(Self::Library),
             "/api/profile/learned" => return Some(Self::Learned),
             _ => {}
         }
         if let Some(id) = path.strip_prefix("/api/bots/") {
             if let Some(id) = id.strip_suffix("/skills") {
                 return word(id).map(Self::Skills);
+            }
+            if let Some((id, name)) = id.split_once("/skills/") {
+                return Some(Self::Skill(word(id)?, word(name)?));
             }
             if let Some(id) = id.strip_suffix("/frequent-skills") {
                 return word(id).map(Self::FrequentSkills);
@@ -2175,6 +2206,9 @@ impl Route {
                 return Some(Self::Memory(word(id)?, look));
             }
             return word(id).map(Self::Bot);
+        }
+        if let Some(name) = path.strip_prefix("/api/skills-library/") {
+            return word(name).map(Self::LibrarySkill);
         }
         if let Some(name) = path.strip_prefix("/api/attachments/") {
             return Some(Self::Attachment(name.to_owned()));

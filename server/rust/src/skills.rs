@@ -24,11 +24,12 @@ use crate::messages::Error;
 use crate::pi_app;
 use crate::reply::{self, Reply};
 use crate::routes::{Refused, Server, missing};
+use crate::skills_page;
 use crate::team::Departments;
 
 const MAX_SKILLS: usize = 100;
 const MAX_BYTES: usize = 32_000;
-const SKILL_FILE_MAX: u64 = 256 * 1024;
+pub const SKILL_FILE_MAX: u64 = 256 * 1024;
 const REFERENCES_MAX: usize = 8;
 const REFERENCE_MAX: u64 = 32 * 1024;
 
@@ -108,15 +109,15 @@ struct Skill {
 }
 
 /// What the file holds, or nothing where it is missing or not what it should be: such a file lets nothing in.
-fn json<T: DeserializeOwned>(path: &Path) -> Option<T> {
+pub fn json<T: DeserializeOwned>(path: &Path) -> Option<T> {
     serde_json::from_slice(&fs::read(path).ok()?).ok()
 }
 
-fn is_folder(path: &Path) -> bool {
+pub fn is_folder(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|found| found.is_dir())
 }
 
-fn plain_file(path: &Path, most: u64) -> Option<(Vec<u8>, bool)> {
+pub fn plain_file(path: &Path, most: u64) -> Option<(Vec<u8>, bool)> {
     let mut file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -132,7 +133,7 @@ fn plain_file(path: &Path, most: u64) -> Option<(Vec<u8>, bool)> {
 }
 
 /// `skillFolderDigest` in server/skill-folder.ts.
-fn files_digest(folder: &Path, files: &[String]) -> Option<String> {
+pub fn files_digest(folder: &Path, files: &[String]) -> Option<String> {
     let mut files: Vec<&String> = files.iter().collect();
     files.sort();
     let mut lines = String::new();
@@ -156,7 +157,7 @@ fn files_digest(folder: &Path, files: &[String]) -> Option<String> {
 }
 
 /// `readReferenceFiles` and `skillReferencesSha256` in server/skill-storage.ts.
-fn references_digest(folder: &Path) -> Option<String> {
+pub fn references_digest(folder: &Path) -> Option<String> {
     let folder = folder.join("references");
     if !is_folder(&folder) {
         return None;
@@ -180,7 +181,7 @@ fn references_digest(folder: &Path) -> Option<String> {
 }
 
 /// SKILL.md, when it and the files beside it are still the ones that came in.
-fn intact(
+pub fn intact(
     folder: &Path,
     sha256: &str,
     files: &[String],
@@ -200,12 +201,12 @@ fn intact(
 }
 
 /// Whether no person may call for the skill (`user-invocable: false`).
-fn for_the_model_alone(text: &str) -> bool {
+pub fn for_the_model_alone(text: &str) -> bool {
     said(text, &UNCALLED, &["false", "no", "off", "0"])
 }
 
 /// Whether only the person may call for the skill (`disable-model-invocation`).
-fn hidden(text: &str) -> bool {
+pub fn hidden(text: &str) -> bool {
     said(text, &HIDDEN, &["true", "yes", "1"])
 }
 
@@ -277,7 +278,7 @@ fn own(data: &Path, id: &str) -> (Vec<Skill>, HashSet<String>) {
     (on.collect(), names)
 }
 
-fn is_hash(text: &str) -> bool {
+pub fn is_hash(text: &str) -> bool {
     text.len() == 64
         && text
             .bytes()
@@ -409,7 +410,7 @@ fn enabled(data: &Path, bot: &Value, library: bool, started: Option<f64>) -> Vec
 }
 
 /// The frontmatter's `description`, on one line.
-fn description_of(text: &str) -> Option<String> {
+pub fn description_of(text: &str) -> Option<String> {
     let block = FRONTMATTER.find(text)?.group(1)?;
     let mut lines = text[block].lines();
     let first = lines
@@ -428,6 +429,23 @@ fn description_of(text: &str) -> Option<String> {
         (_, Some(inside)) => inside.replace("''", "'"),
         _ => said,
     })
+}
+
+/// The frontmatter's `name`.
+pub fn name_of(text: &str) -> Option<String> {
+    static NAMED: LazyLock<Regex> = LazyLock::new(|| field("name"));
+    let block = &text[FRONTMATTER.find(text)?.group(1)?];
+    let found = NAMED.find_iter(block).last()?;
+    Some(block[found.group(2)?].to_owned())
+}
+
+/// The first paragraph below the frontmatter, on one line.
+pub fn text_of(text: &str) -> String {
+    let below = FRONTMATTER.find(text).map_or(0, |found| found.end());
+    let lines = text[below..].trim().lines();
+    let first = lines.take_while(|line| !line.trim().is_empty());
+    let words: Vec<&str> = first.flat_map(str::split_whitespace).collect();
+    words.join(" ")
 }
 
 /// The skills a person can call by name, each with what it is for: the bot's, then those of their own that Pi loads by
@@ -479,12 +497,14 @@ pub fn files(
     let mut files: HashMap<String, String> = skills
         .map(|skill| (skill.name, file(skill.folder)))
         .collect();
-    let (_, own) = own(data, bot["id"].as_str().unwrap_or_default());
+    let id = bot["id"].as_str().unwrap_or_default();
+    let (_, own) = own(data, id);
     let shared: BTreeMap<String, Value> =
         json(&data.join("skills-library/index.json")).unwrap_or_default();
     for name in called {
         let known = files.contains_key(name) || own.contains(name);
         let known = known || (library && shared.contains_key(name));
+        let known = known || skills_page::is_off(data, id, name);
         let Some(home) = home.filter(|_| !known && is_name(name)) else {
             continue;
         };
@@ -538,18 +558,6 @@ impl Server {
         let library = config["features"]["skillsLibrary"] == true;
         let offered = offered(&self.data, &record, library, home.as_deref());
         Ok((config, offered))
-    }
-
-    pub(crate) fn offered_skills(&self, id: &str, thread: &str) -> Result<Reply, Refused> {
-        let (_, offered) = self.skills_of(id, thread)?;
-        let skills = offered.into_iter().map(
-            |(name, description)| json!({ "name": name, "description": description, "enabled": true }),
-        );
-        let skills: Vec<Value> = skills.collect();
-        Ok(reply::json(
-            StatusCode::OK,
-            &json!({ "skills": skills, "staged": [] }),
-        ))
     }
 
     /// The pinned skills, then the ones the owner calls most in this bot's conversations.

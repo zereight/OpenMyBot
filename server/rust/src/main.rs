@@ -50,6 +50,7 @@ mod search;
 mod sessions;
 mod settings;
 mod skills;
+mod skills_page;
 mod startup;
 mod stored;
 mod team;
