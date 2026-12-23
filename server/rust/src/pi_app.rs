@@ -43,6 +43,7 @@ fn status(config: &Value, off_the_grid: bool, do_not_track: bool) -> Value {
             out[name] = config[name].clone();
         }
     }
+    out["pinnedSkills"] = crate::commands::pinned(config).into();
     let text = |value: &Value| value.as_str().map(str::to_owned);
     for name in ["name", "email", "aboutMe"] {
         if let Some(set) = text(&config["profile"][name]) {
@@ -357,6 +358,7 @@ mod tests {
             "language",
             "computerName",
             "everyBotRules",
+            "pinnedSkills",
             "profile",
             "onboarding",
             "billing",
