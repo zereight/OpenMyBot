@@ -31,6 +31,7 @@ use crate::goals::Goals;
 use crate::inbox::{self, Marked};
 use crate::jobs;
 use crate::leftovers::{self, Leftovers};
+use crate::mcp;
 use crate::memory::{Edit, Look, Memory};
 use crate::messages::{Error, Messages, Page, Place, Reaction};
 use crate::new_bot;
@@ -60,6 +61,7 @@ pub struct Server {
     pub data: PathBuf,
     pub environment: String,
     pub pi_extension: Option<PathBuf>,
+    pub mcp_gate: Option<PathBuf>,
     pub events: Events,
     pub last_reaction: AtomicU64,
     pub pages: Pages,
@@ -218,13 +220,13 @@ impl Server {
             }
             let own_files = match &route {
                 Route::Memory(_, look) => *look != Look::Capacity,
-                Route::Learned => true,
+                Route::Learned | Route::McpServers | Route::Prompt(_) => true,
                 _ => false,
             };
             if own_files && session {
                 return reply::error(
                     StatusCode::NOT_IMPLEMENTED,
-                    "a bot's memory on a signed-in device is not ported to omb-server",
+                    "this is not ported to omb-server for a signed-in device",
                 );
             }
             if let Route::Job(thread) = route {
@@ -305,6 +307,15 @@ impl Server {
             }
             Route::Skills(bot) => self.bot_skills(bot),
             Route::Skill(bot, name) => self.bot_skill(bot, name),
+            Route::McpServers => self.mcp_servers(),
+            Route::AppCatalog => Ok(pi_app::app_catalog()),
+            Route::Email => Ok(pi_app::email()),
+            Route::OrganizationSkills => Ok(reply::json(
+                StatusCode::OK,
+                &json!({ "organization": null, "skills": [] }),
+            )),
+            Route::Slack => Ok(reply::json(StatusCode::OK, &json!({ "available": false }))),
+            Route::Prompt(bot) => self.prompt_told(bot),
             Route::Library => self.library(),
             Route::LibrarySkill(name) => self.library_skill(name),
             Route::FrequentSkills(bot) => {
@@ -459,6 +470,11 @@ impl Server {
             return self.change_automation(&view, change, body);
         }
         match change {
+            Change::Mcp(_) if pinned => {
+                let why = "MCP servers on a signed-in device are not ported to omb-server";
+                return Err(Refused::Asked(StatusCode::NOT_IMPLEMENTED, why.into()));
+            }
+            Change::Mcp(edit) => return self.edit_mcp(edit, body),
             Change::Skills(..) | Change::LibrarySkill(_) if pinned => {
                 let why = "skills on a signed-in device are not ported to omb-server";
                 return Err(Refused::Asked(StatusCode::NOT_IMPLEMENTED, why.into()));
@@ -501,6 +517,7 @@ impl Server {
             | Change::Memory(..)
             | Change::Skills(..)
             | Change::LibrarySkill(_)
+            | Change::Mcp(_)
             | Change::Unlearn(_)
             | Change::StopHandoff(..)
             | Change::OpenFile(..)
@@ -1760,6 +1777,7 @@ enum Change {
     Memory(String, Edit),
     Skills(String, skills_page::Edit),
     LibrarySkill(String),
+    Mcp(mcp::Edit),
     /// A fact bots learned about the owner.
     Unlearn(String),
     /// A file a message shows or links to: the path is in the body, so it never is in an address.
@@ -1826,6 +1844,12 @@ impl Change {
                 return Some(Self::Noted);
             }
             ("POST", ["profile", "learned", id, "remove"]) => return word(id).map(Self::Unlearn),
+            ("PATCH", ["mcp", "servers", name]) => {
+                return word(name).map(mcp::Edit::Change).map(Self::Mcp);
+            }
+            ("DELETE", ["mcp", "servers", name]) => {
+                return word(name).map(mcp::Edit::Remove).map(Self::Mcp);
+            }
             ("PATCH", ["skills-library", name]) => return word(name).map(Self::LibrarySkill),
             (_, ["bots", bot, "skills", name]) => {
                 let edit = match method.as_str() {
@@ -2125,6 +2149,13 @@ enum Route {
     /// The skills `/` offers.
     Skills(String),
     Skill(String, String),
+    McpServers,
+    AppCatalog,
+    Email,
+    OrganizationSkills,
+    Slack,
+    /// What Pi would be told of the bot.
+    Prompt(String),
     Library,
     LibrarySkill(String),
     FrequentSkills(String),
@@ -2180,6 +2211,10 @@ impl Route {
             "/api/bot-defaults" => return Some(Self::BotDefaults),
             "/api/diagnostics/storage" => return Some(Self::Storage),
             "/api/auth/cli-login" => return Some(Self::TerminalSignIns),
+            "/api/mcp/servers" => return Some(Self::McpServers),
+            "/api/connectors/catalog" => return Some(Self::AppCatalog),
+            "/api/email" => return Some(Self::Email),
+            "/api/org-library/skills" => return Some(Self::OrganizationSkills),
             "/api/skills-library" => return Some(Self::Library),
             "/api/profile/learned" => return Some(Self::Learned),
             _ => {}
@@ -2187,6 +2222,12 @@ impl Route {
         if let Some(id) = path.strip_prefix("/api/bots/") {
             if let Some(id) = id.strip_suffix("/skills") {
                 return word(id).map(Self::Skills);
+            }
+            if let Some(id) = id.strip_suffix("/system-prompt") {
+                return word(id).map(Self::Prompt);
+            }
+            if id.ends_with("/slack-management") {
+                return Some(Self::Slack);
             }
             if let Some((id, name)) = id.split_once("/skills/") {
                 return Some(Self::Skill(word(id)?, word(name)?));

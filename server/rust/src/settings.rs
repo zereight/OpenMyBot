@@ -4,6 +4,7 @@
 
 use std::fs;
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 use hyper::StatusCode;
 use omb_gate::json::{is_js_space, utf16_len};
@@ -347,6 +348,20 @@ fn keep_copy(data: &Path, text: &str, at: f64) -> Result<(), Error> {
 
 pub fn save(data: &Path, body: &Value) -> Result<(), Refusal> {
     let patch = patch(data, body)?;
+    change(data, |config| {
+        apply(config, patch);
+        true
+    })
+    .map(drop)
+}
+
+/// Saves what `edit` makes of the settings, when it says it changed them, and answers with the settings as they are.
+pub fn change(
+    data: &Path,
+    edit: impl FnOnce(&mut Map<String, Value>) -> bool,
+) -> Result<Value, Refusal> {
+    static CHANGING: Mutex<()> = Mutex::new(());
+    let _changing = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
     let file = data.join("config.json");
     let kept = |why: &str| {
         let why = format!(
@@ -368,12 +383,15 @@ pub fn save(data: &Path, body: &Value) -> Result<(), Refusal> {
         .transpose()
         .map_err(|_| kept("it is not a settings file"))?
         .unwrap_or_default();
-    apply(&mut config, patch);
+    if !edit(&mut config) {
+        return Ok(config.into());
+    }
     if let Some(text) = &text {
         keep_copy(data, text, now()).map_err(|_| kept("its dated copy could not be written"))?;
     }
-    let config = serde_json::to_string_pretty(&config).expect("settings are plain JSON");
-    stored::write(data, "config.json", &config).map_err(|_| kept("it could not be written"))
+    let text = serde_json::to_string_pretty(&config).expect("settings are plain JSON");
+    stored::write(data, "config.json", &text).map_err(|_| kept("it could not be written"))?;
+    Ok(config.into())
 }
 
 #[cfg(test)]

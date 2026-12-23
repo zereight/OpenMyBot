@@ -461,6 +461,7 @@ pub fn plan(
             cwd,
             agents: (0, String::new()),
             browser: false,
+            servers: Map::new(),
         },
     })
 }

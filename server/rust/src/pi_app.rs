@@ -330,6 +330,20 @@ pub fn connected_apps() -> Reply {
     )
 }
 
+/// No app can be connected here, so none is offered.
+pub fn app_catalog() -> Reply {
+    let body = json!({
+        "configured": false, "mode": "unavailable", "setup": "service-unavailable", "source": "curated", "cards": [],
+    });
+    reply::json(StatusCode::OK, &body)
+}
+
+pub fn email() -> Reply {
+    let why = "Mailboxes are not in this app yet.";
+    let body = json!({ "state": "unavailable", "accounts": [], "reason": why });
+    reply::json(StatusCode::OK, &body)
+}
+
 /// Events of connected apps start nothing here, and no plan's usage is read.
 pub fn app_triggers() -> Reply {
     let service = json!({ "available": false, "reason": "self-hosted" });

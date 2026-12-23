@@ -20,8 +20,10 @@ use crate::engine::{self, Said, Steered, Steering, Usage};
 use crate::followups::{self, Waiting};
 use crate::goals::{self, Goal, StepEnd};
 use crate::history;
+use crate::mcp;
 use crate::messages::Error;
 use crate::notifications::News;
+use crate::pi_app;
 use crate::prompt;
 use crate::questions::{self, Question};
 use crate::replies;
@@ -988,6 +990,12 @@ impl Server {
         plan.launch.system.push_str(&self.teammates(roster, id));
         plan.launch.system.push_str(&prompt::tagged(&named));
         plan.launch.agents = (self.port, format!("{}{}", engine::uuid(), engine::uuid()));
+        if let Some(gate) = &self.mcp_gate {
+            let config = pi_app::config_file(&self.data)
+                .map_err(|why| refused(StatusCode::INTERNAL_SERVER_ERROR, why))?;
+            let results = self.data.join("tool-results").join(thread);
+            plan.launch.servers = mcp::given(&config, &record, gate, &results);
+        }
         plan.launch.browser = self.browser.mounts(&self.data, &record);
         if plan.launch.browser {
             plan.launch

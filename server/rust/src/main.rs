@@ -25,6 +25,7 @@ mod leftovers;
 mod limits;
 mod lines;
 mod main_thread;
+mod mcp;
 mod memory;
 mod messages;
 mod new_bot;
@@ -89,7 +90,7 @@ use crate::sessions::{Sessions, cookie_name};
 use crate::turns::Turns;
 use crate::webhooks::Webhooks;
 
-const HELP: &str = "Usage: omb-server --data <folder> --port <number> --pages <folder> [--own] [--pi-extension <file>] [--browser <file>] [--window-token-stdin]
+const HELP: &str = "Usage: omb-server --data <folder> --port <number> --pages <folder> [--own] [--pi-extension <file>] [--browser <file>] [--gate <file>] [--window-token-stdin]
 
 Answers the routes ported so far on 127.0.0.1 from an OpenMyBot data folder that the Node server has opened.
 Any other route answers 501.
@@ -104,6 +105,8 @@ Any other route answers 501.
                     it no turn runs.
   --browser <file>  The program that drives the bots' browsers (dist-server/browser-desk.js), started with the Node
                     on the PATH at the first use of one. Without it bots have no browser.
+  --gate <file>     omb-gate (gate/rust), through which bots reach the MCP servers the owner added. The one beside
+                    this program when it is not given; without either, bots have none of those servers.
   --window-token-stdin
                     Read a secret from the first line of standard input; the page that sends it back as the
                     omb_window cookie is the owner's. For the desktop shell's window.
@@ -116,12 +119,16 @@ struct Arguments {
     own: bool,
     pi_extension: Option<PathBuf>,
     browser: Option<PathBuf>,
+    gate: Option<PathBuf>,
     window_token: bool,
 }
 
 fn arguments(mut words: impl Iterator<Item = String>) -> Result<Option<Arguments>, String> {
     let (mut data, mut port, mut pages) = (None, None, None);
     let (mut pi_extension, mut browser) = (None, None);
+    let beside = std::env::current_exe().ok();
+    let beside = beside.map(|program| program.with_file_name("omb-gate"));
+    let mut gate = beside.filter(|gate| gate.exists());
     let (mut own, mut window_token) = (false, false);
     while let Some(word) = words.next() {
         if word == "--help" {
@@ -143,6 +150,7 @@ fn arguments(mut words: impl Iterator<Item = String>) -> Result<Option<Arguments
             "--pages" => pages = Some(PathBuf::from(value)),
             "--pi-extension" => pi_extension = Some(PathBuf::from(value)),
             "--browser" => browser = Some(PathBuf::from(value)),
+            "--gate" => gate = Some(PathBuf::from(value)),
             "--port" => {
                 port = Some(
                     value
@@ -160,6 +168,7 @@ fn arguments(mut words: impl Iterator<Item = String>) -> Result<Option<Arguments
         own,
         pi_extension,
         browser,
+        gate,
         window_token,
     }))
 }
@@ -193,6 +202,7 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         environment: environment.trim().to_owned(),
         data: std::path::absolute(&arguments.data).map_err(|error| error.to_string())?,
         pi_extension: arguments.pi_extension.clone(),
+        mcp_gate: arguments.gate.clone(),
         last_reaction: AtomicU64::new(0),
         pages: Pages(arguments.pages.clone()),
         roster: RwLock::new(Roster::read(&arguments.data)?),

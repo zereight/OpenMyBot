@@ -51,6 +51,34 @@ impl Server {
         Ok(reply::json(StatusCode::OK, &body))
     }
 
+    /// The standing words a new conversation of the bot starts with.
+    pub(crate) fn prompt_told(&self, id: &str) -> Result<Reply, Refused> {
+        let (record, team) = {
+            let roster = self.roster();
+            let bot = roster.bot(id).ok_or_else(|| missing("no such bot"))?;
+            (bot.record()?, self.teammates(&roster, id))
+        };
+        let thread = record["threadId"].as_str().unwrap_or_default();
+        let extension = self.pi_extension.as_deref();
+        let plan = admission::plan(&self.data, extension, &record, thread, &[], None)
+            .map_err(|why| Refused::Asked(StatusCode::NOT_IMPLEMENTED, why))?;
+        let sections = [
+            ("prompt", "Prompt", plan.launch.system),
+            ("team", "Team", team),
+        ];
+        let sections = sections.into_iter().filter(|(.., text)| !text.is_empty());
+        let sections: Vec<Value> = sections
+            .map(|(id, label, text)| json!({ "id": id, "label": label, "bytes": text.len(), "text": text }))
+            .collect();
+        let bytes: u64 = sections
+            .iter()
+            .filter_map(|section| section["bytes"].as_u64())
+            .sum();
+        let note = "Preview from current bot settings, not the exact prompt of a running task. Token count is an estimate.";
+        let body = json!({ "sections": sections, "totalBytes": bytes, "approxTokens": bytes.div_ceil(4), "note": note });
+        Ok(reply::json(StatusCode::OK, &body))
+    }
+
     /// Pi sums up its session, which works like a turn: messages wait for it and Stop ends it.
     pub(crate) fn compact(self: &Arc<Self>, bot: &str, thread: &str) -> Result<Reply, Refused> {
         let gate = self.turns.gate(thread);
