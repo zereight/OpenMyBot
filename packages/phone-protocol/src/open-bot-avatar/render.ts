@@ -657,10 +657,10 @@ function ribbonSvg(d: string, g: RibbonGradient): string {
 /** Render a definition to a standalone SVG string. Throws if the definition is invalid. */
 export function renderAvatarSvg(definition: AvatarDefinition, options: RenderOptions = {}): string {
   const frame = avatarFrame(definition, options);
-  const defsMarkup = frame.paths.map((d) => `<path id="${d.id}" d="${d.d}"${d.evenOdd ? ' fill-rule="evenodd"' : ''}/>`).join('');
+  const outlines = new Map(frame.paths.map((path) => [path.id, `d="${path.d}"${path.evenOdd ? ' fill-rule="evenodd"' : ''}`]));
   const body = frame.shapes
     .map((s) =>
-      s.kind === 'slice' ? `<use href="#${s.path}" transform="${mat(s.matrix)}"/>`
+      s.kind === 'slice' ? `<path ${outlines.get(s.path)} transform="${mat(s.matrix)}"/>`
       : s.kind === 'eye' ? `<g transform="${mat(s.matrix)}">${eyeSvg(s.mark, frame.ink)}</g>`
       : `<g transform="${mat(s.matrix)}">${ribbonSvg(s.d, s.gradient)}</g>`,
     )
@@ -674,7 +674,6 @@ export function renderAvatarSvg(definition: AvatarDefinition, options: RenderOpt
     // name ("Star", "Mug") instead of the name and title shown beside the row. aria-label already
     // names the image for assistive tech, so the duplicate title only costs the tooltip.
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"${dims} role="img" aria-label="${label}" overflow="visible">` +
-    `<defs>${defsMarkup}</defs>` +
     `<g transform="${mat(frame.root)}" fill="${frame.color}">` +
     body +
     `</g></svg>`
