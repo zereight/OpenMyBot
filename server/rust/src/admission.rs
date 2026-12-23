@@ -108,7 +108,8 @@ const BOT: [&str; 54] = [
     "managedSections",
     "rewound",
 ];
-const THREAD: [&str; 38] = [
+const THREAD: [&str; 39] = [
+    "origin",
     "outside",
     "contextFloor",
     "threadId",

@@ -3,7 +3,7 @@
 //! Security: a line that carries a note on the Node server saying it is not the person's instruction is not ported, so
 //! a conversation holding one is refused rather than replayed without the note.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use omb_gate::json::is_js_space;
@@ -293,21 +293,22 @@ fn branch<'a>(messages: &'a [Value], leaf: Option<&str>) -> (Vec<&'a Value>, ByI
     (path, by_id)
 }
 
-/// The messages the conversation shows, those before a "start fresh" divider too.
-pub fn open_branch(messages: &[Value], leaf: Option<&str>) -> HashSet<String> {
+/// The messages the conversation shows, oldest first, those before a "start fresh" divider too.
+pub fn open_path<'a>(messages: &'a [Value], leaf: Option<&str>) -> Vec<&'a Value> {
     let by_id: ById = messages
         .iter()
         .filter_map(|message| Some((message["id"].as_str()?, message)))
         .collect();
-    let mut shown = HashSet::new();
-    let mut at = leaf;
-    while let Some(message) = at.and_then(|id| by_id.get(id)) {
-        if !shown.insert(at.expect("a message was found by it").to_owned()) {
-            break;
-        }
-        at = message["parentId"].as_str();
+    let mut path: Vec<&Value> = Vec::new();
+    let mut at = leaf.and_then(|id| by_id.get(id));
+    while let Some(message) = at
+        && path.len() < messages.len()
+    {
+        path.push(message);
+        at = message["parentId"].as_str().and_then(|id| by_id.get(id));
     }
-    shown
+    path.reverse();
+    path
 }
 
 /// `isContextMessage` in server/delta-context.ts.

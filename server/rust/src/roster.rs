@@ -295,6 +295,96 @@ impl Roster {
         Ok(thread)
     }
 
+    /// A conversation that goes on from `message` of another, whose title is `said` there, as that one was set up.
+    pub fn add_fork(
+        &mut self,
+        data: &Path,
+        bot: &str,
+        source: &str,
+        message: &str,
+        said: &str,
+    ) -> Result<String, Error> {
+        let record = self.bot(bot).expect("the caller found the bot").record()?;
+        let tasks = record["tasks"].as_array().into_iter().flatten();
+        let from = tasks.into_iter().find(|task| task["threadId"] == *source);
+        let from = from.cloned().unwrap_or_default();
+        let fork = self.add_thread(data, bot, None, false)?;
+        self.change(data, bot, &fork, |_, task| {
+            if let Some(title) = title_of(said) {
+                task.put("title", &title);
+            }
+            task.remove("modelSelection");
+            let picked = &from["modelSelection"];
+            if !picked.is_null() && *picked != record["modelSelection"] {
+                task.put("modelSelection", picked);
+            }
+            for name in [
+                "cwd",
+                "outside",
+                "approvalMode",
+                "autoApprove",
+                "alwaysAllow",
+            ] {
+                if !from[name].is_null() {
+                    task.put(name, &from[name]);
+                }
+            }
+            if from["surfaceSource"] != "auto" && !from["surface"].is_null() {
+                task.put("surface", &from["surface"]);
+                if !from["surfaceSource"].is_null() {
+                    task.put("surfaceSource", &from["surfaceSource"]);
+                }
+            }
+            task.put(
+                "origin",
+                &json!({ "threadId": source, "messageId": message }),
+            );
+            task.put("lastReadMessageId", &message);
+        })?;
+        Ok(fork)
+    }
+
+    /// `ids` take, in that order, the places they hold together; false where one is unknown or named twice
+    /// (shared/bot-order.ts).
+    pub fn reorder_bots(&mut self, data: &Path, ids: &[&str]) -> Result<bool, Error> {
+        let held: Vec<&str> = self.bots.iter().map(Bot::id).collect();
+        let Some(order) = reordered(&held, ids) else {
+            return Ok(false);
+        };
+        let saved: Vec<&RawValue> = order.iter().map(|at| &*self.bots[*at].json).collect();
+        stored::write(data, "bots.json", &serde_json::to_string(&saved)?)?;
+        let mut bots: Vec<Option<Bot>> = self.bots.drain(..).map(Some).collect();
+        let next = order
+            .iter()
+            .map(|at| bots[*at].take().expect("each place is named once"));
+        self.bots = next.collect();
+        Ok(true)
+    }
+
+    /// The same for the departments. With `first`, only where nobody has set an order (server/section-context.ts).
+    pub fn reorder_sections(
+        &mut self,
+        data: &Path,
+        names: &[&str],
+        first: bool,
+    ) -> Result<bool, Error> {
+        const FILE: &str = "section-contexts.json";
+        let kept = stored::read(data, FILE)?.unwrap_or_else(|| "{}".into());
+        let mut kept: Value = stored::lossy(&kept)?;
+        let held: Vec<&str> = self.sections.iter().map(String::as_str).collect();
+        let Some(order) = reordered(&held, names) else {
+            return Ok(false);
+        };
+        let next: Vec<String> = order.iter().map(|at| self.sections[*at].clone()).collect();
+        if next != self.sections && !(first && kept["ordered"] == true) {
+            kept["sections"] = next.as_slice().into();
+            kept["ordered"] = true.into();
+            stored::write(data, FILE, &serde_json::to_string_pretty(&kept)?)?;
+            self.sections = next;
+        }
+        Ok(true)
+    }
+
     pub fn add_opened(
         &mut self,
         data: &Path,
@@ -1466,11 +1556,39 @@ fn name_from(task: &mut Fields, text: &str) {
     {
         return;
     }
+    let Some(title) = title_of(text) else {
+        return;
+    };
+    task.put("title", &title);
+    task.put("titleFromFirstMessage", &true);
+    task.put("titleMode", &"automatic");
+}
+
+/// Which of `held` stands at each place once `asked` have traded theirs.
+fn reordered(held: &[&str], asked: &[&str]) -> Option<Vec<usize>> {
+    let places = asked
+        .iter()
+        .map(|name| held.iter().position(|one| one == name))
+        .collect::<Option<Vec<usize>>>()?;
+    let mut slots = places.clone();
+    slots.sort_unstable();
+    slots.dedup();
+    if slots.is_empty() || slots.len() != asked.len() {
+        return None;
+    }
+    let mut order: Vec<usize> = (0..held.len()).collect();
+    for (slot, place) in slots.into_iter().zip(places) {
+        order[slot] = place;
+    }
+    Some(order)
+}
+
+fn title_of(text: &str) -> Option<String> {
     let line = text.trim().split('\n').next().unwrap_or_default().trim();
     if line.is_empty() {
-        return;
+        return None;
     }
-    let title = if line.encode_utf16().count() > 48 {
+    Some(if line.encode_utf16().count() > 48 {
         let mut units = 0;
         let kept = |c: &char| {
             units += c.len_utf16();
@@ -1479,10 +1597,7 @@ fn name_from(task: &mut Fields, text: &str) {
         format!("{}…", line.chars().take_while(kept).collect::<String>())
     } else {
         line.to_owned()
-    };
-    task.put("title", &title);
-    task.put("titleFromFirstMessage", &true);
-    task.put("titleMode", &"automatic");
+    })
 }
 
 /// What `edit_thread` changes; `archived` is `Some(None)` to bring the conversation back.

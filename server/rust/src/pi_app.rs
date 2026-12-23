@@ -248,7 +248,7 @@ fn instance(data: &Path, id: &str, entry: &Value) -> Value {
         "models": models(data, id),
         "capabilities": {
             "computerMcp": false,
-            "agentsMcp": false,
+            "agentsMcp": true,
             "composioMcp": false,
             "phoneMcp": false,
             "deviceMcp": false,
@@ -321,6 +321,17 @@ pub fn connected_apps() -> Reply {
         StatusCode::OK,
         &json!({ "configured": false, "credentialStore": "ok", "services": {} }),
     )
+}
+
+/// Events of connected apps start nothing here, and no plan's usage is read.
+pub fn app_triggers() -> Reply {
+    let service = json!({ "available": false, "reason": "self-hosted" });
+    let body = json!({ "triggers": [], "attempts": [], "service": service });
+    reply::json(StatusCode::OK, &body)
+}
+
+pub fn limit_resets() -> Reply {
+    reply::json(StatusCode::OK, &json!({ "checkedAt": 0, "engines": [] }))
 }
 
 pub fn announcements() -> Reply {

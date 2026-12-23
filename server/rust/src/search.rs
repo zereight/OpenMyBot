@@ -171,8 +171,9 @@ impl Server {
             };
             if !open.contains_key(&hit.thread) {
                 let earlier = self.earlier(&hit.thread)?;
-                let path = history::open_branch(&earlier.messages, earlier.leaf.as_deref());
-                open.insert(hit.thread.clone(), path);
+                let path = history::open_path(&earlier.messages, earlier.leaf.as_deref());
+                let path = path.iter().map(|one| text(one, "id").to_owned());
+                open.insert(hit.thread.clone(), path.collect());
             }
             let (snippet, start, long) = snippet(&hit.said, &needle);
             let mut row = json!({

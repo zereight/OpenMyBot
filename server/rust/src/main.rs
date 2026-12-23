@@ -1,6 +1,7 @@
 mod access;
 mod admission;
 mod agents;
+mod asides;
 mod attachments;
 mod automations;
 mod board;
@@ -68,6 +69,7 @@ use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 
 use crate::access::Gate;
+use crate::asides::Sides;
 use crate::board::Board;
 use crate::events::Events;
 use crate::goals::Goals;
@@ -187,6 +189,7 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         runner: Runner::default(),
         webhooks: Webhooks::default(),
         goals: Goals::default(),
+        sides: Sides::default(),
         board: Board::open(&arguments.data, arguments.own)?,
         port: arguments.port,
     });

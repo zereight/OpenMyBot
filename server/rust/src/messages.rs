@@ -271,6 +271,16 @@ impl Messages {
         })
     }
 
+    /// Fills a new conversation, which then stands at the last line.
+    pub fn import(&self, thread: &str, lines: &[Map<String, Value>]) -> Result<(), Error> {
+        self.write(|database| {
+            for line in lines {
+                add(database, thread, line)?;
+            }
+            Ok(())
+        })
+    }
+
     /// Adds a message under its own `parentId`.
     pub fn append(
         &self,

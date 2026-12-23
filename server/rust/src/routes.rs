@@ -20,6 +20,7 @@ use url::Url;
 
 use crate::access::Gate;
 use crate::agents;
+use crate::asides::Sides;
 use crate::automations::{self, Runs};
 use crate::board::Board;
 use crate::bot_edit;
@@ -64,6 +65,7 @@ pub struct Server {
     pub runner: Runner,
     pub webhooks: Webhooks,
     pub goals: Goals,
+    pub sides: Sides,
     pub board: Board,
     pub port: u16,
 }
@@ -231,6 +233,8 @@ impl Server {
             Route::PublishedApps => Ok(pi_app::published_apps()),
             Route::ConnectedApps => Ok(pi_app::connected_apps()),
             Route::Announcements => Ok(pi_app::announcements()),
+            Route::AppTriggers => Ok(pi_app::app_triggers()),
+            Route::LimitResets => Ok(pi_app::limit_resets()),
             Route::Inbox => inbox::view(&self.data, &self.messages, &self.roster())
                 .map(|view| reply::json(StatusCode::OK, &view))
                 .map_err(Refused::Failed),
@@ -371,6 +375,18 @@ impl Server {
             Change::SteerQueued(bot, queued) => {
                 return self.steer_queued(bot, queued, body, pinned);
             }
+            Change::Fork(..) | Change::SideQuestion | Change::OrderBots | Change::OrderSections
+                if pinned =>
+            {
+                let why = "a signed-in device cannot do this on omb-server yet";
+                return Err(Refused::Asked(StatusCode::NOT_IMPLEMENTED, why.into()));
+            }
+            Change::Fork(bot, thread) => return self.fork(bot, thread, body),
+            Change::SideQuestion => return self.side_question(body),
+            Change::DropSide(id) => return Ok(self.drop_side(id)),
+            Change::Noted => return Ok(reply::json(StatusCode::OK, &json!({ "ok": true }))),
+            Change::OrderBots => return self.order_bots(body),
+            Change::OrderSections => return self.order_sections(body),
             Change::SayAgain(bot, id) => return self.say_again(bot, id, body, pinned),
             Change::StartFresh(bot) => {
                 let thread = asked_thread(&self.roster(), bot, body, pinned)?;
@@ -439,6 +455,12 @@ impl Server {
             | Change::StartFresh(_)
             | Change::Compact(_)
             | Change::Context(_)
+            | Change::Fork(..)
+            | Change::SideQuestion
+            | Change::DropSide(_)
+            | Change::Noted
+            | Change::OrderBots
+            | Change::OrderSections
             | Change::SteerQueued(..)
             | Change::Respond(_)
             | Change::RespondIn(_) => unreachable!("answered above"),
@@ -500,6 +522,47 @@ impl Server {
             Change::EditThread(bot, thread) => self.edit_thread(&mut roster, bot, thread, body),
             Change::React(thread, message) => self.react(&roster, thread, message, body),
         }
+    }
+
+    fn order_bots(&self, body: &Value) -> Result<Reply, Refused> {
+        let wrong = |why: String| Refused::Asked(StatusCode::BAD_REQUEST, why);
+        let why = "botIds must be a non-empty array of distinct bot ids";
+        let ids = words(&body["botIds"]).ok_or_else(|| wrong(why.into()))?;
+        let mut roster = self.held_roster();
+        if let Some(id) = ids.iter().find(|id| roster.bot(id).is_none()) {
+            return Err(wrong(format!("unknown bot: {id}")));
+        }
+        if !roster.reorder_bots(&self.data, &ids)? {
+            return Err(wrong(why.into()));
+        }
+        let ids: Vec<&str> = roster.bots.iter().map(Bot::id).collect();
+        self.events
+            .tell(&json!({ "kind": "bots.order", "botIds": ids }));
+        Ok(reply::json(StatusCode::OK, &json!({ "botIds": ids })))
+    }
+
+    fn order_sections(&self, body: &Value) -> Result<Reply, Refused> {
+        let wrong = |why: String| Refused::Asked(StatusCode::BAD_REQUEST, why);
+        let why = "sections must be a non-empty array of distinct department names";
+        let names = words(&body["sections"]).ok_or_else(|| wrong(why.into()))?;
+        let mut roster = self.held_roster();
+        let known = |name: &&&str| !roster.sections.iter().any(|one| one == **name);
+        if let Some(name) = names.iter().find(known) {
+            return Err(wrong(format!("unknown department: {name}")));
+        }
+        let before = roster.sections.clone();
+        if !roster.reorder_sections(&self.data, &names, body["first"] == true)? {
+            return Err(wrong(why.into()));
+        }
+        let sections = &roster.sections;
+        if *sections != before {
+            self.events
+                .tell(&json!({ "kind": "sections", "sections": sections }));
+        }
+        Ok(reply::json(
+            StatusCode::OK,
+            &json!({ "sections": sections }),
+        ))
     }
 
     pub(crate) fn tell_thread(&self, bot: &Bot, thread: &str) -> Result<(), Error> {
@@ -597,7 +660,12 @@ impl Server {
     }
 
     /// The bot with its open conversation's newest page, and the conversation the change was about.
-    fn with_thread(&self, status: StatusCode, bot: &Bot, thread: &str) -> Result<Reply, Error> {
+    pub(crate) fn with_thread(
+        &self,
+        status: StatusCode,
+        bot: &Bot,
+        thread: &str,
+    ) -> Result<Reply, Error> {
         let page = self.newest(bot.thread(), Some(DEFAULT_PAGE))?;
         let task = bot.wire_thread(thread)?;
         Ok(reply::json(
@@ -1614,6 +1682,13 @@ enum Change {
     Compact(String),
     /// What fills the context, which Pi does not tell.
     Context(String),
+    Fork(String, String),
+    SideQuestion,
+    DropSide(String),
+    OrderBots,
+    OrderSections,
+    /// What the window tells of itself, which nothing here reads.
+    Noted,
 }
 
 impl Change {
@@ -1653,6 +1728,14 @@ impl Change {
             return Some(Self::DeleteThread(word(bot)?, word(thread)?));
         }
         match (method.as_str(), &parts[..]) {
+            ("POST", ["side-question"]) => return Some(Self::SideQuestion),
+            ("DELETE", ["side-question", id]) => return word(id).map(Self::DropSide),
+            ("PUT", ["bots", "order"]) => return Some(Self::OrderBots),
+            ("PUT", ["sidebar-sections", "order"]) => return Some(Self::OrderSections),
+            ("PUT", ["window-prefs"])
+            | ("POST", ["presence", "active"] | ["diagnostics", "launch"]) => {
+                return Some(Self::Noted);
+            }
             ("DELETE", ["attachments", name]) => {
                 return Some(Self::DropAttachment((*name).to_owned()));
             }
@@ -1706,6 +1789,7 @@ impl Change {
             }
             ["bots", bot, "tasks"] => word(bot).map(Self::NewThread),
             ["bots", bot, "tasks", "delete"] => word(bot).map(Self::DeleteThreads),
+            ["bots", bot, "tasks", thread, "forks"] => Some(Self::Fork(word(bot)?, word(thread)?)),
             ["bots", bot, "tasks", thread] => {
                 let asked = Asked(url);
                 Some(Self::OpenThread {
@@ -1840,6 +1924,12 @@ pub(crate) fn missing(why: &str) -> Refused {
     Refused::Asked(StatusCode::NOT_FOUND, why.into())
 }
 
+/// A list of words, at least one.
+fn words(list: &Value) -> Option<Vec<&str>> {
+    let list = list.as_array().filter(|list| !list.is_empty())?;
+    list.iter().map(Value::as_str).collect()
+}
+
 struct Asked<'a>(&'a Url);
 
 impl Asked<'_> {
@@ -1892,6 +1982,8 @@ enum Route {
     PublishedApps,
     ConnectedApps,
     Announcements,
+    AppTriggers,
+    LimitResets,
     Inbox,
     InboxCount,
     InboxReadAll,
@@ -1948,6 +2040,8 @@ impl Route {
             "/api/published-apps" => return Some(Self::PublishedApps),
             "/api/connectors/connected" => return Some(Self::ConnectedApps),
             "/api/announcements" => return Some(Self::Announcements),
+            "/api/app-triggers" => return Some(Self::AppTriggers),
+            "/api/limit-resets" => return Some(Self::LimitResets),
             "/api/inbox" => return Some(Self::Inbox),
             "/api/inbox/count" => return Some(Self::InboxCount),
             "/api/search" => return Some(Self::Search),

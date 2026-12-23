@@ -145,6 +145,7 @@ impl Scope {
 }
 
 /// What the extension is given, and the pi flags that go with it.
+#[derive(Default)]
 pub struct Limits {
     pub args: Vec<String>,
     pub config: Map<String, Value>,
