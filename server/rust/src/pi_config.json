@@ -1,0 +1,317 @@
+{
+  "cloudStarter": false,
+  "waitingForRoom": false,
+  "pausedBots": [],
+  "pausedByPerson": {
+    "bots": [],
+    "departments": []
+  },
+  "heldBots": [],
+  "xai": {
+    "configured": false
+  },
+  "mistral": {
+    "configured": false
+  },
+  "minimax": {
+    "configured": false
+  },
+  "cerebras": {
+    "configured": false
+  },
+  "groq": {
+    "configured": false
+  },
+  "greenference": {
+    "configured": false
+  },
+  "modelgo": {
+    "configured": false
+  },
+  "meta": {
+    "configured": false
+  },
+  "deepseek": {
+    "configured": false
+  },
+  "xResearch": {
+    "included": false
+  },
+  "treg": {
+    "configured": false
+  },
+  "postiz": {
+    "configured": false
+  },
+  "anthropic": {
+    "configured": false,
+    "everyClaudeBot": true
+  },
+  "openai": {
+    "configured": false
+  },
+  "openrouter": {
+    "configured": false
+  },
+  "fleet": {
+    "available": false
+  },
+  "toolGroups": [],
+  "edition": {
+    "edition": "oss",
+    "features": []
+  },
+  "budgets": {},
+  "billing": {
+    "currency": "USD",
+    "prices": {}
+  },
+  "decisions": {
+    "retentionDays": 180
+  },
+  "safetyFloor": {
+    "enabled": false
+  },
+  "privacy": {
+    "offTheGrid": false,
+    "usageDataChoice": true,
+    "dailyCheckinChoice": true,
+    "usageData": true,
+    "dailyCheckin": true
+  },
+  "worktrees": {
+    "trustedRepos": []
+  },
+  "openaiCompat": {
+    "configured": false,
+    "url": ""
+  },
+  "composio": {
+    "configured": false,
+    "mode": "unavailable"
+  },
+  "box": {
+    "configured": false
+  },
+  "vps": {
+    "configured": false,
+    "sshAlias": "",
+    "servers": [],
+    "memoryGb": 4,
+    "cpus": 2
+  },
+  "opencodeGo": {
+    "configured": false,
+    "providerKeys": []
+  },
+  "tts": {
+    "configured": false,
+    "ready": false,
+    "voice": "",
+    "provider": "elevenlabs",
+    "baseUrl": "",
+    "model": ""
+  },
+  "decider": {
+    "provider": "jev",
+    "configured": false,
+    "enabled": false,
+    "jobs": {
+      "roomRouting": true
+    },
+    "timeouts": {
+      "roomRoutingMs": 1500,
+      "turnEffortMs": 1500
+    }
+  },
+  "helpers": {
+    "own": {
+      "jev": false,
+      "workersAi": false,
+      "openrouter": false
+    },
+    "extraction": {
+      "ready": false
+    }
+  },
+  "imageGen": {
+    "provider": "openai",
+    "configured": false,
+    "model": "gpt-image-2",
+    "primary": {
+      "provider": "openai",
+      "model": "gpt-image-2",
+      "configured": false
+    },
+    "fallback": null,
+    "ready": false,
+    "auto": true,
+    "maxPerTurn": 4,
+    "customUrl": "",
+    "customModel": "",
+    "openaiConfigured": false,
+    "xaiConfigured": false,
+    "customKeyConfigured": false,
+    "geminiConfigured": false,
+    "openrouterConfigured": false,
+    "connections": {
+      "openai": false,
+      "gemini": false,
+      "openrouter": false,
+      "xai": false,
+      "modelgo": false
+    }
+  },
+  "videoGen": {
+    "provider": "openrouter",
+    "model": "google/gemini-omni-1.2-flash",
+    "ready": false,
+    "auto": true,
+    "connections": {
+      "openai": false,
+      "gemini": false,
+      "openrouter": false,
+      "xai": false,
+      "modelgo": false
+    },
+    "maxPerTurn": 12,
+    "dailyUsd": 20
+  },
+  "savedKeys": {
+    "ttsKey": {
+      "configured": false
+    },
+    "fishAudioKey": {
+      "configured": false
+    },
+    "geminiTtsKey": {
+      "configured": false
+    },
+    "cartesiaTtsKey": {
+      "configured": false
+    },
+    "jevApiKey": {
+      "configured": false
+    },
+    "openrouterDeciderKey": {
+      "configured": false
+    },
+    "workersAiToken": {
+      "configured": false
+    },
+    "customDeciderKey": {
+      "configured": false
+    },
+    "openaiImageApiKey": {
+      "configured": false
+    },
+    "customImageApiKey": {
+      "configured": false
+    },
+    "geminiImageApiKey": {
+      "configured": false
+    },
+    "openaiLiveKey": {
+      "configured": false
+    }
+  },
+  "live": {
+    "configured": false,
+    "voice": "",
+    "readTypedReplies": true,
+    "idleMinutes": 5
+  },
+  "profile": {
+    "name": "",
+    "email": "",
+    "aboutMe": ""
+  },
+  "managedPolicy": null,
+  "language": "",
+  "computerName": "",
+  "everyBotRules": "",
+  "pinnedSkills": [],
+  "rooms": {
+    "turnTimeoutMinutes": 5
+  },
+  "mcp": {
+    "callTimeoutMinutes": 10
+  },
+  "automaticRecovery": {
+    "enabled": false
+  },
+  "threadTitles": {
+    "model": null,
+    "followUp": false,
+    "instances": []
+  },
+  "cacheKeepWarm": {
+    "enabled": false,
+    "windowMinutes": 180
+  },
+  "teammateSkills": "apply",
+  "newBots": {},
+  "threads": {
+    "maxConcurrentPerBot": 16,
+    "autoArchive": true,
+    "autoArchiveDays": 5,
+    "questionNudge": true,
+    "questionNudgeMinutes": 30
+  },
+  "localVm": {
+    "mode": "shared",
+    "maxInstances": 2,
+    "idleTimeoutMinutes": 480,
+    "preserveInstalledApps": false
+  },
+  "features": {
+    "skillAuthoring": false,
+    "skillReview": false,
+    "skillReviewSteps": 10,
+    "skillsLibrary": false,
+    "shareLearnedSkills": "off",
+    "showToolCalls": false,
+    "browser": false,
+    "sharedComputers": false,
+    "claudeUserMcp": false,
+    "continueAfterLimit": false,
+    "claudeUserSkills": false,
+    "autoRecall": false,
+    "roomMemoryCapture": false,
+    "parallelRoomJobs": false,
+    "savedSteps": false,
+    "savedStepsHere": false,
+    "skillBurger": false,
+    "threadTabs": false,
+    "suggestedReplies": true,
+    "promotions": true,
+    "pointAndAsk": false,
+    "roomFeed": false,
+    "usbPhoneTakeover": false,
+    "checkpoints": false
+  },
+  "onboarding": {
+    "completedAt": "",
+    "version": 0,
+    "reelSeen": false,
+    "hintsSeen": []
+  },
+  "browserEngine": {
+    "kind": "unavailable",
+    "reason": "the built-in browser is not part of this server",
+    "installable": false,
+    "myChrome": false,
+    "engine": "agent-browser",
+    "serverSites": false
+  },
+  "browserProfiles": [],
+  "signIn": {
+    "admins": [],
+    "members": []
+  },
+  "membership": {
+    "authority": "local",
+    "pairingCodes": true
+  },
+  "workspaceBanner": null
+}

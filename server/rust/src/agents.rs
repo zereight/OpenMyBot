@@ -1,0 +1,123 @@
+//! The app's own tools for a bot, as the MCP server "agents" Pi starts for each turn (server/drivers/agents-mcp.ts and
+//! server/drivers/agents-proxy.ts). `omb-server agents` speaks the protocol and passes each call to the server that
+//! runs the turn. Security: the turn is told by a secret made for it alone, so a call acts as that bot in that
+//! conversation, and the secret means nothing once the turn is over.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{Ipv4Addr, TcpStream};
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+
+use crate::routes::Server;
+use crate::routines::text;
+
+pub const PORT: &str = "OMB_AGENTS_PORT";
+pub const TOKEN: &str = "OMB_AGENTS_TOKEN";
+pub const HEADER: &str = "x-omb-turn";
+pub const PATH: &str = "/api/internal/tool";
+/// Names, descriptions and shapes as the Node server lists them, written by server/agents-vectors.test.ts.
+const TOOLS: &str = include_str!("agents.json");
+
+/// Asks the server that runs the turn.
+fn ask(port: u16, token: &str, call: &Value) -> Result<Value, String> {
+    let gone = |error: std::io::Error| format!("OpenMyBot did not answer: {error}");
+    let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).map_err(gone)?;
+    let body = call.to_string();
+    write!(
+        stream,
+        "POST {PATH} HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\n{HEADER}: {token}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .map_err(gone)?;
+    let mut answer = String::new();
+    BufReader::new(stream)
+        .read_to_string(&mut answer)
+        .map_err(gone)?;
+    let (head, body) = answer
+        .split_once("\r\n\r\n")
+        .ok_or("OpenMyBot's answer was cut short")?;
+    let read: Value =
+        serde_json::from_str(body).map_err(|_| "OpenMyBot's answer could not be read")?;
+    match head.split(' ').nth(1) {
+        Some("200") => Ok(read),
+        _ => Err(text(&read, "error").to_owned()),
+    }
+}
+
+/// Serves one Pi process until it closes standard input.
+pub fn serve() -> Result<(), String> {
+    let set = |name: &str| std::env::var(name).map_err(|_| format!("{name} is not set"));
+    let port = set(PORT)?
+        .parse()
+        .map_err(|_| format!("{PORT} is not a port"))?;
+    let token = set(TOKEN)?;
+    let mut out = std::io::stdout().lock();
+    for line in std::io::stdin().lock().lines() {
+        let line = line.map_err(|error| error.to_string())?;
+        let Ok(asked) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        let answer = match text(&asked, "method") {
+            "initialize" => json!({ "result": {
+                "protocolVersion": asked["params"]["protocolVersion"].as_str().unwrap_or("2024-11-05"),
+                "capabilities": { "tools": {} },
+                "serverInfo": { "name": "openmausbot-agents", "version": "0.1.0" },
+            } }),
+            "ping" => json!({ "result": {} }),
+            "tools/list" => {
+                let tools: Value =
+                    serde_json::from_str(TOOLS).expect("the list is part of this program");
+                json!({ "result": { "tools": tools } })
+            }
+            "tools/call" => {
+                let (said, failed) = match ask(port, &token, &asked["params"]) {
+                    Ok(answer) => (text(&answer, "text").to_owned(), answer["isError"] == true),
+                    Err(why) => (why, true),
+                };
+                json!({ "result": { "content": [{ "type": "text", "text": said }], "isError": failed } })
+            }
+            other => {
+                json!({ "error": { "code": -32601, "message": format!("Method not found: {other}") } })
+            }
+        };
+        if asked["id"].is_null() {
+            continue;
+        }
+        let mut answer = answer;
+        answer["jsonrpc"] = "2.0".into();
+        answer["id"] = asked["id"].clone();
+        writeln!(out, "{answer}")
+            .and_then(|()| out.flush())
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+impl Server {
+    /// One call of a turn's bot. `None` when the secret is no running turn's.
+    pub(crate) fn tool(self: &Arc<Self>, token: &str, call: &Value) -> Option<Value> {
+        let asker = self.turns.asker(token)?;
+        let nothing = json!({});
+        let asked = match &call["arguments"] {
+            Value::Null => &nothing,
+            asked => asked,
+        };
+        let done = match text(call, "name") {
+            "list_bots" => self.list_bots(&asker),
+            "coordinate_bots" => self.coordinate(&asker, asked),
+            "assignment_status" => self.assignment_status(&asker, asked),
+            "attach_file" => self.attach_file(&asker, asked),
+            "session_search" => self.session_search(&asker, asked),
+            "trigger" => self.trigger(&asker, asked),
+            "trigger_info" => self.trigger_info(&asker, asked),
+            "delete_trigger" => self.delete_trigger(&asker, asked),
+            "check_back" => self.check_back(&asker, asked),
+            other => Err(format!("Unknown tool: {other}")),
+        };
+        Some(match done {
+            Ok(said) => json!({ "text": said }),
+            Err(why) => json!({ "text": why, "isError": true }),
+        })
+    }
+}

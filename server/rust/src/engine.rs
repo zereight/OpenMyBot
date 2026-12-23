@@ -1,0 +1,618 @@
+//! One `pi --mode rpc` process for one turn (server/drivers/pi.ts, pi-launch.ts and pi-session.ts).
+
+use std::fs::{self, DirBuilder, File};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+use crate::agents;
+use crate::limits::Limits;
+use crate::programs;
+
+/// What a server's child is given of its own environment. Security: an allow-list, so no key in the server's
+/// environment reaches pi's shell.
+const PASSED: [&str; 9] = [
+    "HOME", "PATH", "TMPDIR", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TZ",
+];
+const LINE_MAX: u64 = 64 * 1024 * 1024;
+
+pub struct Launch {
+    pub cli: String,
+    pub environment: Vec<(String, String)>,
+    pub agent_dir: Option<PathBuf>,
+    pub session_dir: PathBuf,
+    pub resume: Option<PathBuf>,
+    pub provider: String,
+    pub model: String,
+    pub thinking: Option<&'static str>,
+    pub system: String,
+    pub cwd: PathBuf,
+    /// The folder is this server's to make.
+    pub own_folder: bool,
+    pub extension: PathBuf,
+    pub limits: Limits,
+    /// Where the app's own tools are answered for this turn, and the secret that says it is this one; no port, no tools.
+    pub agents: (u16, String),
+}
+
+const STEER_WAIT: Duration = Duration::from_secs(20);
+
+pub struct Pi {
+    child: Child,
+    steering: Steering,
+    stdout: BufReader<ChildStdout>,
+    private: PathBuf,
+}
+
+/// Puts a message into the run while it goes on (`steer` in server/drivers/pi.ts).
+#[derive(Clone)]
+pub struct Steering(Arc<Line>);
+
+struct Line {
+    stdin: Mutex<ChildStdin>,
+    /// The messages put to this run and who waits to hear that pi took each; none before pi accepted the prompt, when
+    /// a message would start a run of its own, and none once the run is over.
+    asked: Mutex<Option<Vec<Option<Sender<bool>>>>>,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Steered {
+    Taken,
+    Refused,
+    /// Pi did not say: the words may be in the run, so they are never sent again.
+    Unknown,
+}
+
+impl Steering {
+    fn write(&self, frame: &Value) -> Result<(), String> {
+        let mut stdin = self.0.stdin.lock().unwrap_or_else(PoisonError::into_inner);
+        writeln!(stdin, "{frame}").map_err(|_| "pi stdin closed".to_owned())
+    }
+
+    /// Tells pi what the owner answered to the request; `None` closes it unanswered.
+    pub fn answer(&self, request: &str, answer: Option<(&str, Value)>) -> Result<(), String> {
+        let (name, value) = answer.unwrap_or(("cancelled", true.into()));
+        let mut frame = json!({ "type": "extension_ui_response", "id": request });
+        frame[name] = value;
+        self.write(&frame)
+    }
+
+    fn asked(&self) -> MutexGuard<'_, Option<Vec<Option<Sender<bool>>>>> {
+        self.0.asked.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn send(&self, text: &str) -> Steered {
+        let (tell, told) = channel();
+        let at = {
+            let mut asked = self.asked();
+            let Some(asked) = asked.as_mut() else {
+                return Steered::Refused;
+            };
+            asked.push(Some(tell));
+            asked.len() - 1
+        };
+        let frame = json!({ "type": "steer", "id": format!("steer:{at}"), "message": text });
+        if self.write(&frame).is_err() {
+            return Steered::Refused;
+        }
+        match told.recv_timeout(STEER_WAIT) {
+            Ok(true) => Steered::Taken,
+            // Nobody left to tell: the run ended without taking it.
+            Ok(false) | Err(RecvTimeoutError::Disconnected) => Steered::Refused,
+            Err(RecvTimeoutError::Timeout) => Steered::Unknown,
+        }
+    }
+
+    fn open(&self) {
+        self.asked().get_or_insert_default();
+    }
+
+    fn answered(&self, frame: &Value) {
+        let id = frame["id"]
+            .as_str()
+            .and_then(|id| id.strip_prefix("steer:"));
+        let at = id.and_then(|at| at.parse::<usize>().ok());
+        let mut asked = self.asked();
+        let waiting = at.and_then(|at| asked.as_mut()?.get_mut(at)?.take());
+        if let Some(waiting) = waiting {
+            let _ = waiting.send(frame["success"] == true);
+        }
+    }
+
+    /// Whether the run may end here. With a message put to it, only pi knows that nothing is left to do.
+    fn may_end(&self) -> bool {
+        let mut asked = self.asked();
+        let none = asked.as_ref().is_none_or(Vec::is_empty);
+        if none {
+            *asked = None;
+        }
+        none
+    }
+
+    fn close(&self) {
+        *self.asked() = None;
+    }
+}
+
+pub enum Said<'a> {
+    Text(&'a str),
+    ToolStarted {
+        call: &'a str,
+        name: &'a str,
+        args: Option<&'a Value>,
+    },
+    ToolEnded {
+        call: &'a str,
+        ok: bool,
+        result: Option<&'a Value>,
+    },
+    /// Pi waits until it is told an answer to `request` (`Steering::answer`).
+    Asked {
+        request: &'a str,
+        frame: &'a Value,
+    },
+}
+
+#[derive(Default)]
+pub struct Usage {
+    pub input: u64,
+    pub output: u64,
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+pub fn digest(bytes: impl AsRef<[u8]>) -> String {
+    hex(&Sha256::digest(bytes))
+}
+
+pub fn session_dir(data: &Path, instance: &str, bot: &str, thread: &str) -> PathBuf {
+    let key = json!([instance, bot, thread]).to_string();
+    data.join("pi-sessions/local").join(digest(&key))
+}
+
+pub fn private_dir(path: &Path) -> std::io::Result<()> {
+    DirBuilder::new().recursive(true).mode(0o700).create(path)
+}
+
+pub fn agent_dir(
+    data: &Path,
+    instance: &str,
+    environment: &[(String, String)],
+) -> Result<Option<PathBuf>, &'static str> {
+    let own = data
+        .join("providers/pi-own")
+        .join(digest(instance))
+        .join("agent");
+    if own.is_dir() {
+        return Ok(Some(own));
+    }
+    let given = |name: &str| {
+        let set = environment.iter().find(|(key, _)| key == name);
+        set.map(|(_, value)| value.clone())
+            .or_else(|| std::env::var(name).ok())
+    };
+    let person = given("PI_CODING_AGENT_DIR").map(PathBuf::from);
+    let person = person.or_else(|| Some(PathBuf::from(given("HOME")?).join(".pi/agent")));
+    match person {
+        Some(person) if person.exists() => Err(
+            "the Node server has not made this Pi instance's own agent folder yet; send one message there first",
+        ),
+        _ => Ok(None),
+    }
+}
+
+impl Launch {
+    pub fn spawn(&self) -> Result<Pi, String> {
+        let failed = |error: std::io::Error| format!("pi could not be started: {error}");
+        private_dir(&self.session_dir).map_err(failed)?;
+        if self.own_folder {
+            private_dir(&self.cwd).map_err(failed)?;
+        } else if !self.cwd.is_dir() {
+            return Err(format!(
+                "This chat's working folder no longer exists: {}. Choose another folder in the bot's settings, or create it again.",
+                self.cwd.display()
+            ));
+        }
+        let private =
+            std::env::temp_dir().join(format!("omb-pi-{}", &digest(unique().to_string())[..16]));
+        private_dir(&private).map_err(failed)?;
+        let system = private.join("system.md");
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&system)
+            .and_then(|mut file| file.write_all(self.system.as_bytes()))
+            .map_err(failed)?;
+        let mut config = self.limits.config.clone();
+        let receipt = self
+            .limits
+            .receipt
+            .is_some()
+            .then(|| private.join("scope-ready.json"));
+        if let Some(receipt) = &receipt {
+            config.insert("scopeReadyPath".into(), receipt.to_string_lossy().into());
+        }
+        let (port, token) = &self.agents;
+        if *port > 0 {
+            let program = std::env::current_exe().map_err(failed)?;
+            let server = json!({
+                "command": program,
+                "args": ["agents"],
+                "env": { agents::PORT: port.to_string(), agents::TOKEN: token },
+            });
+            config.insert("mcpServers".into(), json!({ "agents": server }));
+        }
+        let servers = private.join("mcp.json");
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&servers)
+            .and_then(|mut file| file.write_all(Value::from(config).to_string().as_bytes()))
+            .map_err(failed)?;
+        let mut command = Command::new(&self.cli);
+        command
+            .args(["--mode", "rpc", "--session-dir"])
+            .arg(&self.session_dir);
+        if let Some(session) = &self.resume {
+            command.arg("--session").arg(session);
+        }
+        command
+            .args(["--provider", &self.provider, "--model", &self.model])
+            .args(self.thinking.iter().flat_map(|level| ["--thinking", level]))
+            .args(&self.limits.args)
+            .arg("-e")
+            .arg(&self.extension)
+            .arg("--append-system-prompt")
+            .arg(&system)
+            .current_dir(&self.cwd)
+            .env_clear()
+            .envs(
+                PASSED
+                    .iter()
+                    .filter_map(|name| Some((*name, std::env::var_os(name)?))),
+            )
+            .envs(self.environment.iter().map(|(name, value)| (name, value)))
+            .env("OMB_MCP_CONFIG", &servers);
+        if !self.environment.iter().any(|(name, _)| name == "PATH") {
+            command.env("PATH", programs::path());
+        }
+        if let Some(dir) = &self.agent_dir {
+            command.env("PI_CODING_AGENT_DIR", dir);
+        }
+        let errors = File::create(private.join("stderr.log")).map_err(failed)?;
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(errors)
+            .process_group(0)
+            .spawn()
+            .map_err(failed)?;
+        Ok(Pi {
+            steering: Steering(Arc::new(Line {
+                stdin: Mutex::new(child.stdin.take().expect("stdin was piped")),
+                asked: Mutex::new(None),
+            })),
+            stdout: BufReader::new(child.stdout.take().expect("stdout was piped")),
+            child,
+            private,
+        })
+    }
+}
+
+/// Signals a process and everything it started. Only for a child not yet waited for, whose id is still its own.
+pub fn signal_group(pid: u32, signal: i32) {
+    // SAFETY: kill(2) takes no pointers; a group that is already gone answers ESRCH.
+    unsafe {
+        libc::kill(-(pid as i32), signal);
+    }
+}
+
+fn unique() -> u128 {
+    let mut bytes = [0_u8; 16];
+    // SAFETY: getentropy(2) fills exactly the buffer it is given, which is under its 256-byte limit.
+    let filled = unsafe { libc::getentropy(bytes.as_mut_ptr().cast(), bytes.len()) };
+    assert_eq!(filled, 0, "the system gives random bytes");
+    u128::from_le_bytes(bytes)
+}
+
+/// A random (version 4) UUID, as `randomUUID` spells one.
+pub fn uuid() -> String {
+    let random = unique() & !(0xf000_u128 << 64) & !(0xc000_u128 << 48);
+    let text = format!(
+        "{:032x}",
+        random | (0x4000_u128 << 64) | (0x8000_u128 << 48)
+    );
+    format!(
+        "{}-{}-{}-{}-{}",
+        &text[..8],
+        &text[8..12],
+        &text[12..16],
+        &text[16..20],
+        &text[20..]
+    )
+}
+
+impl Pi {
+    pub fn id(&self) -> u32 {
+        self.child.id()
+    }
+
+    fn send(&mut self, frame: &Value) -> Result<(), String> {
+        self.steering.write(frame)
+    }
+
+    pub fn steering(&self) -> Steering {
+        self.steering.clone()
+    }
+
+    fn next(&mut self) -> Result<Value, String> {
+        loop {
+            let mut line = Vec::new();
+            let read = (&mut self.stdout)
+                .take(LINE_MAX)
+                .read_until(b'\n', &mut line)
+                .map_err(|error| format!("pi stopped answering: {error}"))?;
+            if read == 0 {
+                return Err(self.ended());
+            }
+            if let Ok(frame) = serde_json::from_slice::<Value>(&line)
+                && frame.is_object()
+            {
+                return Ok(frame);
+            }
+        }
+    }
+
+    fn ended(&self) -> String {
+        let errors = fs::read_to_string(self.private.join("stderr.log")).unwrap_or_default();
+        match errors.lines().find_map(|line| line.strip_prefix("Error: ")) {
+            Some(said) => format!(
+                "pi exited before replying: {}",
+                said.chars().take(300).collect::<String>()
+            ),
+            None => "pi process exited before replying".into(),
+        }
+    }
+
+    /// Whether the extension wrote that it applies the limits it was given. Ask once pi has answered `open`.
+    pub fn limited(&self, launch: &Launch) -> Result<(), String> {
+        let Some(asked) = &launch.limits.receipt else {
+            return Ok(());
+        };
+        let written = fs::read(self.private.join("scope-ready.json")).ok();
+        let written = written.and_then(|json| serde_json::from_slice::<Value>(&json).ok());
+        match written {
+            Some(receipt) if receipt["ok"] == true && receipt["toolScope"] == *asked => Ok(()),
+            _ => Err("Pi tool selection enforcement is unavailable. Update Pi and check the OpenMyBot extension before retrying.".into()),
+        }
+    }
+
+    /// Has pi replace what its session holds with a summary.
+    pub fn compact(&mut self) -> Result<(), String> {
+        self.send(&json!({ "id": "compact", "type": "compact" }))?;
+        loop {
+            let frame = self.next()?;
+            if frame["type"] == "response" && frame["command"] == "compact" {
+                let why = frame["error"].as_str().unwrap_or("it did not say why");
+                return match frame["success"] == true {
+                    true => Ok(()),
+                    false => Err(why.to_owned()),
+                };
+            }
+        }
+    }
+
+    /// The session pi opened, once it says it runs the model it was asked for.
+    pub fn open(&mut self, launch: &Launch) -> Result<String, String> {
+        self.send(&json!({ "id": "get_state", "type": "get_state" }))?;
+        loop {
+            let frame = self.next()?;
+            if frame["type"] != "response" || frame["command"] != "get_state" {
+                continue;
+            }
+            let model = &frame["data"]["model"];
+            if model["provider"] != launch.provider.as_str() || model["id"] != launch.model.as_str()
+            {
+                return Err("Pi did not confirm the selected model".into());
+            }
+            return frame["data"]["sessionFile"]
+                .as_str()
+                .map(str::to_owned)
+                .ok_or("pi named no session file".into());
+        }
+    }
+
+    /// Sends the person's words and reads until the run is over, giving each piece of the answer and each tool call
+    /// to `said`, whose error ends the run.
+    pub fn prompt(
+        &mut self,
+        text: &str,
+        pictures: &[Value],
+        said: impl FnMut(Said<'_>) -> Result<(), String>,
+    ) -> Result<Usage, String> {
+        let done = self.run(text, pictures, said);
+        self.steering.close();
+        done
+    }
+
+    fn run(
+        &mut self,
+        text: &str,
+        pictures: &[Value],
+        mut said: impl FnMut(Said<'_>) -> Result<(), String>,
+    ) -> Result<Usage, String> {
+        let mut asked = json!({ "type": "prompt", "message": text });
+        if !pictures.is_empty() {
+            asked["images"] = pictures.into();
+        }
+        self.send(&asked)?;
+        let mut usage = Usage::default();
+        let mut failure = None;
+        loop {
+            let frame = self.next()?;
+            match frame["type"].as_str().unwrap_or_default() {
+                "response" if frame["command"] == "prompt" && frame["success"] == false => {
+                    return Err("pi refused the prompt".into());
+                }
+                "response" if frame["command"] == "prompt" => self.steering.open(),
+                "response" if frame["command"] == "steer" => self.steering.answered(&frame),
+                "prompt_result" if frame["agentInvoked"] == false => {
+                    let why = frame["error"]["message"].as_str();
+                    return Err(why.unwrap_or("pi did not start the turn").to_owned());
+                }
+                "message_update" => {
+                    let event = &frame["assistantMessageEvent"];
+                    if event["type"] == "text_delta"
+                        && let Some(delta) = event["delta"].as_str()
+                    {
+                        said(Said::Text(delta))?;
+                    }
+                }
+                "tool_execution_start" => said(Said::ToolStarted {
+                    call: frame["toolCallId"].as_str().unwrap_or_default(),
+                    name: frame["toolName"].as_str().unwrap_or("tool"),
+                    args: frame.get("args"),
+                })?,
+                "tool_execution_end" => said(Said::ToolEnded {
+                    call: frame["toolCallId"].as_str().unwrap_or_default(),
+                    ok: !frame["isError"].as_bool().unwrap_or(false),
+                    result: frame.get("result"),
+                })?,
+                "turn_end" => {
+                    let message = &frame["message"];
+                    let spent = match &message["usage"] {
+                        Value::Null => &frame["usage"],
+                        spent => spent,
+                    };
+                    usage.input += spent["input"].as_u64().unwrap_or(0);
+                    usage.output += spent["output"].as_u64().unwrap_or(0);
+                    failure = matches!(message["stopReason"].as_str(), Some("error" | "failed"))
+                        .then(|| {
+                            let why = message["errorMessage"].as_str().unwrap_or("pi turn failed");
+                            why.chars().take(2_000).collect::<String>()
+                        });
+                }
+                "extension_ui_request"
+                    if matches!(
+                        frame["method"].as_str(),
+                        Some("select" | "confirm" | "input")
+                    ) =>
+                {
+                    said(Said::Asked {
+                        request: frame["id"].as_str().unwrap_or_default(),
+                        frame: &frame,
+                    })?;
+                }
+                "agent_end"
+                    if frame["isTerminal"] != false
+                        && frame["willRetry"] != true
+                        && self.steering.may_end() =>
+                {
+                    break;
+                }
+                "agent_settled" => break,
+                _ => {}
+            }
+        }
+        failure.map_or(Ok(usage), Err)
+    }
+
+    /// Ends the whole tree and removes the private files.
+    pub fn close(mut self) {
+        signal_group(self.child.id(), libc::SIGKILL);
+        let _ = self.child.wait();
+        let _ = fs::remove_dir_all(&self.private);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_uuid_is_version_4() {
+        let id = uuid();
+        assert_eq!(id.len(), 36);
+        assert_eq!(&id[14..15], "4");
+        assert!("89ab".contains(&id[19..20]), "{id}");
+        assert_ne!(id, uuid());
+    }
+
+    #[test]
+    fn only_the_listed_environment_reaches_the_engine() {
+        let root = std::env::temp_dir().join(format!("omb-env-{}", uuid()));
+        private_dir(&root).unwrap();
+        let cli = root.join("cli");
+        fs::write(&cli, "#!/bin/sh\n/usr/bin/env > \"$SEEN\"\n").unwrap();
+        fs::set_permissions(&cli, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+        let seen = root.join("seen");
+        let launch = Launch {
+            cli: cli.display().to_string(),
+            environment: vec![("SEEN".into(), seen.display().to_string())],
+            agent_dir: None,
+            session_dir: root.join("sessions"),
+            resume: None,
+            provider: "p".into(),
+            model: "m".into(),
+            thinking: None,
+            system: String::new(),
+            cwd: root.join("work"),
+            own_folder: true,
+            extension: root.join("extension.ts"),
+            limits: crate::limits::of(&root, &serde_json::json!({})).unwrap(),
+            agents: (0, String::new()),
+        };
+        let mut pi = launch.spawn().unwrap();
+        assert!(pi.next().is_err(), "it says nothing and ends");
+        pi.close();
+        let given = fs::read_to_string(seen).unwrap();
+        let names: Vec<&str> = given
+            .lines()
+            .filter_map(|line| line.split('=').next())
+            .collect();
+        assert!(
+            std::env::var_os("CARGO_MANIFEST_DIR").is_some(),
+            "this process has more"
+        );
+        for name in names {
+            let shells_own = ["PWD", "SHLVL", "_", "__CF_USER_TEXT_ENCODING"].contains(&name);
+            assert!(
+                name == "SEEN" || name == "OMB_MCP_CONFIG" || PASSED.contains(&name) || shells_own,
+                "{name}"
+            );
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_persons_own_pi_folder_is_never_loaded() {
+        let person = std::env::temp_dir().join(format!("omb-person-{}", uuid()));
+        private_dir(&person).unwrap();
+        std::fs::write(person.join("mcp.json"), "{}").unwrap();
+        let set = [(
+            "PI_CODING_AGENT_DIR".to_owned(),
+            person.to_string_lossy().into_owned(),
+        )];
+        assert!(agent_dir(Path::new("/nowhere"), "pi", &set).is_err());
+        std::fs::remove_dir_all(person).unwrap();
+    }
+
+    #[test]
+    fn a_session_folder_is_the_one_node_names() {
+        let dir = session_dir(Path::new("/data"), "pi", "b", "t");
+        let key = digest(r#"["pi","b","t"]"#);
+        assert_eq!(dir, Path::new("/data/pi-sessions/local").join(key));
+    }
+}

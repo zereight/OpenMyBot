@@ -1,0 +1,167 @@
+{
+ "files": {
+  "deslop": "/s/deslop/SKILL.md",
+  "n-whys": "/s/\"q\"/SKILL.md",
+  "drawio": "/s/한글/SKILL.md"
+ },
+ "cases": [
+  {
+   "text": "/deslop",
+   "called": [
+    "deslop"
+   ],
+   "read": "The user ran your deslop skill with /deslop. Read \"/s/deslop/SKILL.md\" with your file tools and follow it for this turn. There is no further request, so run it as the skill describes."
+  },
+  {
+   "text": "/deslop this file",
+   "called": [
+    "deslop"
+   ],
+   "read": "The user ran your deslop skill with /deslop. Read \"/s/deslop/SKILL.md\" with your file tools and follow it for this turn. Where the skill says {input}, use the request.\n\nRequest: this file"
+  },
+  {
+   "text": "  /deslop.  now",
+   "called": [
+    "deslop"
+   ],
+   "read": "The user ran your deslop skill with /deslop. Read \"/s/deslop/SKILL.md\" with your file tools and follow it for this turn. Where the skill says {input}, use the request.\n\nRequest: now"
+  },
+  {
+   "text": "/deslop, then",
+   "called": [
+    "deslop"
+   ],
+   "read": "The user ran your deslop skill with /deslop. Read \"/s/deslop/SKILL.md\" with your file tools and follow it for this turn. Where the skill says {input}, use the request.\n\nRequest: then"
+  },
+  {
+   "text": "/unknown thing",
+   "called": [
+    "unknown"
+   ],
+   "read": "/unknown thing"
+  },
+  {
+   "text": "/goal ship",
+   "called": [],
+   "read": "/goal ship"
+  },
+  {
+   "text": "/Users/a/b.txt look",
+   "called": [],
+   "read": "/Users/a/b.txt look"
+  },
+  {
+   "text": "//",
+   "called": [],
+   "read": "//"
+  },
+  {
+   "text": "hi",
+   "called": [],
+   "read": "hi"
+  },
+  {
+   "text": "please /n-whys and /drawio it",
+   "called": [
+    "n-whys",
+    "drawio"
+   ],
+   "read": "The user ran 2 of your skills with /n-whys, /drawio. Read \"/s/\\\"q\\\"/SKILL.md\" for /n-whys, \"/s/한글/SKILL.md\" for /drawio with your file tools and follow each for this turn. Where a skill says {input}, use the request.\n\nRequest: please /n-whys and /drawio it"
+  },
+  {
+   "text": "/deslop /drawio",
+   "called": [
+    "deslop",
+    "drawio"
+   ],
+   "read": "The user ran 2 of your skills with /deslop, /drawio. Read \"/s/deslop/SKILL.md\" for /deslop, \"/s/한글/SKILL.md\" for /drawio with your file tools and follow each for this turn. Where a skill says {input}, use the request.\n\nRequest: /deslop /drawio"
+  },
+  {
+   "text": "/deslop and /deslop",
+   "called": [
+    "deslop"
+   ],
+   "read": "The user ran your deslop skill with /deslop. Read \"/s/deslop/SKILL.md\" with your file tools and follow it for this turn. Where the skill says {input}, use the request.\n\nRequest: and /deslop"
+  },
+  {
+   "text": "see `/deslop` and /drawio",
+   "called": [
+    "drawio"
+   ],
+   "read": "The user ran your drawio skill with /drawio. Read \"/s/한글/SKILL.md\" with your file tools and follow it for this turn. Where the skill says {input}, use the request.\n\nRequest: see `/deslop` and /drawio"
+  },
+  {
+   "text": "```\n/deslop\n```\n/drawio!",
+   "called": [
+    "drawio"
+   ],
+   "read": "The user ran your drawio skill with /drawio. Read \"/s/한글/SKILL.md\" with your file tools and follow it for this turn. Where the skill says {input}, use the request.\n\nRequest: ```\n/deslop\n```\n/drawio!"
+  },
+  {
+   "text": "```\n/deslop",
+   "called": [],
+   "read": "```\n/deslop"
+  },
+  {
+   "text": "    /deslop\n/drawio",
+   "called": [
+    "deslop",
+    "drawio"
+   ],
+   "read": "The user ran 2 of your skills with /deslop, /drawio. Read \"/s/deslop/SKILL.md\" for /deslop, \"/s/한글/SKILL.md\" for /drawio with your file tools and follow each for this turn. Where a skill says {input}, use the request.\n\nRequest: /deslop\n/drawio"
+  },
+  {
+   "text": "a/deslop https://x/drawio",
+   "called": [],
+   "read": "a/deslop https://x/drawio"
+  },
+  {
+   "text": "`` /deslop ` /drawio `` x",
+   "called": [],
+   "read": "`` /deslop ` /drawio `` x"
+  },
+  {
+   "text": "` open\n\n/deslop ` y",
+   "called": [
+    "deslop"
+   ],
+   "read": "The user ran your deslop skill with /deslop. Read \"/s/deslop/SKILL.md\" with your file tools and follow it for this turn. Where the skill says {input}, use the request.\n\nRequest: ` open\n\n/deslop ` y"
+  },
+  {
+   "text": "~~~ js\n/deslop\n~~~~\n/n-whys",
+   "called": [
+    "n-whys"
+   ],
+   "read": "The user ran your n-whys skill with /n-whys. Read \"/s/\\\"q\\\"/SKILL.md\" with your file tools and follow it for this turn. Where the skill says {input}, use the request.\n\nRequest: ~~~ js\n/deslop\n~~~~\n/n-whys"
+  },
+  {
+   "text": "/deslop\n\n여러 줄\n요청",
+   "called": [
+    "deslop"
+   ],
+   "read": "The user ran your deslop skill with /deslop. Read \"/s/deslop/SKILL.md\" with your file tools and follow it for this turn. Where the skill says {input}, use the request.\n\nRequest: 여러 줄\n요청"
+  },
+  {
+   "text": "mail me@x.io /drawio?",
+   "called": [
+    "drawio"
+   ],
+   "read": "The user ran your drawio skill with /drawio. Read \"/s/한글/SKILL.md\" with your file tools and follow it for this turn. Where the skill says {input}, use the request.\n\nRequest: mail me@x.io /drawio?"
+  },
+  {
+   "text": "/Deslop",
+   "called": [],
+   "read": "/Deslop"
+  },
+  {
+   "text": "/deslop-",
+   "called": [],
+   "read": "/deslop-"
+  },
+  {
+   "text": "/-deslop",
+   "called": [],
+   "read": "/-deslop"
+  }
+ ]
+}

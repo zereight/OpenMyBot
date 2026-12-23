@@ -92,7 +92,7 @@ fn piece(text: &str, range: Range<usize>) -> &str {
     text.get(range).unwrap_or_default()
 }
 
-fn mask(value: &str) -> String {
+pub fn mask(value: &str) -> String {
     let already_masked = value
         .strip_prefix("«redacted ")
         .and_then(|rest| rest.strip_suffix(" chars»"))

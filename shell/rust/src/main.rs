@@ -60,7 +60,7 @@ use server::Server;
 use speech::Speech;
 use views::{ViewEvent, Views};
 
-const USAGE: &str = "usage: omb-shell --server <dist-server/index.js> --ui <dist> [--port 8799] [--node node] [--user-data <dir>]";
+const USAGE: &str = "usage: omb-shell --server <dist-server/index.js> --ui <dist> [--port 8799] [--node node] [--user-data <dir>]\n       omb-shell --rust-server <omb-server> --pi-extension <file> --ui <dist> [--port 8799] [--user-data <dir>]";
 
 enum Wake {
     ServerExited(Option<i32>),
@@ -80,8 +80,16 @@ enum Wake {
     LookForWindow,
 }
 
+enum Serves {
+    Node(PathBuf),
+    Ported {
+        program: PathBuf,
+        extension: PathBuf,
+    },
+}
+
 struct Args {
-    server: PathBuf,
+    server: Serves,
     ui: PathBuf,
     port: u16,
     node: PathBuf,
@@ -96,6 +104,9 @@ fn args(resources: Option<&Path>) -> Result<Args, String> {
     let mut node = bundled("node").unwrap_or_else(|| PathBuf::from("node"));
     let mut port = 8799;
     let mut user_data = None;
+    // An app packaged for Pi alone ships no Node server (scripts/package-rust-shell.mjs --rust-server).
+    let mut ported = bundled("omb-server").filter(|program| program.exists());
+    let mut extension = bundled("pi-extension.ts");
     let mut given = std::env::args().skip(1);
     while let Some(flag) = given.next() {
         let value = given
@@ -103,6 +114,8 @@ fn args(resources: Option<&Path>) -> Result<Args, String> {
             .ok_or_else(|| format!("{flag} needs a value\n{USAGE}"))?;
         match flag.as_str() {
             "--server" => server = Some(PathBuf::from(value)),
+            "--rust-server" => ported = Some(PathBuf::from(value)),
+            "--pi-extension" => extension = Some(PathBuf::from(value)),
             "--ui" => ui = Some(PathBuf::from(value)),
             "--port" => {
                 port = value
@@ -120,7 +133,13 @@ fn args(resources: Option<&Path>) -> Result<Args, String> {
     };
     let home = PathBuf::from(std::env::var_os("HOME").ok_or("HOME is not set")?);
     Ok(Args {
-        server: present(server, "--server")?,
+        server: match ported {
+            Some(program) => Serves::Ported {
+                program: present(Some(program), "--rust-server")?,
+                extension: present(extension, "--pi-extension")?,
+            },
+            None => Serves::Node(present(server, "--server")?),
+        },
         ui: present(ui, "--ui")?,
         port,
         node,
@@ -219,27 +238,52 @@ fn main() {
             })
         }
     };
-    let arrivals = Arrivals::bind(args.port, made_by_window)
-        .unwrap_or_else(|error| {
-            fail(if error.kind() == std::io::ErrorKind::AddrInUse {
-                format!("Another OpenMyBot is open, or another program uses its port ({error}). Quit OpenMausBot.app (Cmd+Q), then open this app again.")
-            } else {
-                format!("could not listen: {error}")
-            })
-        });
+    let data_dir = std::env::var_os("OMB_DATA_DIR")
+        .map_or_else(|| args.home.join(".openmausbot"), PathBuf::from);
     let wake = event_loop.create_proxy();
-    let server = Server::start(
-        &args.node,
-        &args.server,
-        &args.ui,
-        &args.user_data,
-        &args.home,
-        arrivals,
-        move |code| {
-            let _ = wake.send_event(Wake::ServerExited(code));
-        },
-    )
-    .unwrap_or_else(|error| fail(format!("could not start {}: {error}", args.node.display())));
+    let ended = move |code| {
+        let _ = wake.send_event(Wake::ServerExited(code));
+    };
+    let taken = |error: std::io::Error| -> ! {
+        fail(if error.kind() == std::io::ErrorKind::AddrInUse {
+            format!(
+                "Another OpenMyBot is open, or another program uses its port ({error}). Quit OpenMausBot.app (Cmd+Q), then open this app again."
+            )
+        } else {
+            format!("could not listen: {error}")
+        })
+    };
+    let server = match &args.server {
+        Serves::Node(entry) => {
+            let arrivals =
+                Arrivals::bind(args.port, made_by_window).unwrap_or_else(|error| taken(error));
+            Server::start(
+                &args.node,
+                entry,
+                &args.ui,
+                &args.user_data,
+                &args.home,
+                arrivals,
+                ended,
+            )
+        }
+        Serves::Ported { program, extension } => {
+            drop(
+                std::net::TcpListener::bind(("127.0.0.1", args.port))
+                    .unwrap_or_else(|error| taken(error)),
+            );
+            Server::start_ported(
+                program,
+                extension,
+                &data_dir,
+                &args.ui,
+                &args.user_data,
+                args.port,
+                ended,
+            )
+        }
+    }
+    .unwrap_or_else(|error| fail(format!("could not start the server: {error}")));
     let stop_and_fail = |message: String| -> ! {
         server.stop();
         fail(message)
@@ -353,8 +397,6 @@ fn main() {
             .inspect_err(|error| eprintln!("omb-shell: no talk shortcut: {error}"))
             .ok()
     });
-    let data_dir = std::env::var_os("OMB_DATA_DIR")
-        .map_or_else(|| args.home.join(".openmausbot"), PathBuf::from);
     let page_settings = resources
         .as_deref()
         .and_then(|_| page_settings::to_bring(&args.user_data));
@@ -423,6 +465,16 @@ fn main() {
                 .delete_cookie(&session)
                 .unwrap_or_else(|error| stop_and_fail(error.to_string()));
         }
+    }
+    if let Some(token) = &server.window_token {
+        let cookie = wry::cookie::Cookie::build(("omb_window", token.as_str()))
+            .domain("127.0.0.1")
+            .path("/")
+            .http_only(true)
+            .build();
+        webview
+            .set_cookie(&cookie)
+            .unwrap_or_else(|error| stop_and_fail(error.to_string()));
     }
     own_window
         .look(&webview)

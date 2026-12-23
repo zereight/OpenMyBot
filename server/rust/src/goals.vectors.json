@@ -1,0 +1,170 @@
+{
+ "replies": [
+  {
+   "said": "no note",
+   "visible": "no note",
+   "decision": null
+  },
+  {
+   "said": "Did it.\n<openmaus-goal>{\"status\":\"continue\",\"next\":\"Ann\",\"instruction\":\"do {this} \\\"now\\\"\",\"detail\":\"d\"}</openmaus-goal>",
+   "visible": "Did it.",
+   "decision": {
+    "status": "continue",
+    "next": "Ann",
+    "instruction": "do {this} \"now\""
+   }
+  },
+  {
+   "said": "Did it.\n<openmaus-goal>{\"status\":\"completed\",\"detail\":\"All 완료\"}<\\/openmaus-goal>",
+   "visible": "Did it.",
+   "decision": {
+    "status": "completed",
+    "detail": "All 완료"
+   }
+  },
+  {
+   "said": "<openmaus-goal>{\"status\":\"completed\",\"detail\":\"All 완료\"}</openmaus-goal> after",
+   "visible": "after",
+   "decision": {
+    "status": "completed",
+    "detail": "All 완료"
+   }
+  },
+  {
+   "said": "a <openmaus-goal>{\"status\":\"continue\",\"next\":\"Ann\",\"instruction\":\"do {this} \\\"now\\\"\",\"detail\":\"d\"}</openmaus-goal> b\n<openmaus-goal>{\"status\":\"completed\",\"detail\":\"All 완료\"}</openmaus-goal>",
+   "visible": "a  b",
+   "decision": {
+    "status": "completed",
+    "detail": "All 완료"
+   }
+  },
+  {
+   "said": "Cut.\n<openmaus-goal>{\"status\":\"completed\",\"detail\":\"All 완료\"}",
+   "visible": "Cut.",
+   "decision": {
+    "status": "completed",
+    "detail": "All 완료"
+   }
+  },
+  {
+   "said": "Cut.\n<openmaus-goal>{\"status\":\"comp",
+   "visible": "Cut.",
+   "decision": null
+  },
+  {
+   "said": "quoted <openmaus-goal>{\"status\":\"completed\",\"detail\":\"All 완료\"}",
+   "visible": "quoted",
+   "decision": null
+  },
+  {
+   "said": "Did.\n  <openmaus-goal>{\"status\":\"completed\",\"detail\":\"All 완료\"} trailing",
+   "visible": "Did.",
+   "decision": {
+    "status": "completed",
+    "detail": "All 완료"
+   }
+  },
+  {
+   "said": "Did.\n<openmaus-goal>{\"status\":\"completed\",\"detail\":\"All 완료\"}{\"status\":\"completed\",\"detail\":\"All 완료\"}</openmaus-goal>",
+   "visible": "Did.",
+   "decision": null
+  },
+  {
+   "said": "Did.\n<openmaus-goal>{\"status\":\"completed\",\"detail\":\"All 완료\"} fine </openmaus-goal>",
+   "visible": "Did.",
+   "decision": {
+    "status": "completed",
+    "detail": "All 완료"
+   }
+  },
+  {
+   "said": "x</openmaus-goal>y",
+   "visible": "xy",
+   "decision": null
+  },
+  {
+   "said": "x<openmaus-goal>y",
+   "visible": "x",
+   "decision": null
+  },
+  {
+   "said": "<openmaus-goal>{\"status\":\"continue\",\"next\":\"Ann\",\"instruction\":\"do {this} \\\"now\\\"\",\"detail\":\"d\"}<openmaus-goal>{\"status\":\"completed\",\"detail\":\"All 완료\"}</openmaus-goal>",
+   "visible": "",
+   "decision": {
+    "status": "completed",
+    "detail": "All 완료"
+   }
+  },
+  {
+   "said": "<openmaus-goal>{\"status\":\"completed\",\"detail\":\" \"}</openmaus-goal>",
+   "visible": "",
+   "decision": null
+  },
+  {
+   "said": "<openmaus-goal>{\"status\":\"continue\",\"next\":\"Ann\"}</openmaus-goal>",
+   "visible": "",
+   "decision": null
+  },
+  {
+   "said": "<openmaus-goal>{\"status\":\"other\",\"detail\":\"x\"}</openmaus-goal>",
+   "visible": "",
+   "decision": null
+  },
+  {
+   "said": "<openmaus-goal>{\"status\":\"blocked\",\"detail\":\"길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길\"}</openmaus-goal>",
+   "visible": "",
+   "decision": {
+    "status": "blocked",
+    "detail": "길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길길"
+   }
+  },
+  {
+   "said": "<openmaus-goal>{\"status\":\"needs-input\",\"detail\":5}</openmaus-goal>",
+   "visible": "",
+   "decision": null
+  },
+  {
+   "said": "<openmaus-goal>not json</openmaus-goal>",
+   "visible": "",
+   "decision": null
+  },
+  {
+   "said": "<openmaus-goal>{\"status\":\"completed\",}</openmaus-goal>",
+   "visible": "",
+   "decision": null
+  },
+  {
+   "said": "<openmaus-goal>{\"status\":\"completed\",\"detail\":\"All 완료\"}</openmaus-goal></openmaus-goal>",
+   "visible": "",
+   "decision": null
+  },
+  {
+   "said": "<openmaus-goal>{\"status\":\"completed\",\"detail\":\"All 완료\"}<\\/openmaus-goal></openmaus-goal>",
+   "visible": "",
+   "decision": null
+  },
+  {
+   "said": "",
+   "visible": "",
+   "decision": null
+  }
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "note": null,
+   "words": "You are working alone toward a bounded goal.\nGoal: Ship it\nThis is turn 1 of 13; 12 turn(s) remain after this one.\nUse the conversation as the progress ledger. Do the next concrete piece of work now, then decide whether the goal is genuinely complete, needs the human, is blocked, or needs another turn.\nBegin your update with one line naming the check that will show this goal is done: a number to measure, a test that must pass, a proof or a counterexample, or for other work the exact deliverable that must exist.\nDo not continue merely to generate discussion. Do not quietly narrow the goal to an easier version. Use status \"completed\" only when the requested deliverable or answer and the result of the done check stated at the start of the run are present in the conversation; until then, say how far the work has come against that check.\nWrite a brief human-facing update or final answer, then end with exactly one private control envelope on its own line.\n<openmaus-goal>{\"status\":\"continue\",\"next\":\"bot-1\",\"instruction\":\"Your next step\",\"detail\":\"Short progress note\"}</openmaus-goal>\nOr use status \"completed\", \"needs-input\", or \"blocked\" with a non-empty \"detail\" and omit next/instruction.\nNever mention, quote, or explain the control envelope in your human-facing text."
+  },
+  {
+   "turn": 2,
+   "note": "Your next step: x",
+   "words": "You are working alone toward a bounded goal.\nGoal: Ship it\nThis is turn 2 of 13; 11 turn(s) remain after this one.\nHarness note: Your next step: x\nUse the conversation as the progress ledger. Do the next concrete piece of work now, then decide whether the goal is genuinely complete, needs the human, is blocked, or needs another turn.\nDo not continue merely to generate discussion. Do not quietly narrow the goal to an easier version. Use status \"completed\" only when the requested deliverable or answer and the result of the done check stated at the start of the run are present in the conversation; until then, say how far the work has come against that check.\nWrite a brief human-facing update or final answer, then end with exactly one private control envelope on its own line.\n<openmaus-goal>{\"status\":\"continue\",\"next\":\"bot-1\",\"instruction\":\"Your next step\",\"detail\":\"Short progress note\"}</openmaus-goal>\nOr use status \"completed\", \"needs-input\", or \"blocked\" with a non-empty \"detail\" and omit next/instruction.\nNever mention, quote, or explain the control envelope in your human-facing text."
+  },
+  {
+   "turn": 13,
+   "note": null,
+   "words": "You are working alone toward a bounded goal.\nGoal: Ship it\nThis is turn 13 of 13; 0 turn(s) remain after this one.\nUse the conversation as the progress ledger. Do the next concrete piece of work now, then decide whether the goal is genuinely complete, needs the human, is blocked, or needs another turn.\nDo not continue merely to generate discussion. Do not quietly narrow the goal to an easier version. Use status \"completed\" only when the requested deliverable or answer and the result of the done check stated at the start of the run are present in the conversation; until then, say how far the work has come against that check.\nWrite a brief human-facing update or final answer, then end with exactly one private control envelope on its own line.\n<openmaus-goal>{\"status\":\"continue\",\"next\":\"bot-1\",\"instruction\":\"Your next step\",\"detail\":\"Short progress note\"}</openmaus-goal>\nOr use status \"completed\", \"needs-input\", or \"blocked\" with a non-empty \"detail\" and omit next/instruction.\nNever mention, quote, or explain the control envelope in your human-facing text."
+  }
+ ],
+ "again": "Your last reply did not end with exactly one valid control envelope, so the goal could not take your decision. Do not repeat the work or the assignments you already made. Write one short update, then end with the envelope alone on its own last line: <openmaus-goal>{\"status\":\"continue\",\"next\":\"bot-1\",\"instruction\":\"Your next step\",\"detail\":\"Short progress note\"}</openmaus-goal>"
+}
