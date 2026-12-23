@@ -25,6 +25,7 @@ use crate::board::Board;
 use crate::bot_edit;
 use crate::events::{Events, Form};
 use crate::fields::Fields;
+use crate::goals::Goals;
 use crate::inbox::{self, Marked};
 use crate::leftovers::{self, Leftovers};
 use crate::messages::{Error, Messages, Page, Place, Reaction};
@@ -62,6 +63,7 @@ pub struct Server {
     pub turns: Turns,
     pub runner: Runner,
     pub webhooks: Webhooks,
+    pub goals: Goals,
     pub board: Board,
     pub port: u16,
 }

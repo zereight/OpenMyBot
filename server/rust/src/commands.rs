@@ -10,6 +10,7 @@ use serde_json::Value;
 
 use crate::skills::is_name;
 
+const SETUP: &str = "\n\nYou cannot change your own profile in this app. When you know enough, write the name, title, description and standing instructions in your reply, each ready to paste into this bot's settings.";
 const BUILT_IN: [&str; 6] = ["goal", "setup", "burst", "btw", "byb", "refine"];
 
 fn regex(source: &str) -> Regex {
@@ -95,11 +96,22 @@ fn leading(text: &str) -> Option<(&str, &str)> {
     Some((part(1), part(2)))
 }
 
-/// A command of the app's own the message opens with, which is not ported.
-pub fn built_in(text: &str) -> Option<&str> {
-    leading(text)
-        .map(|(name, _)| name)
-        .filter(|name| BUILT_IN.contains(name))
+/// What Pi reads for a command of the app's own that asks for work (server/burst/command.ts and server/setup-mode.ts).
+/// Pi has no tool here for either, so it is told how to do without.
+pub fn built_in(text: &str) -> Option<String> {
+    let (name, request) = leading(text)?;
+    let request = request.trim_matches(is_js_space);
+    let (asked, how) = match (name, request) {
+        ("burst", "") => ("The person used /burst without a request. Ask them, in one short line, what they want done in parts.".to_owned(), ""),
+        ("burst", _) => (
+            format!("The person used /burst for this request: {request}"),
+            "\n\nThis app cannot run the parts in threads of their own. Split it into one item per independent part yourself, do them one after another now, and end with one merged result.",
+        ),
+        ("setup", "") => ("Set yourself up. Ask me what you need to know, then propose your configuration.".to_owned(), SETUP),
+        ("setup", _) => (format!("Set yourself up for this job: {request}"), SETUP),
+        _ => return None,
+    };
+    Some(asked + how)
 }
 
 /// The names called, in order and once each, whether or not there is such a skill.
@@ -181,8 +193,10 @@ mod tests {
     }
 
     #[test]
-    fn the_apps_own_commands_are_known() {
-        assert_eq!(built_in("/burst do it"), Some("burst"));
+    fn the_apps_own_commands_ask_for_work() {
+        let said = built_in("/burst  do it ").unwrap();
+        assert!(said.starts_with("The person used /burst for this request: do it\n"));
+        assert!(built_in("/setup").unwrap().starts_with("Set yourself up. "));
         for text in ["/deslop", "burst", "/Users/a/b", "a /burst"] {
             assert_eq!(built_in(text), None, "{text}");
         }

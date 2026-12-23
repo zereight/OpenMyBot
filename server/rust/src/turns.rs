@@ -17,6 +17,7 @@ use crate::admission::{self, Plan};
 use crate::commands;
 use crate::engine::{self, Said, Steered, Steering, Usage};
 use crate::followups::{self, Waiting};
+use crate::goals::{self, Goal, StepEnd};
 use crate::history;
 use crate::messages::Error;
 use crate::notifications::News;
@@ -184,6 +185,8 @@ struct Turn {
     plan: Plan,
     run: Option<RunOf>,
     work: Option<WorkOf>,
+    /// The goal it is a turn of.
+    goal: Option<Arc<Goal>>,
     pictures: Vec<Value>,
     /// Its message is in the conversation, and waits for the answer there.
     waits: bool,
@@ -208,6 +211,8 @@ struct Heard {
     /// The last stored answer, which the end of the turn is marked on.
     answer: Option<String>,
     said: Option<String>,
+    /// What a goal's turn says, which is shown only once the turn is over.
+    private: Vec<String>,
     /// The tool calls that ended, and those of them that worked.
     counted: (u64, u64),
     /// The stored step of each tool call that has not ended.
@@ -239,6 +244,7 @@ struct Sent {
     answers: Option<Value>,
     mentions: Option<Value>,
     follow_up: FollowUp,
+    goal: bool,
     /// An answer to a question whose turn is over.
     late: bool,
 }
@@ -256,6 +262,7 @@ impl Sent {
             "replyToId",
             "followUp",
             "mentions",
+            "mode",
         ];
         if let Some(key) = asked.keys().find(|key| !known.contains(&key.as_str())) {
             return Err(refused(
@@ -268,12 +275,11 @@ impl Sent {
             .map(|text| text.trim_matches(is_js_space))
             .filter(|text| !text.is_empty())
             .ok_or(wrong("text required"))?;
-        if let Some(command) = commands::built_in(text) {
-            return Err(refused(
-                StatusCode::NOT_IMPLEMENTED,
-                format!("/{command} is not ported to omb-server"),
-            ));
-        }
+        let goal = match asked.get("mode").map(|mode| mode.as_str()) {
+            None | Some(Some("chat")) => false,
+            Some(Some("goal")) => true,
+            Some(_) => return Err(wrong("mode must be chat or goal")),
+        };
         let send_id = match asked.get("sendId") {
             None => None,
             Some(Value::String(send)) if !send.is_empty() && send.len() <= 200 => {
@@ -302,6 +308,7 @@ impl Sent {
             answers: answers.filter(|id| !id.is_null() && **id != "").cloned(),
             mentions: mentions.cloned(),
             follow_up,
+            goal,
             late: false,
         })
     }
@@ -347,6 +354,8 @@ pub(crate) struct Line<'a> {
     pub work: Option<&'a WorkOf>,
     /// The app's own words, which the conversation does not show.
     pub unseen: bool,
+    /// The goal whose turn it starts.
+    pub goal: Option<&'a Arc<Goal>>,
 }
 
 impl<'a> Line<'a> {
@@ -361,6 +370,7 @@ impl<'a> Line<'a> {
             run: None,
             work: None,
             unseen: false,
+            goal: None,
         }
     }
 }
@@ -434,6 +444,10 @@ impl Server {
             if let Some(known) = self.already_sent(id, thread, sent, &earlier.messages)? {
                 return Ok(known);
             }
+            if sent.goal {
+                drop(roster);
+                return self.set_goal(id, thread, &sent.text, sent.send_id.as_deref());
+            }
             let target = if sent.late {
                 let question = named(&earlier.messages, sent.answers.as_ref());
                 if question.is_none_or(|question| settled(&question["card"])) {
@@ -444,11 +458,16 @@ impl Server {
             } else {
                 answered(&earlier.messages, sent.answers.as_ref())?
             };
+            let stops = followups::is_stop(&sent.text) && !sent.late;
+            let working = self.turns.is_running(thread) || self.goals.is_live(thread);
+            if stops && working {
+                let stored = self.tell_line(thread, sent.row(target), None)?;
+                drop(roster);
+                self.interrupt(thread, None);
+                return Ok(accepted(thread, &stored));
+            }
             let Some(steering) = self.turns.steering(thread) else {
-                let behind = self.waiting()?;
-                let behind = behind
-                    .iter()
-                    .any(|one| one.thread == thread && one.is_owners());
+                let behind = self.owner_waits(thread)?;
                 if behind || self.at_limit(id)? {
                     let reason = (!behind).then_some("capacity");
                     let reply = self.queue(id, thread, sent, target, reason)?;
@@ -468,12 +487,6 @@ impl Server {
                 let stored = self.start(&mut roster, id, thread, &line, earlier)?;
                 return Ok(accepted(thread, &stored));
             };
-            if followups::is_stop(&sent.text) && !sent.late {
-                let stored = self.tell_line(thread, sent.row(target), None)?;
-                drop(roster);
-                self.interrupt(thread, None);
-                return Ok(accepted(thread, &stored));
-            }
             if let Some(card) = self.asked_by_now(thread, sent) {
                 let question = named(&earlier.messages, Some(&card.card.into()));
                 let words = question.map(|question| {
@@ -569,6 +582,10 @@ impl Server {
             })
         };
         if let Some(message) = messages.iter().find(|one| one["sendId"] == **send) {
+            if (message["channelMode"] == "goal") != sent.goal {
+                let why = "sendId already belongs to another message";
+                return Err(refused(StatusCode::CONFLICT, why));
+            }
             same(
                 message["text"].as_str().unwrap_or_default(),
                 message.get("replyToId"),
@@ -597,6 +614,13 @@ impl Server {
 
     fn waiting(&self) -> Result<Vec<Waiting>, Error> {
         self.messages.snapshot(followups::waiting)
+    }
+
+    /// Whether a message of the owner's waits to be answered there.
+    pub(crate) fn owner_waits(&self, thread: &str) -> Result<bool, Error> {
+        let waiting = self.waiting()?;
+        let mut here = waiting.iter().filter(|one| one.thread == thread);
+        Ok(here.any(Waiting::is_owners))
     }
 
     /// The waiting messages of the conversations a bot here has, as a snapshot and `bot.queued` carry them.
@@ -841,6 +865,10 @@ impl Server {
             skills::files(&self.data, &record, plan.library, home.as_deref(), &called)
         };
         let read = commands::expand(line.text, &files);
+        let read = match outside || line.goal.is_some() {
+            true => read,
+            false => commands::built_in(&read).unwrap_or(read),
+        };
         let own_note = line.run.filter(|_| line.work.is_none());
         let read = own_note.map_or_else(String::new, Self::run_note) + &read;
         let words = match line.words {
@@ -864,17 +892,21 @@ impl Server {
         plan.launch.system.push_str(&prompt::tagged(&named));
         plan.launch.agents = (self.port, format!("{}{}", engine::uuid(), engine::uuid()));
         let mut message = match line.work {
-            None if !line.unseen => owners_row(line.text, line.answers, line.send_id),
+            None if !line.unseen && line.goal.is_none() => {
+                owners_row(line.text, line.answers, line.send_id)
+            }
             work => work.and_then(|work| work.shown.clone()).unwrap_or_else(|| {
                 let mut unseen = row("user", "text", None);
                 let asked = earlier.messages.iter().rfind(|one| one["role"] == "user");
-                if let Some(asked) = asked.and_then(|asked| asked["id"].as_str()) {
+                let asked = asked.and_then(|asked| asked["id"].as_str());
+                if let Some(asked) = line.goal.map(|goal| &*goal.asked).or(asked) {
                     unseen.insert("id".into(), asked.into());
                 }
                 unseen
             }),
         };
-        let shown = !line.unseen && line.work.is_none_or(|work| work.shown.is_some());
+        let hidden = line.unseen || line.goal.is_some();
+        let shown = !hidden && line.work.is_none_or(|work| work.shown.is_some());
         if let Some(run) = line.run {
             plan.launch.system.push_str(&Self::run_prompt(run));
             if line.work.is_none() {
@@ -893,14 +925,17 @@ impl Server {
             plan,
             run: line.run.cloned(),
             work: line.work.cloned(),
+            goal: line.goal.cloned(),
             pictures,
             waits: shown && line.work.is_none(),
         };
         let at = message["at"].as_u64().expect("a row has a time");
         let cwd = turn.plan.launch.cwd.to_string_lossy().into_owned();
         let from = (&*cwd, turn.plan.moved, turn.plan.summary.as_deref());
-        if line.run.is_none() && line.work.is_none() && !line.unseen {
-            roster.start_turn(&self.data, id, thread, from, line.text, at)?;
+        let set = line.goal.map(|goal| &*goal.text).unwrap_or(line.text);
+        let first = line.goal.is_none_or(|goal| goal.is_first_turn());
+        if line.run.is_none() && line.work.is_none() && !line.unseen && first {
+            roster.start_turn(&self.data, id, thread, from, set, at)?;
         } else {
             let own = line.run.filter(|run| run.reports_to.is_some());
             let own = own.map(|run| run.id.as_str());
@@ -926,7 +961,7 @@ impl Server {
                 turn: turn.id.clone(),
                 work: turn.work.as_ref().map(|work| work.id.clone()),
                 run: turn.run.clone(),
-                asked: line.text.to_owned(),
+                asked: set.to_owned(),
                 cwd: cwd.clone(),
             }),
             token: turn.plan.launch.agents.1.clone(),
@@ -945,10 +980,20 @@ impl Server {
 
     /// A Stop that names a turn stops that one only: the next is not what the person saw.
     pub(crate) fn interrupt(self: &Arc<Self>, thread: &str, turn: Option<&str>) -> Reply {
+        let named = |running: &Running| turn.is_none_or(|turn| running.turn == turn);
+        let other = self
+            .turns
+            .state()
+            .running
+            .get(thread)
+            .is_some_and(|running| !named(running));
+        let goal = !other && self.stop_goal(thread);
         let mut state = self.turns.state();
         let running = state.running.get_mut(thread);
-        let Some(running) = running.filter(|running| turn.is_none_or(|turn| running.turn == turn))
-        else {
+        let Some(running) = running.filter(|running| named(running)) else {
+            if goal {
+                return reply::json(StatusCode::OK, &json!({ "ok": true }));
+            }
             return reply::json(
                 StatusCode::OK,
                 &json!({ "ok": true, "outcome": "already-stopped" }),
@@ -1031,6 +1076,14 @@ impl Server {
             .is_none_or(|running| running.stopped);
         let error = outcome.as_ref().err().cloned();
         let calls = heard.counted;
+        if turn.goal.is_some() {
+            let mut words = std::mem::take(&mut heard.words);
+            if stopped {
+                goals::drop_cut_mark(&mut words);
+            }
+            heard.private.push(words);
+        }
+        let private = heard.private.join("\n");
         let settled = self.settle(&turn, heard, session.as_deref(), outcome, stopped);
         let said = settled.unwrap_or_else(|error| {
             eprintln!("omb-server: storing the turn of {}: {error}", turn.thread);
@@ -1064,6 +1117,14 @@ impl Server {
         self.report_automations();
         self.drain();
         self.start_work();
+        if let Some(goal) = &turn.goal {
+            let error = error.map(str::to_owned);
+            let error = error.or_else(|| stopped.then(|| "it was stopped".to_owned()));
+            goal.turn_ended(StepEnd {
+                said: private,
+                error,
+            });
+        }
     }
 
     fn ask(
@@ -1117,6 +1178,9 @@ impl Server {
         match said {
             Said::Text(delta) => {
                 heard.words.push_str(delta);
+                if self.goals.is_live(&turn.thread) || turn.goal.is_some() {
+                    return Ok(());
+                }
                 if heard.item.is_none() && delta.trim().is_empty() {
                     return Ok(());
                 }
@@ -1481,6 +1545,7 @@ impl Server {
             answers: Some(card.into()),
             mentions: None,
             follow_up: FollowUp::Queue,
+            goal: false,
             late: true,
         };
         self.deliver(bot, thread, &sent)?;
@@ -1554,10 +1619,24 @@ impl Server {
         ))
     }
 
-    /// Stores the words said so far as a message of their own.
     fn keep_words(&self, turn: &Turn, heard: &mut Heard) -> Result<(), Error> {
-        let words = std::mem::take(&mut heard.words);
+        if turn.goal.is_some() {
+            let words = std::mem::take(&mut heard.words);
+            heard
+                .private
+                .extend(Some(words).filter(|words| !words.trim().is_empty()));
+            return Ok(());
+        }
+        self.store_words(turn, heard)
+    }
+
+    /// Stores the words said so far as a message of their own.
+    fn store_words(&self, turn: &Turn, heard: &mut Heard) -> Result<(), Error> {
+        let mut words = std::mem::take(&mut heard.words);
         let item = heard.item.take();
+        if goals::has_note(&words) {
+            words = goals::visible(&words);
+        }
         if words.trim().is_empty() {
             return Ok(());
         }
@@ -1590,7 +1669,10 @@ impl Server {
         let thread = turn.thread.as_str();
         let mut roster = self.roster.write().unwrap_or_else(PoisonError::into_inner);
         let succeeded = outcome.is_ok() && !stopped;
-        self.keep_words(turn, &mut heard)?;
+        if turn.goal.is_some() {
+            heard.words = goals::visible(&heard.private.join("\n"));
+        }
+        self.store_words(turn, &mut heard)?;
         if let Some(answer) = &heard.answer {
             let ended = [
                 ("turnTerminal", true.into()),

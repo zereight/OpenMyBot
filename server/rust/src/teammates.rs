@@ -1009,6 +1009,7 @@ impl Server {
     /// Ends what a deleted conversation or bot was to do.
     pub(crate) fn forget_work(self: &Arc<Self>, threads: &[String]) {
         for thread in threads {
+            self.forget_goal(thread);
             self.stop_waiting(thread);
         }
     }

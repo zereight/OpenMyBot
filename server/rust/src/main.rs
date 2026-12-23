@@ -12,6 +12,7 @@ mod envelope;
 mod events;
 mod fields;
 mod followups;
+mod goals;
 mod held;
 mod history;
 mod inbox;
@@ -67,6 +68,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use crate::access::Gate;
 use crate::board::Board;
 use crate::events::Events;
+use crate::goals::Goals;
 use crate::lease::Lease;
 use crate::messages::Messages;
 use crate::pages::Pages;
@@ -182,6 +184,7 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         turns: Turns::default(),
         runner: Runner::default(),
         webhooks: Webhooks::default(),
+        goals: Goals::default(),
         board: Board::open(&arguments.data, arguments.own)?,
         port: arguments.port,
     });
@@ -194,6 +197,9 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         tokio::spawn(take_events(server.clone(), arguments.port));
         let server = server.clone();
         tokio::task::spawn_blocking(move || {
+            if let Err(error) = server.end_cut_goals() {
+                eprintln!("omb-server: the goals a restart cut were not ended: {error}");
+            }
             server.drain();
             server.run_automations();
         });

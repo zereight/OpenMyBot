@@ -10,6 +10,8 @@ const LINES = file("./rust/src/lines.json"), NOTICES = file("./rust/src/notices.
 /** The lines server/rust/src writes. */
 const KEYS = ["server.notify.done", "server.notify.question", "server.notify.routineFailed", "server.runs.didNotFinish", "server.runs.didNotFinishWhy", "server.runs.partlyDoneWhy", "server.runs.recovered",
   "server.runs.card.line", "server.runs.state.missed", "server.runs.state.failed", "server.teammates.sent",
+  "server.teammates.goalCoordinating", ...["working", "completed", "needsInput", "blocked", "limitReached", "stopped", "failed"].map((state) => `server.teammates.goal.${state}`),
+  "chat.notice.goalRetry", "chat.notice.part.providerFailed", "chat.notice.goalWaiting", "chat.notice.goalWorking",
   "server.checkBack.pending", "server.checkBack.started", "server.checkBack.cancelled", "server.checkBack.failed"];
 
 const packs = () => Object.fromEntries(readdirSync(LOCALES).filter((name) => /^[a-z-]+\.json$/.test(name) && name !== "source-hashes.json").sort().map((name) => {

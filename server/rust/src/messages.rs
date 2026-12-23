@@ -280,7 +280,7 @@ impl Messages {
         self.write(|database| add(database, thread, message))
     }
 
-    /// Sets one member of a stored message that none of the row's other columns repeats.
+    /// Sets members of a stored message. Of those the row's other columns repeat, only its text may be one.
     pub fn mark(
         &self,
         thread: &str,
@@ -299,6 +299,13 @@ impl Messages {
             database
                 .prepare_cached("UPDATE messages SET json = ? WHERE thread_id = ? AND id = ?")?
                 .execute([&row.json, thread, id])?;
+            if let Some((_, text)) = members.iter().find(|(name, _)| *name == "text") {
+                let text = text.as_str();
+                database.execute(
+                    "UPDATE messages SET text = ?, search_text = ? WHERE thread_id = ? AND id = ?",
+                    params![text, text.and_then(cjk::search_text), thread, id],
+                )?;
+            }
             Message::of(row)
         })
     }
