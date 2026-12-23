@@ -10,7 +10,7 @@ use std::sync::{Mutex, PoisonError};
 use rusqlite::{
     Connection, OpenFlags, OptionalExtension, Params, Row, TransactionBehavior, params,
 };
-use serde::de::IgnoredAny;
+use serde::de::{IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::value::{RawValue, to_raw_value};
 use serde_json::{Map, Value};
@@ -130,7 +130,7 @@ impl Messages {
     /// Every message as stored, pictures and whole outputs included.
     pub fn whole(&self, thread: &str) -> Result<Page, Error> {
         self.read(thread, |read| {
-            let rows = read.chained()?;
+            let rows = read.chained(0)?;
             Ok(Page {
                 messages: rows
                     .into_iter()
@@ -139,6 +139,37 @@ impl Messages {
                 has_more: None,
                 active_leaf_id: read.active_leaf()?,
             })
+        })
+    }
+
+    /// The rows from `first` on, each naming the row it follows, and where the conversation stands. Of a tool step or a
+    /// screen, which nobody said, only its place.
+    pub fn since(&self, thread: &str, first: i64) -> Result<(Vec<String>, Option<String>), Error> {
+        self.read(thread, |read| {
+            let rows = read.chained(first)?.into_iter().map(|row| {
+                if !["activity", "screen"].contains(&row.kind.as_str()) {
+                    return Ok(row.json);
+                }
+                #[derive(Deserialize, Serialize)]
+                #[serde(rename_all = "camelCase")]
+                struct Step {
+                    id: String,
+                    at: f64,
+                    parent_id: Option<String>,
+                }
+                let step: Step = serde_json::from_str(&row.json)?;
+                Ok(serde_json::to_string(&step)?)
+            });
+            Ok((rows.collect::<Result<_, Error>>()?, read.active_leaf()?))
+        })
+    }
+
+    /// The first row stored of those sent at `at` or later.
+    pub fn first_since(&self, thread: &str, at: f64) -> Result<Option<i64>, Error> {
+        self.snapshot(|database| {
+            Ok(database
+                .prepare_cached("SELECT min(rowid) FROM messages WHERE thread_id = ? AND at >= ?")?
+                .query_row(params![thread, at], |row| row.get(0))?)
         })
     }
 
@@ -216,7 +247,7 @@ impl Messages {
             parent_id: Option<String>,
         }
         self.write(|database| {
-            let rows = Reading { database, thread }.chained()?;
+            let rows = Reading { database, thread }.chained(0)?;
             let Some(mut leaf) = rows
                 .iter()
                 .map(|row| row.id.as_str())
@@ -343,7 +374,7 @@ impl Messages {
     /// Whether nothing answered since the owner marked the conversation unread at `held` (server/host/room-reads.ts).
     pub fn still_held(&self, thread: &str, held: &str) -> Result<bool, Error> {
         self.read(thread, |read| {
-            let rows = read.chained()?;
+            let rows = read.chained(0)?;
             let leaf = read.active_leaf()?;
             let lines = lines(&rows)?;
             let path = branch(&rows, &lines, leaf.as_deref()).1.unwrap_or_default();
@@ -381,10 +412,6 @@ struct Line {
     parent_id: Option<String>,
     peer_ask: Option<peer::Ask>,
     tool: Option<IgnoredAny>,
-}
-
-fn present<'de, D: Deserializer<'de>>(from: D) -> Result<bool, D::Error> {
-    IgnoredAny::deserialize(from).map(|_| true)
 }
 
 fn lines(rows: &[Stored]) -> Result<Vec<Line>, Error> {
@@ -536,7 +563,7 @@ impl Reading<'_> {
         let mut whole = near;
         for row in &whole.0 {
             if !row.names_parent()? {
-                whole = (self.chained()?, false);
+                whole = (self.chained(0)?, false);
                 break;
             }
         }
@@ -598,7 +625,7 @@ impl Reading<'_> {
             .pop();
         match row {
             Some(row) if !row.names_parent()? => {
-                Ok(self.chained()?.into_iter().find(|row| row.id == id))
+                Ok(self.chained(0)?.into_iter().find(|row| row.id == id))
             }
             row => Ok(row),
         }
@@ -612,11 +639,11 @@ impl Reading<'_> {
             .optional()?)
     }
 
-    /// The whole conversation, with each row stored without a parent following the row before it.
-    fn chained(&self) -> Result<Vec<Stored>, Error> {
+    /// The conversation from row `first` on, with each row stored without a parent following the row before it.
+    fn chained(&self, first: i64) -> Result<Vec<Stored>, Error> {
         let mut rows = self.rows(
-            "SELECT id, kind, json FROM messages WHERE thread_id = ? ORDER BY rowid",
-            [self.thread],
+            "SELECT id, kind, json FROM messages WHERE thread_id = ? AND rowid >= ? ORDER BY rowid",
+            params![self.thread, first],
         )?;
         let mut previous = None;
         for row in &mut rows {
@@ -652,14 +679,32 @@ impl Reading<'_> {
 }
 
 impl Stored {
+    /// Reads no further than the member itself, which is among a row's first.
     fn names_parent(&self) -> Result<bool, Error> {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Peek {
-            #[serde(default, deserialize_with = "present")]
-            parent_id: bool,
+        struct Parent<'a>(&'a mut bool);
+        impl<'de> Visitor<'de> for Parent<'_> {
+            type Value = ();
+            fn expecting(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+                to.write_str("a message")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+                while let Some(name) = map.next_key::<String>()? {
+                    if name == "parentId" {
+                        *self.0 = true;
+                        return Ok(());
+                    }
+                    map.next_value::<IgnoredAny>()?;
+                }
+                Ok(())
+            }
         }
-        Ok(serde_json::from_str::<Peek>(&self.json)?.parent_id)
+        let mut named = false;
+        let read =
+            serde_json::Deserializer::from_str(&self.json).deserialize_map(Parent(&mut named));
+        if !named {
+            read?;
+        }
+        Ok(named)
     }
 
     /// As a page carries it: a screen without its picture, a plain tool step with a preview of its output.
@@ -851,6 +896,27 @@ mod tests {
             told(&messages, &Place::Before("b".into()), 5),
             r#"{"messages":[{"id":"a","parentId":null}],"hasMore":false,"activeLeafId":"c"}"#,
         );
+    }
+
+    #[test]
+    fn reading_on_from_a_row_keeps_places_and_drops_what_nobody_said() {
+        let messages = messages(
+            &[
+                ("a", "text", r#"{"id":"a","at":1}"#),
+                (
+                    "b",
+                    "activity",
+                    r#"{"id":"b","at":2,"tool":{"parentId":"x"}}"#,
+                ),
+                ("c", "text", r#"{"id":"c","at":3,"text":"hi"}"#),
+            ],
+            None,
+        );
+        let (rows, leaf) = messages.since("t", 1).unwrap();
+        assert_eq!(rows[1], r#"{"id":"b","at":2.0,"parentId":"a"}"#);
+        assert_eq!(rows[2], r#"{"id":"c","at":3,"text":"hi","parentId":"b"}"#);
+        assert_eq!(leaf.as_deref(), Some("c"));
+        assert_eq!(messages.since("t", 3).unwrap().0.len(), 1);
     }
 
     #[test]
