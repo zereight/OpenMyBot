@@ -19,7 +19,9 @@ const SUMMARY_BYTES: usize = 6_000;
 const SHORTENED: &str =
     "\n[Text shortened for context; the original remains in this conversation.]";
 
-const PERSON: [&str; 16] = [
+const PERSON: [&str; 18] = [
+    "fromApp",
+    "pointed",
     "waitId",
     "replyToId",
     "reaction",

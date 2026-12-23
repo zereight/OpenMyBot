@@ -20,6 +20,7 @@ use url::Url;
 
 use crate::access::Gate;
 use crate::agents;
+use crate::apps::{self, Apps};
 use crate::asides::Sides;
 use crate::automations::{self, Runs};
 use crate::board::Board;
@@ -68,8 +69,9 @@ pub struct Server {
     pub roster: RwLock<Roster>,
     pub messages: Messages,
     pub turns: Turns,
-    /// Held while a stored widget is read and changed.
-    pub widgets: Mutex<()>,
+    /// Held while a stored widget or page is read and changed.
+    pub cards: Mutex<()>,
+    pub apps: Apps,
     pub browser: Browser,
     pub runner: Runner,
     pub webhooks: Webhooks,
@@ -109,6 +111,13 @@ impl Server {
         }
         if request.method() == Method::POST && [agents::PATH, browser::PATH].contains(&url.path()) {
             return self.answer_tool(request).await;
+        }
+        if url.path().starts_with(apps::FILES) {
+            let (asked, _) = request.into_parts();
+            let read = move || self.page_file(&asked.method, url.path(), &asked.headers);
+            return tokio::task::spawn_blocking(read)
+                .await
+                .expect("a reading task neither panics nor is cancelled");
         }
         let allowed = match self.gate.judge(request.method(), request.headers()) {
             Ok(allowed) => allowed,
@@ -258,6 +267,13 @@ impl Server {
             Route::Messages(thread) => self.thread_messages(thread, &asked),
             Route::Picture(thread, id) => self.picture(thread, id),
             Route::Output(thread, id) => self.output(thread, id),
+            Route::Page(thread, id) => {
+                let (rev, origin) = (asked.raw("rev"), asked.raw("origin"));
+                self.app_document((thread, id), rev.as_deref(), origin.as_deref())
+            }
+            Route::PageFile(thread, id) => {
+                self.app_download(thread, id, asked.raw("rev").as_deref())
+            }
             Route::Notifications => self.notifications(),
             Route::ReadAll => self.change(notifications::read_all),
             Route::ReadOne(id) => self.read_one(id),
@@ -270,6 +286,7 @@ impl Server {
             Route::Theme => Ok(startup::theme(&self.data)),
             Route::Config => Ok(pi_app::config(&self.data, &self.browser)),
             Route::Instances => Ok(pi_app::instances(&self.data, &self.browser)),
+            Route::SavedPages => Ok(reply::json(StatusCode::OK, &json!({ "apps": [] }))),
             Route::PublishedApps => Ok(pi_app::published_apps()),
             Route::ConnectedApps => Ok(pi_app::connected_apps()),
             Route::Announcements => Ok(pi_app::announcements()),
@@ -425,6 +442,7 @@ impl Server {
         }
         match change {
             Change::Send(bot) => return self.send(bot, body, pinned),
+            Change::Page { bot, message, rpc } => return self.app_asks(bot, message, *rpc, body),
             Change::SteerQueued(bot, queued) => {
                 return self.steer_queued(bot, queued, body, pinned);
             }
@@ -515,7 +533,8 @@ impl Server {
         }
         let mut roster = self.roster.write().unwrap_or_else(PoisonError::into_inner);
         match change {
-            Change::DropAttachment(_)
+            Change::Page { .. }
+            | Change::DropAttachment(_)
             | Change::Memory(..)
             | Change::Skills(..)
             | Change::LibrarySkill(_)
@@ -1746,6 +1765,12 @@ struct Whole<B> {
 
 /// A change that says more in its body.
 enum Change {
+    /// A page asks for something, or says what it shows.
+    Page {
+        bot: String,
+        message: String,
+        rpc: bool,
+    },
     Read(String),
     Branch(String),
     React(String, String),
@@ -1925,6 +1950,11 @@ impl Change {
             ["bots"] => Some(Self::NewBot),
             ["bots", bot, "read"] => word(bot).map(Self::Read),
             ["bots", bot, "active-branch"] => word(bot).map(Self::Branch),
+            ["bots", bot, "apps", message, asks @ ("rpc" | "context")] => Some(Self::Page {
+                bot: word(bot)?,
+                message: word(message)?,
+                rpc: asks == "rpc",
+            }),
             ["bots", bot, "messages"] => word(bot).map(Self::Send),
             ["bots", bot, "messages", id, "edit"] => Some(Self::SayAgain(word(bot)?, word(id)?)),
             ["bots", bot, "start-fresh"] => word(bot).map(Self::StartFresh),
@@ -2110,6 +2140,10 @@ fn word(id: &str) -> Option<String> {
 
 #[derive(Debug, PartialEq)]
 enum Route {
+    SavedPages,
+    /// A page a message shows, for its frame and as a file.
+    Page(String, String),
+    PageFile(String, String),
     Bots,
     Bot(String),
     Messages(String),
@@ -2201,6 +2235,7 @@ impl Route {
             "/api/themes/active" => return Some(Self::Theme),
             "/api/config" => return Some(Self::Config),
             "/api/instances" => return Some(Self::Instances),
+            "/api/local-apps" => return Some(Self::SavedPages),
             "/api/published-apps" => return Some(Self::PublishedApps),
             "/api/connectors/connected" => return Some(Self::ConnectedApps),
             "/api/announcements" => return Some(Self::Announcements),
@@ -2265,6 +2300,10 @@ impl Route {
             [thread, "messages"] => word(thread).map(Self::Messages),
             [thread, "messages", id, "image"] => Some(Self::Picture(word(thread)?, word(id)?)),
             [thread, "messages", id, "file"] => Some(Self::ShownPicture(word(thread)?, word(id)?)),
+            [thread, "messages", id, "app"] => Some(Self::Page(word(thread)?, word(id)?)),
+            [thread, "messages", id, "app", "download"] => {
+                Some(Self::PageFile(word(thread)?, word(id)?))
+            }
             [thread, "messages", id, "tool"] => Some(Self::Output(word(thread)?, word(id)?)),
             _ => None,
         }

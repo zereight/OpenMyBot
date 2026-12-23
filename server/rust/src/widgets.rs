@@ -187,7 +187,7 @@ impl Press {
 }
 
 impl Server {
-    fn row_of(&self, thread: &str, id: &str) -> Result<Option<Value>, Error> {
+    pub(crate) fn row_of(&self, thread: &str, id: &str) -> Result<Option<Value>, Error> {
         let message = self.messages.message(thread, id)?;
         Ok(message.map(|message| stored::lossy(&message)).transpose()?)
     }
@@ -216,7 +216,7 @@ impl Server {
         let made = made(&held, asked)?;
         // Held against a press on the tree this replaces.
         let _alone = self
-            .widgets
+            .cards
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let shown = self.row_of(&asker.thread, id).map_err(failed)?;
@@ -253,7 +253,7 @@ impl Server {
             return Ok(());
         };
         let _alone = self
-            .widgets
+            .cards
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let shown = self.row_of(thread, &press.message)?;

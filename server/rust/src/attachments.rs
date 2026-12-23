@@ -174,6 +174,18 @@ fn shown_name(name: &str, extension: Option<&str>) -> Result<String, Stopped> {
     })
 }
 
+/// The header that saves a file under this name.
+pub fn disposition(name: &str) -> Option<HeaderValue> {
+    let plain = name.replace(
+        |c: char| !(' '..='~').contains(&c) || "\"\\".contains(c),
+        "_",
+    );
+    let whole: String = form_urlencoded::byte_serialize(name.as_bytes()).collect();
+    let whole = whole.replace('+', "%20");
+    let shown = format!("attachment; filename=\"{plain}\"; filename*=UTF-8''{whole}");
+    HeaderValue::from_str(&shown).ok()
+}
+
 /// Where a bot may not send a file from: a hidden folder, a browser's or the system's secrets, a key by its name.
 fn holds_secrets(path: &Path) -> bool {
     static SECRET: LazyLock<Regex> = LazyLock::new(|| {
@@ -545,16 +557,9 @@ impl Server {
         };
         let mut sent = reply::private(kind, bytes);
         let name = name.unwrap_or(&real);
-        let plain = name.replace(
-            |c: char| !(' '..='~').contains(&c) || "\"\\".contains(c),
-            "_",
-        );
-        let whole: String = form_urlencoded::byte_serialize(name.as_bytes()).collect();
-        let whole = whole.replace('+', "%20");
-        let shown = format!("attachment; filename=\"{plain}\"; filename*=UTF-8''{whole}");
         let headers = sent.headers_mut();
         headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-        if let Ok(shown) = HeaderValue::from_str(&shown) {
+        if let Some(shown) = disposition(name) {
             headers.insert(CONTENT_DISPOSITION, shown);
         }
         Ok(sent)
@@ -628,11 +633,7 @@ impl Server {
         if !path.is_file() {
             return Err(format!("{wanted} is not a file"));
         }
-        let own = [
-            PathBuf::from(&asker.cwd),
-            self.data.join("workspaces").join(&asker.bot),
-            self.data.join("task-workspaces").join(&asker.bot),
-        ];
+        let own = self.own_folders(asker);
         let own = own.iter().filter_map(|folder| folder.canonicalize().ok());
         let own = own.into_iter().any(|folder| path.starts_with(folder));
         let data = self
