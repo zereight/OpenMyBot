@@ -18,11 +18,13 @@ mod goals;
 mod held;
 mod history;
 mod inbox;
+mod jobs;
 mod lease;
 mod leftovers;
 mod limits;
 mod lines;
 mod main_thread;
+mod memory;
 mod messages;
 mod new_bot;
 mod notes;
@@ -74,6 +76,7 @@ use crate::board::Board;
 use crate::events::Events;
 use crate::goals::Goals;
 use crate::lease::Lease;
+use crate::memory::Memory;
 use crate::messages::Messages;
 use crate::pages::Pages;
 use crate::roster::Roster;
@@ -190,6 +193,7 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         webhooks: Webhooks::default(),
         goals: Goals::default(),
         sides: Sides::default(),
+        memory: Memory::default(),
         board: Board::open(&arguments.data, arguments.own)?,
         port: arguments.port,
     });

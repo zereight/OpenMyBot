@@ -25,7 +25,7 @@ const NEEDS_YOU: f64 = 7.0 * DAY;
 const VIEW_ROWS: usize = 200;
 const TEXT_MAX: usize = 4_000;
 
-const OPEN_CARDS: &str = "SELECT thread_id, id, at, json FROM messages
+const OPEN_CARDS: &str = "SELECT thread_id, id, at, json, rowid FROM messages
     WHERE kind IN ('activity', 'digest', 'options') AND kind = 'options'
     AND json_extract(json, '$.card.requestId') IS NOT NULL AND json_extract(json, '$.card.answered') IS NULL
     AND coalesce(json_extract(json, '$.card.dismissed'), 0) = 0 AND coalesce(json_extract(json, '$.card.expired'), 0) = 0
@@ -352,12 +352,13 @@ struct Conversation {
 }
 
 impl Conversation {
-    fn read(messages: &Messages, thread: &str) -> Result<Self, Error> {
-        let page = messages.whole(thread)?;
-        let rows = page.messages.iter().map(|row| stored::lossy(row.get()));
+    /// Its rows from `first` on: nothing before a row says whether that row still waits.
+    fn read(messages: &Messages, thread: &str, first: i64) -> Result<Self, Error> {
+        let (rows, leaf) = messages.since(thread, first)?;
+        let rows = rows.iter().map(|row| stored::lossy(row));
         Ok(Self {
             rows: rows.collect::<Result<_, _>>()?,
-            leaf: page.active_leaf_id,
+            leaf,
         })
     }
 
@@ -401,11 +402,17 @@ fn asks(
     spots: &HashMap<&str, Spot>,
     seen: &[String],
 ) -> Result<Vec<(Value, Option<String>)>, Error> {
-    type Card = (String, String, f64, String);
+    type Card = (String, String, f64, String, i64);
     let (cards, waiting) = messages.snapshot(|database| {
         let mut cards = database.prepare_cached(OPEN_CARDS)?;
         let cards = cards.query_map([], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+            ))
         })?;
         let cards = cards.collect::<Result<Vec<Card>, _>>()?;
         let mut waiting = database.prepare_cached(MAY_WAIT)?;
@@ -414,15 +421,20 @@ fn asks(
     })?;
     let open = |thread: &str| spots.get(thread).is_some_and(|spot| !spot.closed);
     let room = |thread: &str| spots.get(thread).is_some_and(|spot| spot.group.is_some());
+    let mut first: HashMap<String, i64> = HashMap::new();
+    for (thread, .., row) in &cards {
+        let first = first.entry(thread.clone()).or_insert(*row);
+        *first = (*first).min(*row);
+    }
     let mut passed: HashMap<String, HashSet<String>> = HashMap::new();
     let mut listed: Vec<(String, Value, Option<String>)> = Vec::new();
-    for (thread, id, sent, json) in cards {
+    for (thread, id, sent, json, _) in cards {
         let row: Value = stored::lossy(&json)?;
         let Some((_, words)) = waits(&row).filter(|_| open(&thread)) else {
             continue;
         };
         if !passed.contains_key(&thread) {
-            let said = Conversation::read(messages, &thread)?;
+            let said = Conversation::read(messages, &thread, first[&thread])?;
             passed.insert(thread.clone(), overtaken(&said.path(), room(&thread)));
         }
         if passed[&thread].contains(&id) {
@@ -448,7 +460,10 @@ fn asks(
         .collect();
     let mut resting = Vec::new();
     for thread in waiting.iter().filter(|thread| open(thread)) {
-        let said = Conversation::read(messages, thread)?;
+        let Some(first) = messages.first_since(thread, now() - NEEDS_YOU)? else {
+            continue;
+        };
+        let said = Conversation::read(messages, thread, first)?;
         let path = said.path();
         let Some((row, words)) = rests_on(&path, room(thread)) else {
             continue;

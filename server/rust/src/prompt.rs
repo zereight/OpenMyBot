@@ -15,8 +15,8 @@ use serde_json::Value;
 
 use crate::sessions::LocalTime;
 
-const MAX_LINES: usize = 200;
-const MAX_BYTES: usize = 24_000;
+pub const MAX_LINES: usize = 200;
+pub const MAX_BYTES: usize = 24_000;
 const HEAD_BYTES: u64 = 2_048;
 const INDEX_TOPICS: usize = 40;
 const INDEX_CHARS: usize = 2_000;
@@ -250,6 +250,10 @@ fn without_expired(text: &str, today: &str) -> String {
     kept.join("\n")
 }
 
+pub fn is_topic(name: &str) -> bool {
+    TOPIC.find(name).is_some()
+}
+
 fn line_count(text: &str) -> usize {
     if text.is_empty() {
         return 0;
@@ -427,7 +431,7 @@ fn topic_index(folder: &Path) -> Result<String, String> {
         let Ok(name) = entry.file_name().into_string() else {
             continue;
         };
-        if TOPIC.find(&name).is_none() {
+        if !is_topic(&name) {
             continue;
         }
         if let Some(head) = own_file(&entry.path(), HEAD_BYTES)? {

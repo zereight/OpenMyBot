@@ -89,6 +89,11 @@ fn percent(value: &str, kept: &str, space: &str) -> String {
     out
 }
 
+/// `encodeURIComponent`.
+pub fn uri_component(value: &str) -> String {
+    percent(value, "-_.!~*'()", "%20")
+}
+
 fn forms(value: &str) -> [String; 6] {
     let quoted = serde_json::Value::from(value).to_string();
     let html = value
@@ -101,7 +106,7 @@ fn forms(value: &str) -> [String; 6] {
         value.to_owned(),
         quoted[1..quoted.len() - 1].to_owned(),
         html,
-        percent(value, "-_.!~*'()", "%20"),
+        uri_component(value),
         percent(value, "-_.!~*'()", "+"),
         percent(value, "*-._", "+"),
     ]

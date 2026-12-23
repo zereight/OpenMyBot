@@ -1350,7 +1350,8 @@ impl Bot {
         Ok(at.map(|at| self.about.tasks[at].thread_id.clone()))
     }
 
-    fn at_work(&self, thread: &str) -> (bool, bool) {
+    /// Whether a turn runs there, and whether it waits for the owner.
+    pub fn at_work(&self, thread: &str) -> (bool, bool) {
         let has = |list: &[String]| list.iter().any(|one| one == thread);
         (has(&self.working), has(&self.asking))
     }
