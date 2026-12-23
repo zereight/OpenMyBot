@@ -236,13 +236,13 @@ fn teammate(message: &Value, text: String) -> Result<Option<Line>, String> {
     if request["phase"] == "result" {
         return line("[Teammate result withheld or no longer retained]".into());
     }
-    if message["kind"] != "text" || said(message).is_empty() {
-        return match message["kind"].as_str() {
-            Some("widget" | "app" | "digest") => Err(
-                "an earlier message from a teammate is one omb-server does not replay yet".into(),
-            ),
-            _ => Ok(None),
-        };
+    if message["kind"] == "digest" {
+        return Err(
+            "an earlier message from a teammate is one omb-server does not replay yet".into(),
+        );
+    }
+    if said(message).is_empty() {
+        return Ok(None);
     }
     let sender = |from: &str| message[from]["name"].as_str();
     if let Some(name) = sender("peerAsk") {
@@ -581,6 +581,7 @@ mod tests {
         for message in [
             serde_json::json!({ "role": "user", "kind": "text", "text": "do it", "peerAsk": { "name": "Ada" } }),
             serde_json::json!({ "role": "bot", "kind": "text", "text": "do it", "from": { "name": "Ada" } }),
+            serde_json::json!({ "role": "bot", "kind": "widget", "text": "do it", "from": { "name": "Ada" } }),
             serde_json::json!({ "role": "bot", "kind": "text", "text": "do it", "from": { "name": "Ada" }, "roomRequest": { "phase": "request" } }),
         ] {
             let line = teammate(&message, "do it".into()).unwrap().unwrap();

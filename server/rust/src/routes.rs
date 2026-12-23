@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
+use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard};
 
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
@@ -68,6 +68,8 @@ pub struct Server {
     pub roster: RwLock<Roster>,
     pub messages: Messages,
     pub turns: Turns,
+    /// Held while a stored widget is read and changed.
+    pub widgets: Mutex<()>,
     pub browser: Browser,
     pub runner: Runner,
     pub webhooks: Webhooks,

@@ -196,8 +196,12 @@ impl Budget<'_> {
     }
 }
 
+pub fn is_secret_name(name: &str) -> bool {
+    SECRET_NAME.find(name).is_some()
+}
+
 fn masked_if_secret(held: &Held, name: &str, value: &str) -> String {
-    if SECRET_NAME.find(name).is_some() {
+    if is_secret_name(name) {
         omb_gate::redact::mask(value)
     } else {
         held.redact(value)
@@ -225,9 +229,7 @@ fn redact_values(held: &Held, input: &Value, depth: usize) -> Value {
             .iter()
             .map(|(key, value)| {
                 let value = match value.as_str() {
-                    Some(text) if SECRET_NAME.find(key).is_some() => {
-                        omb_gate::redact::mask(text).into()
-                    }
+                    Some(text) if is_secret_name(key) => omb_gate::redact::mask(text).into(),
                     _ => redact_values(held, value, depth + 1),
                 };
                 (key.clone(), value)
