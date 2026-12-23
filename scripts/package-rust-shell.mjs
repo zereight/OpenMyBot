@@ -55,6 +55,7 @@ const copies = [
     { from: join(repo, "server/rust/target/release/omb-server"), to: join(resources, "omb-server") },
     { from: join(repo, "dist-server/drivers/pi-mcp-extension.ts"), to: join(resources, "pi-extension.ts") },
     { from: join(repo, "dist-server/browser-desk.js"), to: join(resources, "browser-desk.mjs") },
+    { from: join(repo, "gate/rust/target/release/omb-gate"), to: join(resources, "omb-gate") },
   ] : [
     { from: process.execPath, to: join(resources, "node") },
     { from: join(dirname(process.execPath), "..", "LICENSE"), to: join(resources, "licenses", "node-LICENSE.txt") },
@@ -129,6 +130,6 @@ writeFileSync(join(contents, "Info.plist"), `<?xml version="1.0" encoding="UTF-8
 <plist version="1.0">${plistDict(info)}</plist>
 `);
 const helpers = ["OpenMausBot Speech.app", "OpenMausBot Pointer.app"].map((name) => join(resources, name));
-for (const signed of [...helpers, ...(piOnly ? [join(resources, "omb-server")] : []), app]) execFileSync("codesign", ["--force", "--sign", values.identity, signed], { stdio: ["ignore", 2, 2] });
+for (const signed of [...helpers, ...(piOnly ? [join(resources, "omb-server"), join(resources, "omb-gate")] : []), app]) execFileSync("codesign", ["--force", "--sign", values.identity, signed], { stdio: ["ignore", 2, 2] });
 execFileSync("codesign", ["--verify", "--deep", "--strict", app], { stdio: ["ignore", 2, 2] });
 console.log(JSON.stringify({ app, identity: values.identity, version }, null, 2));

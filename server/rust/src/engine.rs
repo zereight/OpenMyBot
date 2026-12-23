@@ -10,7 +10,7 @@ use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::agents;
@@ -43,6 +43,8 @@ pub struct Launch {
     pub agents: (u16, String),
     /// The built-in browser's tools are answered there too.
     pub browser: bool,
+    /// The MCP servers the owner added.
+    pub servers: Map<String, Value>,
 }
 
 const STEER_WAIT: Duration = Duration::from_secs(20);
@@ -255,7 +257,8 @@ impl Launch {
                     "env": { agents::PORT: port.to_string(), agents::TOKEN: token },
                 })
             };
-            let mut servers = json!({ "agents": server("agents") });
+            let mut servers = Value::from(self.servers.clone());
+            servers["agents"] = server("agents");
             if self.browser {
                 servers["browser"] = server("browser");
             }
@@ -582,6 +585,7 @@ mod tests {
             limits: crate::limits::of(&root, &serde_json::json!({})).unwrap(),
             agents: (0, String::new()),
             browser: false,
+            servers: Map::new(),
         };
         let mut pi = launch.spawn().unwrap();
         assert!(pi.next().is_err(), "it says nothing and ends");
