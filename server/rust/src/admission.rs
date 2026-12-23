@@ -50,8 +50,7 @@ const UNUSED_CONFIG: [&str; 32] = [
 const XAI: &str = "xai";
 const INSTANCE: [&str; 4] = ["driver", "displayName", "config", "environment"];
 const INSTANCE_CONFIG: [&str; 2] = ["cli", "fullAuto"];
-/// `mcpServers`, `connectorTools`, `browserProfile` and `recordBrowserSteps` say which of the tools a turn may use that this server
-/// mounts none of.
+/// `mcpServers` and `connectorTools` say which of the tools a turn may use that this server mounts none of.
 const BOT: [&str; 54] = [
     "installedPackage",
     "playbooks",
@@ -454,6 +453,7 @@ pub fn plan(
             own_folder: cwd == workspace,
             cwd,
             agents: (0, String::new()),
+            browser: false,
         },
     })
 }

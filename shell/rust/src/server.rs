@@ -182,6 +182,7 @@ impl Server {
     pub fn start_ported(
         program: &Path,
         extension: &Path,
+        browser: Option<&Path>,
         data: &Path,
         ui: &Path,
         user_data: &Path,
@@ -203,6 +204,11 @@ impl Server {
             .arg("--own")
             .arg("--pi-extension")
             .arg(extension)
+            .args(
+                browser
+                    .into_iter()
+                    .flat_map(|program| [Path::new("--browser"), program]),
+            )
             .arg("--window-token-stdin")
             .stdin(Stdio::piped())
             .spawn()?;

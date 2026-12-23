@@ -60,7 +60,7 @@ use server::Server;
 use speech::Speech;
 use views::{ViewEvent, Views};
 
-const USAGE: &str = "usage: omb-shell --server <dist-server/index.js> --ui <dist> [--port 8799] [--node node] [--user-data <dir>]\n       omb-shell --rust-server <omb-server> --pi-extension <file> --ui <dist> [--port 8799] [--user-data <dir>]";
+const USAGE: &str = "usage: omb-shell --server <dist-server/index.js> --ui <dist> [--port 8799] [--node node] [--user-data <dir>]\n       omb-shell --rust-server <omb-server> --pi-extension <file> [--browser <file>] --ui <dist> [--port 8799] [--user-data <dir>]";
 
 enum Wake {
     ServerExited(Option<i32>),
@@ -85,6 +85,7 @@ enum Serves {
     Ported {
         program: PathBuf,
         extension: PathBuf,
+        browser: Option<PathBuf>,
     },
 }
 
@@ -107,6 +108,7 @@ fn args(resources: Option<&Path>) -> Result<Args, String> {
     // An app packaged for Pi alone ships no Node server (scripts/package-rust-shell.mjs --rust-server).
     let mut ported = bundled("omb-server").filter(|program| program.exists());
     let mut extension = bundled("pi-extension.ts");
+    let mut browser = bundled("browser-desk.mjs").filter(|program| program.exists());
     let mut given = std::env::args().skip(1);
     while let Some(flag) = given.next() {
         let value = given
@@ -116,6 +118,7 @@ fn args(resources: Option<&Path>) -> Result<Args, String> {
             "--server" => server = Some(PathBuf::from(value)),
             "--rust-server" => ported = Some(PathBuf::from(value)),
             "--pi-extension" => extension = Some(PathBuf::from(value)),
+            "--browser" => browser = Some(PathBuf::from(value)),
             "--ui" => ui = Some(PathBuf::from(value)),
             "--port" => {
                 port = value
@@ -137,6 +140,9 @@ fn args(resources: Option<&Path>) -> Result<Args, String> {
             Some(program) => Serves::Ported {
                 program: present(Some(program), "--rust-server")?,
                 extension: present(extension, "--pi-extension")?,
+                browser: browser
+                    .map(|program| present(Some(program), "--browser"))
+                    .transpose()?,
             },
             None => Serves::Node(present(server, "--server")?),
         },
@@ -267,7 +273,11 @@ fn main() {
                 ended,
             )
         }
-        Serves::Ported { program, extension } => {
+        Serves::Ported {
+            program,
+            extension,
+            browser,
+        } => {
             drop(
                 std::net::TcpListener::bind(("127.0.0.1", args.port))
                     .unwrap_or_else(|error| taken(error)),
@@ -275,6 +285,7 @@ fn main() {
             Server::start_ported(
                 program,
                 extension,
+                browser.as_deref(),
                 &data_dir,
                 &args.ui,
                 &args.user_data,
