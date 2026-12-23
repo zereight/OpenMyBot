@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use hyper::StatusCode;
 use serde_json::{Map, Value, json};
 
+use crate::commands;
 use crate::programs;
 use crate::reply::{self, Reply};
 use crate::stored;
@@ -42,6 +43,7 @@ fn status(config: &Value, off_the_grid: bool, do_not_track: bool) -> Value {
             out[name] = config[name].clone();
         }
     }
+    out["pinnedSkills"] = commands::pinned(config).into();
     let text = |value: &Value| value.as_str().map(str::to_owned);
     for name in ["name", "email", "aboutMe"] {
         if let Some(set) = text(&config["profile"][name]) {

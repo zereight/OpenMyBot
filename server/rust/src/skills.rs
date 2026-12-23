@@ -573,8 +573,7 @@ impl Server {
             }
         }
         uses.sort_by_key(|(_, count, last)| (Reverse(*count), Reverse(*last)));
-        let pinned = config["pinnedSkills"].as_array().into_iter().flatten();
-        let pinned: Vec<&str> = pinned.filter_map(Value::as_str).collect();
+        let pinned = commands::pinned(&config);
         let shown = |name: &str, pinned: bool| {
             let (_, description) = offered.iter().find(|(known, _)| known == name)?;
             Some(json!({ "name": name, "description": description, "pinned": pinned }))

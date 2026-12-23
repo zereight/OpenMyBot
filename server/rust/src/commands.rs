@@ -96,6 +96,23 @@ fn leading(text: &str) -> Option<(&str, &str)> {
     Some((part(1), part(2)))
 }
 
+/// Whether a skill can be called as `/name` (`offersSkillCommand` in shared/skill-command.ts).
+pub fn is_offered(name: &str) -> bool {
+    is_name(name) && !BUILT_IN.contains(&name)
+}
+
+/// The skills the owner pinned, as saved; a name nobody can call is left out.
+pub fn pinned(config: &Value) -> Vec<&str> {
+    let mut pinned = Vec::new();
+    let names = config["pinnedSkills"].as_array().into_iter().flatten();
+    for name in names.filter_map(Value::as_str) {
+        if is_offered(name) && !pinned.contains(&name) {
+            pinned.push(name);
+        }
+    }
+    pinned
+}
+
 /// What Pi reads for a command of the app's own that asks for work (server/burst/command.ts and server/setup-mode.ts).
 /// Pi has no tool here for either, so it is told how to do without.
 pub fn built_in(text: &str) -> Option<String> {
@@ -123,7 +140,7 @@ pub fn called(text: &str) -> Vec<String> {
         .filter_map(|found| Some(blank[found.group(1)?].to_owned()));
     let mut names: Vec<String> = Vec::new();
     for name in first.into_iter().chain(others) {
-        if is_name(&name) && !BUILT_IN.contains(&&*name) && !names.contains(&name) {
+        if is_offered(&name) && !names.contains(&name) {
             names.push(name);
         }
     }

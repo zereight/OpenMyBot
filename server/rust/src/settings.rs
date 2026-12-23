@@ -10,6 +10,7 @@ use omb_gate::json::{is_js_space, utf16_len};
 use serde_json::{Map, Value, json};
 
 use crate::bot_edit;
+use crate::commands;
 use crate::messages::Error;
 use crate::pi_app;
 use crate::sessions::now;
@@ -31,6 +32,7 @@ enum Kind {
     Prices,
     Effort,
     Picture,
+    Pins,
 }
 
 /// The section, the member, what it takes, and whether null takes it out.
@@ -168,6 +170,15 @@ fn checked(at: &str, kind: Kind, value: &Value) -> Result<Value, Refusal> {
             Some(url) if url.is_empty() || bot_edit::is_picture(url) => Ok(value.clone()),
             _ => expected("a stored PNG, JPEG, GIF, or WebP attachment"),
         },
+        Kind::Pins => {
+            let offered = |name: &Value| name.as_str().is_some_and(commands::is_offered);
+            match value.as_array() {
+                Some(names) if names.iter().all(offered) => {
+                    Ok(commands::pinned(&json!({ "pinnedSkills": names })).into())
+                }
+                _ => expected("a list of skill names that are not built-in commands"),
+            }
+        }
     }
 }
 
@@ -186,6 +197,7 @@ fn patch(data: &Path, body: &Value) -> Result<Map<String, Value>, Refusal> {
         let set = match section {
             "language" => checked(section, Kind::Text(0, usize::MAX), value)?,
             "computerName" => checked(section, Kind::Trimmed(0, 63), value)?,
+            "pinnedSkills" => checked(section, Kind::Pins, value)?,
             "defaultModelSelection" => model(data, value)?,
             _ if MEMBERS.iter().any(|member| member.0 == section) => {
                 let members = value
@@ -397,6 +409,31 @@ mod tests {
         let copies = copies(&data);
         assert_eq!(copies.len(), 1);
         assert_eq!(fs::read_to_string(data.join(&copies[0].1)).unwrap(), before);
+        fs::remove_dir_all(data).unwrap();
+    }
+
+    #[test]
+    fn pinning_one_more_skill_keeps_those_pinned_before() {
+        let data = folder(r#"{"pinnedSkills":["ui-diff","goal","ui-diff"]}"#);
+        let told = || pi_app::told(&data).unwrap()["pinnedSkills"].clone();
+        assert_eq!(told(), json!(["ui-diff"]));
+        let mut names = told();
+        names.as_array_mut().unwrap().push("n-whys".into());
+        save(&data, &json!({ "pinnedSkills": names })).unwrap();
+        assert_eq!(told(), json!(["ui-diff", "n-whys"]));
+        for wrong in [
+            json!(["goal"]),
+            json!(["Bad_Name"]),
+            json!([3]),
+            json!("n-whys"),
+            json!(null),
+        ] {
+            let refused = save(&data, &json!({ "pinnedSkills": wrong })).unwrap_err();
+            assert_eq!(refused.0, StatusCode::BAD_REQUEST);
+        }
+        assert_eq!(told(), json!(["ui-diff", "n-whys"]));
+        save(&data, &json!({ "pinnedSkills": [] })).unwrap();
+        assert_eq!(told(), json!([]));
         fs::remove_dir_all(data).unwrap();
     }
 
