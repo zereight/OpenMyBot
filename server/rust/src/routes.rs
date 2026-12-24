@@ -460,6 +460,7 @@ impl Server {
             }
             Change::Fork(bot, thread) => return self.fork(bot, thread, body),
             Change::SideQuestion => return self.side_question(body),
+            Change::SuggestReply => return self.suggest_reply(body),
             Change::DropSide(id) => return Ok(self.drop_side(id)),
             Change::Noted => return Ok(reply::json(StatusCode::OK, &json!({ "ok": true }))),
             Change::OrderBots => return self.order_bots(body),
@@ -561,6 +562,7 @@ impl Server {
             | Change::Context(_)
             | Change::Fork(..)
             | Change::SideQuestion
+            | Change::SuggestReply
             | Change::DropSide(_)
             | Change::Noted
             | Change::OrderBots
@@ -1828,6 +1830,7 @@ enum Change {
     Context(String),
     Fork(String, String),
     SideQuestion,
+    SuggestReply,
     DropSide(String),
     OrderBots,
     OrderSections,
@@ -1872,6 +1875,7 @@ impl Change {
             return Some(Self::DeleteThread(word(bot)?, word(thread)?));
         }
         match (method.as_str(), &parts[..]) {
+            ("POST", ["suggested-reply"]) => return Some(Self::SuggestReply),
             ("POST", ["side-question"]) => return Some(Self::SideQuestion),
             ("DELETE", ["side-question", id]) => return word(id).map(Self::DropSide),
             ("PUT", ["bots", "order"]) => return Some(Self::OrderBots),
