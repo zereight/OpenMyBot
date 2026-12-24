@@ -12,7 +12,9 @@ use crate::messages::Error;
 use crate::stored;
 
 /// What the owner's own line may carry. A line with anything else, such as a teammate's, waits for a Node server.
-const OWN: [&str; 13] = [
+const OWN: [&str; 15] = [
+    "fromApp",
+    "pointed",
     "messageId",
     "text",
     "prompt",
@@ -59,6 +61,13 @@ impl Waiting {
     /// The bots picked from the @ list.
     pub fn mentions(&self) -> Option<&Value> {
         self.said.get("mentions")
+    }
+
+    /// What its line carries besides its words, as `About::row` does.
+    pub fn row(&self) -> Map<String, Value> {
+        let kept = ["fromApp", "pointed"].into_iter();
+        let kept = kept.filter_map(|name| Some((name.to_owned(), self.said.get(name)?.clone())));
+        kept.collect()
     }
 
     pub fn send_id(&self) -> Option<&str> {

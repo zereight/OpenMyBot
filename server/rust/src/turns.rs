@@ -13,6 +13,7 @@ use omb_gate::json::{cut_at, is_js_space};
 use serde_json::value::RawValue;
 use serde_json::{Map, Value, json};
 
+use crate::about::About;
 use crate::admission::{self, Plan};
 use crate::browser;
 use crate::commands;
@@ -281,8 +282,7 @@ struct Sent {
     late: bool,
     /// The press on a widget it is.
     press: Option<Press>,
-    /// What Pi reads for a press.
-    words: Option<String>,
+    about: About,
 }
 
 impl Sent {
@@ -300,6 +300,9 @@ impl Sent {
             "mentions",
             "mode",
             "widgetAction",
+            "appMessage",
+            "openPage",
+            "pointed",
         ];
         if let Some(key) = asked.keys().find(|key| !known.contains(&key.as_str())) {
             return Err(refused(
@@ -315,8 +318,18 @@ impl Sent {
         let text = text
             .map(|text| text.trim_matches(is_js_space))
             .filter(|text| !text.is_empty() || press.is_some());
+        let page = !body["appMessage"].is_null();
+        if press.is_some() && page {
+            return Err(wrong("send widgetAction or appMessage, not both"));
+        }
+        let given = |name: &str| !body[name].is_null();
+        if (press.is_some() || page) && (given("openPage") || given("pointed")) {
+            let why = "only a typed message can carry what the person pointed at or has open";
+            return Err(wrong(why));
+        }
         let text = match press {
             Some(_) => "",
+            None if page => "",
             None => text.ok_or(wrong("text required"))?,
         };
         let goal = match asked.get("mode").map(|mode| mode.as_str()) {
@@ -337,10 +350,10 @@ impl Sent {
             Some(Some("restart")) => FollowUp::Restart,
             Some(_) => return Err(wrong("followUp must be steer, queue or restart")),
         };
-        if press.is_some() && goal {
+        if goal && (press.is_some() || page || given("pointed")) {
             return Err(wrong("a goal is a plain typed message"));
         }
-        if press.is_some() && asked.contains_key("followUp") {
+        if (press.is_some() || page) && asked.contains_key("followUp") {
             let why = "only a typed message can choose how it meets the running turn";
             return Err(wrong(why));
         }
@@ -366,13 +379,25 @@ impl Sent {
             goal,
             late: false,
             press,
-            words: None,
+            about: About::default(),
         })
+    }
+
+    /// What Pi reads for it.
+    fn words(&self, target: Option<&Value>, person: &str) -> String {
+        let words = match (&self.about.words, target) {
+            (Some(words), _) => words.clone(),
+            (None, Some(target)) => replies::prompt(&self.text, target, person),
+            (None, None) => self.text.clone(),
+        };
+        self.about.lead.clone() + &words
     }
 
     fn row(&self, target: Option<&Value>) -> Map<String, Value> {
         let answers = target.map(|target| &target["id"]);
-        owners_row(&self.text, answers, self.send_id.as_deref())
+        let mut row = owners_row(&self.text, answers, self.send_id.as_deref());
+        row.extend(self.about.row.clone());
+        row
     }
 }
 
@@ -389,8 +414,9 @@ fn owners_row(text: &str, answers: Option<&Value>, send_id: Option<&str>) -> Map
 }
 
 impl Waiting {
-    fn row(&self) -> Map<String, Value> {
+    fn line(&self) -> Map<String, Value> {
         let mut row = owners_row(self.text(), self.answers(), self.send_id());
+        row.extend(self.row());
         row.insert("queueId".into(), self.id.as_str().into());
         row
     }
@@ -399,8 +425,14 @@ impl Waiting {
 /// The owner's line that starts a turn.
 pub(crate) struct Line<'a> {
     pub text: &'a str,
-    /// What Pi reads for it, where that was settled when it was queued.
+    /// What Pi reads for it, where that is settled already.
     pub words: Option<&'a str>,
+    /// What Pi reads before it.
+    pub lead: &'a str,
+    /// What its line in the conversation carries besides its words.
+    pub row: Map<String, Value>,
+    /// Nobody typed it, so it is no command.
+    pub pressed: bool,
     pub send_id: Option<&'a str>,
     pub answers: Option<&'a Value>,
     pub mentions: Option<&'a Value>,
@@ -422,6 +454,9 @@ impl<'a> Line<'a> {
         Self {
             text,
             words: None,
+            lead: "",
+            row: Map::new(),
+            pressed: false,
             send_id: None,
             answers: None,
             mentions: None,
@@ -487,11 +522,32 @@ impl Server {
         let thread = asked_thread(&self.held_roster(), id, body, pinned)?;
         let gate = self.turns.gate(&thread);
         let _alone = gate.lock().unwrap_or_else(PoisonError::into_inner);
+        let messages = self.earlier(&thread)?.messages;
+        let waiting = self.waiting()?;
+        let known = messages.iter().map(|one| one["sendId"].as_str());
+        let mut known = known.chain(waiting.iter().map(Waiting::send_id));
+        let again = sent.send_id.is_some() && known.any(|one| one == sent.send_id.as_deref());
+        if !again && !sent.goal {
+            sent.about = About::read(&messages, body)?;
+        }
+        if !body["appMessage"].is_null() {
+            let (text, page) = sent.about.sent(&messages, &body["appMessage"])?;
+            let key = format!("send:{thread}:{page}");
+            if !self.apps.may(key, 20, 3_600_000.0, sent.send_id.as_deref()) {
+                let why =
+                    "This app has sent too many messages. Wait a while, or type your message.";
+                return Err(refused(StatusCode::TOO_MANY_REQUESTS, why));
+            }
+            (sent.text, sent.answers) = (text, Some(page));
+        }
         let Some(press) = sent.press.take() else {
-            return self.deliver(id, &thread, &sent);
+            let reply = self.deliver(id, &thread, &sent)?;
+            self.contexts_told(&thread, &sent.about.told)?;
+            return Ok(reply);
         };
-        let answer = self.pressed(&thread, &mut sent, &press)?;
+        let answer = Self::pressed(&messages, &mut sent, &press)?;
         let reply = self.deliver(id, &thread, &sent)?;
+        self.contexts_told(&thread, &sent.about.told)?;
         let waiting = self.waiting()?;
         let same = |one: &&Waiting| one.thread == thread && one.answers() == sent.answers.as_ref();
         let queued = waiting.iter().rfind(same).map(|one| &*one.id);
@@ -501,17 +557,15 @@ impl Server {
 
     /// Words the press as the message it is.
     fn pressed(
-        &self,
-        thread: &str,
+        messages: &[Value],
         sent: &mut Sent,
         press: &Press,
     ) -> Result<widget::Answer, Refused> {
-        let messages = self.earlier(thread)?.messages;
-        let answer = press.answer(&messages, sent.send_id.as_deref())?;
-        let target = named(&messages, Some(&press.message.as_str().into()));
+        let answer = press.answer(messages, sent.send_id.as_deref())?;
+        let target = named(messages, Some(&press.message.as_str().into()));
         let target = target.expect("the press was read against it");
         let words = replies::pressed(&answer.text, target, &answer.label, &answer.action);
-        sent.words = Some(words);
+        sent.about.words = Some(words);
         sent.text.clone_from(&answer.text);
         sent.answers = Some(press.message.as_str().into());
         Ok(answer)
@@ -546,7 +600,8 @@ impl Server {
             } else {
                 answered(&earlier.messages, sent.answers.as_ref())?
             };
-            let stops = followups::is_stop(&sent.text) && !sent.late;
+            let from_page = sent.about.row.contains_key("fromApp");
+            let stops = followups::is_stop(&sent.text) && !sent.late && !from_page;
             let working = self.turns.is_running(thread) || self.goals.is_live(thread);
             if stops && working {
                 let stored = self.tell_line(thread, sent.row(target), None)?;
@@ -567,7 +622,10 @@ impl Server {
                     return Ok(reply);
                 }
                 let line = Line {
-                    words: sent.words.as_deref(),
+                    words: sent.about.words.as_deref(),
+                    lead: &sent.about.lead,
+                    row: sent.about.row.clone(),
+                    pressed: sent.about.words.is_some(),
                     send_id: sent.send_id.as_deref(),
                     answers: sent.answers.as_ref(),
                     mentions: sent.mentions.as_ref(),
@@ -600,10 +658,7 @@ impl Server {
                 return Ok(reply);
             };
             let person = self.person()?;
-            let words = target.map_or_else(
-                || sent.text.clone(),
-                |target| replies::prompt(&sent.text, target, &person),
-            );
+            let words = sent.words(target, &person);
             let mut row = sent.row(target);
             drop(roster);
             let steered = steering.send(&words);
@@ -800,16 +855,17 @@ impl Server {
     ) -> Result<Reply, Refused> {
         let id = engine::uuid();
         let person = self.person()?;
-        let words = sent.words.clone();
-        let words =
-            words.or_else(|| target.map(|target| replies::prompt(&sent.text, target, &person)));
+        let words = sent.words(target, &person);
         let mut said = json!({
             "messageId": id,
             "text": sent.text,
-            "prompt": words.as_ref().unwrap_or(&sent.text),
+            "prompt": words,
             "queuedAt": now() as u64,
             "first": true,
         });
+        for (name, value) in &sent.about.row {
+            said[name] = value.clone();
+        }
         let more = [
             ("replyToId", target.map(|target| target["id"].clone())),
             ("sendId", sent.send_id.as_deref().map(Value::from)),
@@ -903,7 +959,7 @@ impl Server {
         }
         let (mut messages, mut ids) = (Vec::new(), Vec::new());
         for one in &waiting {
-            let mut row = one.row();
+            let mut row = one.line();
             row.insert("steered".into(), true.into());
             messages.push(self.steered(&mut roster, id, &thread, row, Some(&one.id))?);
             ids.push(&one.id);
@@ -957,6 +1013,8 @@ impl Server {
         }
         let line = Line {
             words: Some(one.words()),
+            pressed: one.row().contains_key("fromApp"),
+            row: one.row(),
             send_id: one.send_id(),
             answers: one.answers(),
             mentions: one.mentions(),
@@ -968,7 +1026,7 @@ impl Server {
             Ok(_) => {}
             Err(Refused::Failed(error)) => return Err(error),
             Err(Refused::Asked(_, why)) => {
-                self.tell_line(thread, one.row(), Some(&one.id))?;
+                self.tell_line(thread, one.line(), Some(&one.id))?;
                 let mut failed = row("bot", "activity", None);
                 let name = format!("queued message could not start — {why}");
                 failed.insert("tool".into(), json!({ "name": name, "ok": false }));
@@ -1008,7 +1066,7 @@ impl Server {
         )
         .map_err(|why| refused(StatusCode::NOT_IMPLEMENTED, why))?;
         let outside = line.run.is_some_and(|run| run.trigger == "webhook");
-        let outside = outside || line.work.is_some() || line.unseen;
+        let outside = outside || line.work.is_some() || line.unseen || line.pressed;
         let called = commands::called(if outside { "" } else { line.text });
         let files = if called.is_empty() {
             HashMap::new()
@@ -1042,6 +1100,7 @@ impl Server {
                 .pictures(&words)
                 .map_err(|(status, why)| refused(status, why))?,
         };
+        let words = line.lead.to_owned() + &words;
         plan.launch
             .system
             .push_str(&prompt::playbooks(line.text, &record));
@@ -1063,7 +1122,9 @@ impl Server {
         }
         let mut message = match line.work {
             None if !line.unseen && line.goal.is_none() => {
-                owners_row(line.text, line.answers, line.send_id)
+                let mut own = owners_row(line.text, line.answers, line.send_id);
+                own.extend(line.row.clone());
+                own
             }
             work => work.and_then(|work| work.shown.clone()).unwrap_or_else(|| {
                 let mut unseen = row("user", "text", None);
@@ -1500,7 +1561,11 @@ impl Server {
     /// server/host/ask-cards.ts). One that opened while they typed is not what they answer.
     fn asked_by_now(&self, thread: &str, sent: &Sent) -> Option<Shown> {
         let attached = ["<attached-image", "<attached-file"];
-        if sent.late || sent.answers.is_some() || attached.iter().any(|tag| sent.text.contains(tag))
+        let about = !sent.about.row.is_empty();
+        if about
+            || sent.late
+            || sent.answers.is_some()
+            || attached.iter().any(|tag| sent.text.contains(tag))
         {
             return None;
         }
@@ -1731,7 +1796,7 @@ impl Server {
             goal: false,
             late: true,
             press: None,
-            words: None,
+            about: About::default(),
         };
         let gate = self.turns.gate(thread);
         let alone = gate.lock().unwrap_or_else(PoisonError::into_inner);

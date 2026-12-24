@@ -1,6 +1,9 @@
+mod about;
 mod access;
 mod admission;
 mod agents;
+mod app_docs;
+mod apps;
 mod asides;
 mod attachments;
 mod automations;
@@ -32,6 +35,7 @@ mod new_bot;
 mod notes;
 mod notifications;
 mod own_automations;
+mod page_folder;
 mod pages;
 mod peer;
 mod pi_app;
@@ -210,7 +214,8 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         roster: RwLock::new(Roster::read(&arguments.data)?),
         messages: Messages::open(&arguments.data, arguments.own)?,
         turns: Turns::default(),
-        widgets: Default::default(),
+        cards: Default::default(),
+        apps: Default::default(),
         browser: Browser::new(arguments.browser.clone()),
         runner: Runner::default(),
         webhooks: Webhooks::default(),

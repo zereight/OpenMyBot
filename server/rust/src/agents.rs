@@ -148,6 +148,7 @@ impl Server {
             "coordinate_bots" => self.coordinate(&asker, asked),
             "assignment_status" => self.assignment_status(&asker, asked),
             "attach_file" => self.attach_file(&asker, asked),
+            "show_html" => self.show_html(&asker, asked),
             "show_widget" => self.show_widget(&asker, asked),
             "session_search" => self.session_search(&asker, asked),
             "trigger" => self.trigger(&asker, asked),
