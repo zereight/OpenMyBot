@@ -637,6 +637,92 @@
   }
  },
  {
+  "name": "wait_until",
+  "description": "Tell the person in this chat when something happens. No AI runs while you wait. Ends after hours (default 24, 1-168).",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "label": {
+     "type": "string",
+     "maxLength": 120,
+     "description": "A noun phrase in the person's words, e.g. \"the build\"."
+    },
+    "kind": {
+     "type": "string",
+     "enum": [
+      "url_contains",
+      "url_missing",
+      "file_exists",
+      "file_missing",
+      "file_changed",
+      "process_running",
+      "process_gone",
+      "bot_idle"
+     ],
+     "description": "url_*: the page at url has or lacks text. file_*: path exists, is gone or changes. process_*: process (name or pid) runs or stops. bot_idle: bot (name or id) finishes its work."
+    },
+    "url": {
+     "type": "string"
+    },
+    "text": {
+     "type": "string"
+    },
+    "path": {
+     "type": "string"
+    },
+    "process": {
+     "type": "string"
+    },
+    "bot": {
+     "type": "string"
+    },
+    "follow_up": {
+     "type": "string",
+     "description": "Only if the person asked for something to be done then: that request, for a run that won't see this chat. You carry it out here."
+    },
+    "hours": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "label",
+    "kind"
+   ]
+  }
+ },
+ {
+  "name": "list_waits",
+  "description": "Your waits in this chat that have not ended (wait_until): id, label, what it checks, when it was made and when it stops.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {}
+  },
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ },
+ {
+  "name": "cancel_wait",
+  "description": "Stop one of your waits; its id comes from list_waits or wait_until's answer.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "id"
+   ]
+  }
+ },
+ {
   "name": "check_back",
   "description": "Come back to this chat later on your own; no one is asked. No args lists; cancel: id or \"all\".",
   "inputSchema": {

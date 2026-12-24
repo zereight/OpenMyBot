@@ -45,6 +45,7 @@ pub enum News {
     Done,
     Question,
     RoutineFailed,
+    Wait,
 }
 
 impl News {
@@ -54,6 +55,7 @@ impl News {
             Self::Done => ("done", "server.notify.done"),
             Self::Question => ("question", "server.notify.question"),
             Self::RoutineFailed => ("routine-failed", "server.notify.routineFailed"),
+            Self::Wait => ("wait", "server.notify.wait"),
         }
     }
 }

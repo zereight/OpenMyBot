@@ -50,6 +50,7 @@ use crate::skills_page;
 use crate::startup;
 use crate::stored::Text;
 use crate::turns::Turns;
+use crate::waits::Waits;
 use crate::webhooks::{Webhook, Webhooks};
 
 const DEFAULT_PAGE: usize = 50;
@@ -75,6 +76,7 @@ pub struct Server {
     pub passing: Mutex<()>,
     /// Held while a bot changes its own notes.
     pub noting: Mutex<()>,
+    pub waits: Waits,
     pub apps: Apps,
     pub browser: Browser,
     pub runner: Runner,
@@ -476,6 +478,7 @@ impl Server {
                 let body = json!({ "threadId": thread, "breakdown": null });
                 return Ok(reply::json(StatusCode::OK, &body));
             }
+            Change::Undo(thread) => return self.undo_card(thread, body),
             Change::Respond(thread) => return self.respond(thread, body),
             Change::RespondIn(bot) => {
                 let thread = asked_thread(&self.roster(), bot, body, pinned)?;
@@ -538,6 +541,7 @@ impl Server {
         let mut roster = self.roster.write().unwrap_or_else(PoisonError::into_inner);
         match change {
             Change::Page { .. }
+            | Change::Undo(_)
             | Change::DropAttachment(_)
             | Change::Memory(..)
             | Change::Skills(..)
@@ -1769,6 +1773,8 @@ struct Whole<B> {
 
 /// A change that says more in its body.
 enum Change {
+    /// Takes back what a card in a conversation says was done.
+    Undo(String),
     /// A page asks for something, or says what it shows.
     Page {
         bot: String,
@@ -1966,6 +1972,7 @@ impl Change {
             ["bots", bot, "context"] => word(bot).map(Self::Context),
             ["bots", bot, "interrupt"] => word(bot).map(Self::Interrupt),
             ["bots", bot, "respond"] => word(bot).map(Self::RespondIn),
+            ["threads", thread, "undo"] => word(thread).map(Self::Undo),
             ["threads", thread, "respond"] => word(thread).map(Self::Respond),
             ["bots", bot, "queue", queued, "steer"] => {
                 Some(Self::SteerQueued(word(bot)?, word(queued)?))

@@ -8,7 +8,7 @@ import { ROUTINE_LINE } from "./routine-lines.ts";
 const file = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const LINES = file("./rust/src/lines.json"), NOTICES = file("./rust/src/notices.vectors.json"), RUNS = file("./rust/src/routine_lines.json"), LOCALES = file("../src/locales/");
 /** The lines server/rust/src writes. */
-const KEYS = ["server.notify.done", "server.notify.question", "server.notify.routineFailed", "server.runs.didNotFinish", "server.runs.didNotFinishWhy", "server.runs.partlyDoneWhy", "server.runs.recovered",
+const KEYS = ["server.notify.done", "server.notify.question", "server.notify.routineFailed", "server.notify.wait", "server.runs.didNotFinish", "server.runs.didNotFinishWhy", "server.runs.partlyDoneWhy", "server.runs.recovered",
   "server.runs.card.line", "server.runs.state.missed", "server.runs.state.failed", "server.teammates.sent",
   "server.teammates.goalCoordinating", ...["working", "completed", "needsInput", "blocked", "limitReached", "stopped", "failed"].map((state) => `server.teammates.goal.${state}`),
   "chat.notice.goalRetry", "chat.notice.part.providerFailed", "chat.notice.goalWaiting", "chat.notice.goalWorking",
