@@ -73,6 +73,8 @@ pub struct Server {
     pub cards: Mutex<()>,
     /// Held while the record of files that go between bots is read and changed.
     pub passing: Mutex<()>,
+    /// Held while a bot changes its own notes.
+    pub noting: Mutex<()>,
     pub apps: Apps,
     pub browser: Browser,
     pub runner: Runner,

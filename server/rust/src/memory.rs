@@ -21,9 +21,10 @@ use crate::engine::{private_dir, uuid};
 use crate::held::{Held, uri_component};
 use crate::messages::Error;
 use crate::prompt;
+use crate::replies;
 use crate::reply::{self, Reply};
 use crate::routes::{Refused, Server, missing};
-use crate::sessions::now;
+use crate::sessions::{local_time, now};
 use crate::stored;
 
 pub const INDEX: &str = "MEMORY.md";
@@ -36,6 +37,7 @@ const JOURNAL_ROWS: usize = 500;
 const TABLE_MAX: usize = 4_000_000;
 const CONTEXT: usize = 2;
 const LEARNED: &str = "profile-learned.json";
+static LEARNING: Mutex<()> = Mutex::new(());
 const REMOVED_MAX: usize = 500;
 const NOT_HERE: &str = "a conversation's notes are at /memory/thread/<thread id>";
 
@@ -63,10 +65,18 @@ pub enum Edit {
 #[derive(Default)]
 pub struct Memory(Mutex<HashMap<String, BTreeMap<String, String>>>);
 
-struct By<'a> {
+pub struct By<'a> {
     actor: &'a str,
     via: &'a str,
     thread: Option<&'a str>,
+}
+
+impl<'a> By<'a> {
+    /// A bot's own tool, in one of its conversations.
+    pub fn bot(tool: &'a str, thread: &'a str) -> Self {
+        let (actor, via, thread) = ("bot", tool, Some(thread));
+        Self { actor, via, thread }
+    }
 }
 
 const OWNER: By<'static> = By {
@@ -554,6 +564,30 @@ impl Memory {
         Ok((doc, row))
     }
 
+    /// The memory files a bot forgets from, MEMORY.md first.
+    pub fn notes(&self, data: &Path, bot: &str) -> Vec<String> {
+        let topics = listed(&data.join("workspaces").join(bot), "memory").into_iter();
+        let topics = topics.map(|(name, _)| format!("memory/{name}"));
+        std::iter::once(INDEX.to_owned()).chain(topics).collect()
+    }
+
+    pub fn note(&self, data: &Path, bot: &str, path: &str) -> Result<String, Refused> {
+        Ok(read(&data.join("workspaces").join(bot), path)?.text)
+    }
+
+    pub fn write_note(
+        &self,
+        data: &Path,
+        bot: &str,
+        path: &str,
+        by: &By<'_>,
+        change: impl FnOnce(&str) -> Result<String, Refused>,
+    ) -> Result<(), Refused> {
+        let next = change(&self.note(data, bot, path)?)?;
+        self.save(data, bot, path, (&next, &Value::Null), by)
+            .map(drop)
+    }
+
     fn delete(
         &self,
         data: &Path,
@@ -843,10 +877,67 @@ impl Server {
         Ok(reply::json(StatusCode::OK, &body))
     }
 
+    /// Takes out what bots added to About me that `names` holds for, and says what it was.
+    pub(crate) fn unlearn_named(
+        &self,
+        names: &impl Fn(&str) -> bool,
+    ) -> Result<Vec<String>, Refused> {
+        let kept = learned(&self.data)?;
+        let word = |fact: &Value, name: &str| fact[name].as_str().unwrap_or_default().to_owned();
+        let facts = kept["learned"].as_array().expect("read as a list").iter();
+        let facts = facts.filter(|fact| names(&word(fact, "text")));
+        let facts: Vec<_> = facts
+            .map(|fact| (word(fact, "id"), word(fact, "text")))
+            .collect();
+        for (id, _) in &facts {
+            self.unlearn(id)?;
+        }
+        Ok(facts.into_iter().map(|(_, text)| text).collect())
+    }
+
+    /// Adds a line to About me for a bot. False where it is there already.
+    pub(crate) fn learn(&self, text: &str, (bot, name): (&str, &str)) -> Result<bool, Refused> {
+        let _changing = LEARNING.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut kept = learned(&self.data)?;
+        let config = stored::read(&self.data, "config.json")?;
+        let config: Value = config
+            .map_or(Ok(Value::Null), |text| stored::lossy(&text))
+            .map_err(Error::from)?;
+        let about = config["profile"]["aboutMe"].as_str().unwrap_or_default();
+        let is_new = |line: &str| {
+            let said = line
+                .split_once(" · learned by ")
+                .and_then(|(_, by)| by.split_once(" · "));
+            identity(said.map_or(line, |(_, said)| said)) != identity(text)
+        };
+        if !about.split('\n').all(is_new) {
+            return Ok(false);
+        }
+        let by = replies::one_line(&name.replace('·', "-"));
+        let today = local_time(now()).date;
+        let line = format!("- {today} · learned by {} · {text}", cut_at(&by, 60));
+        let gap = if about.is_empty() || about.ends_with('\n') {
+            ""
+        } else {
+            "\n"
+        };
+        let next = format!("{about}{gap}{line}");
+        self.save_settings(&json!({ "profile": { "aboutMe": next } }))?;
+        let fact = json!({ "id": uuid(), "text": text, "line": line, "botId": bot, "botName": name, "at": now() as u64 });
+        kept["learned"]
+            .as_array_mut()
+            .expect("read as a list")
+            .push(fact);
+        let removed = kept["removed"].as_array_mut().expect("read as a list");
+        removed.retain(|gone| *gone != *identity(text));
+        let text = serde_json::to_string_pretty(&kept).map_err(Error::from)?;
+        stored::write(&self.data, LEARNED, &format!("{text}\n"))?;
+        Ok(true)
+    }
+
     /// Takes the fact out of About me, and keeps that it is gone so no bot adds it again.
     pub(crate) fn unlearn(&self, id: &str) -> Result<Reply, Refused> {
-        static CHANGING: Mutex<()> = Mutex::new(());
-        let _changing = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
+        let _changing = LEARNING.lock().unwrap_or_else(PoisonError::into_inner);
         let mut kept = learned(&self.data)?;
         let facts = kept["learned"].as_array_mut().expect("read as a list");
         let at = facts.iter().position(|fact| fact["id"] == *id);

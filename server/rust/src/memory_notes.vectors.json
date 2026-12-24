@@ -1,0 +1,1802 @@
+{
+ "edits": [
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "append",
+   "text": "- one\n  two   three",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n- 2026-05-04 · from chat \"A - B\" c · one two three\n",
+    "entry": "- 2026-05-04 · from chat \"A - B\" c · one two three"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "append",
+   "text": "x · until 2027-01-01",
+   "until": "2026-06-01",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n- 2026-05-04 · from chat \"A - B\" c · x · until 2026-06-01\n",
+    "entry": "- 2026-05-04 · from chat \"A - B\" c · x · until 2026-06-01"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "append",
+   "text": "see\n```\na\n```",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n- 2026-05-04 · from chat \"A - B\" c · see\n  ```\n  a\n  ```\n",
+    "entry": "- 2026-05-04 · from chat \"A - B\" c · see\n  ```\n  a\n  ```"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "remove",
+   "oldText": "likes tea",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "replace",
+   "oldText": "likes tea",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · new  words · until 2026-09-01 · updated 2026-05-04\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+    "entry": "- 2026-01-02 · from chat \"Trip\" · new  words · until 2026-09-01 · updated 2026-05-04"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "supersede",
+   "oldText": "likes tea",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · ~~likes tea · until 2026-09-01~~ · superseded 2026-05-04\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n- 2026-05-04 · from chat \"A - B\" c · new fact · until 2026-08-08\n",
+    "entry": "- 2026-05-04 · from chat \"A - B\" c · new fact · until 2026-08-08"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "remove",
+   "oldText": " · from chat \"Trip\" · likes tea · until 2026-09-01",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "replace",
+   "oldText": " · from chat \"Trip\" · likes tea · until 2026-09-01",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · 2026-01-02new words · updated 2026-05-04\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+    "entry": "- 2026-01-02 · from chat \"Trip\" · 2026-01-02new words · updated 2026-05-04"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "supersede",
+   "oldText": " · from chat \"Trip\" · likes tea · until 2026-09-01",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · ~~likes tea · until 2026-09-01~~ · superseded 2026-05-04\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n- 2026-05-04 · from chat \"A - B\" c · new fact · until 2026-08-08\n",
+    "entry": "- 2026-05-04 · from chat \"A - B\" c · new fact · until 2026-08-08"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "remove",
+   "oldText": "고양이 이름은 나비다",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- ",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "replace",
+   "oldText": "고양이 이름은 나비다",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · new  words · updated 2026-05-04\n- ",
+    "entry": "- 2026-01-05 · new  words · updated 2026-05-04"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "supersede",
+   "oldText": "고양이 이름은 나비다",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · ~~고양이 이름은 나비다 · updated 2026-02-02~~ · superseded 2026-05-04\n- \n- 2026-05-04 · from chat \"A - B\" c · new fact · until 2026-08-08\n",
+    "entry": "- 2026-05-04 · from chat \"A - B\" c · new fact · until 2026-08-08"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "remove",
+   "oldText": "plain line",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "replace",
+   "oldText": "plain line",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- - 2026-03-03 · from x · new  words\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "supersede",
+   "oldText": "plain line",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- ~~plain line~~ · superseded 2026-05-04\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n- 2026-05-04 · from chat \"A - B\" c · new fact · until 2026-08-08\n",
+    "entry": "- 2026-05-04 · from chat \"A - B\" c · new fact · until 2026-08-08"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "remove",
+   "oldText": "star",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "replace",
+   "oldText": "star",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* - 2026-03-03 · from x · new  words\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "supersede",
+   "oldText": "star",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n- ~~star~~ · superseded 2026-05-04\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n- 2026-05-04 · from chat \"A - B\" c · new fact · until 2026-08-08\n",
+    "entry": "- 2026-05-04 · from chat \"A - B\" c · new fact · until 2026-08-08"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "remove",
+   "oldText": "loose words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "replace",
+   "oldText": "loose words",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\n- 2026-03-03 · from x · new  words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "supersede",
+   "oldText": "loose words",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\n~~loose words~~ · superseded 2026-05-04\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n- 2026-05-04 · from chat \"A - B\" c · new fact · until 2026-08-08\n",
+    "entry": "- 2026-05-04 · from chat \"A - B\" c · new fact · until 2026-08-08"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "remove",
+   "oldText": "- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "replace",
+   "oldText": "- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-03-03 · from x · new  words  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "supersede",
+   "oldText": "- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "supersede works on one entry line at a time; give oldText from a single entry."
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "remove",
+   "oldText": "- 2026-01-05",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "replace",
+   "oldText": "- 2026-01-05",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · new words · 고양이 이름은 나비다 · updated 2026-05-04\n- ",
+    "entry": "- 2026-01-05 · new words · 고양이 이름은 나비다 · updated 2026-05-04"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "supersede",
+   "oldText": "- 2026-01-05",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · ~~고양이 이름은 나비다 · updated 2026-02-02~~ · superseded 2026-05-04\n- \n- 2026-05-04 · from chat \"A - B\" c · new fact · until 2026-08-08\n",
+    "entry": "- 2026-05-04 · from chat \"A - B\" c · new fact · until 2026-08-08"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "remove",
+   "oldText": "a",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "replace",
+   "oldText": "a",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "supersede",
+   "oldText": "a",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "remove",
+   "oldText": "nothing like it",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "replace",
+   "oldText": "nothing like it",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "supersede",
+   "oldText": "nothing like it",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "remove",
+   "oldText": "* star\nloose",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "replace",
+   "oldText": "* star\nloose",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n- 2026-03-03 · from x · new  words words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "supersede",
+   "oldText": "* star\nloose",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "supersede works on one entry line at a time; give oldText from a single entry."
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "remove",
+   "oldText": "~~gone~~",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "replace",
+   "oldText": "~~gone~~",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · new  words · superseded 2026-02-01 · updated 2026-05-04\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+    "entry": "- 2026-01-04 · new  words · superseded 2026-02-01 · updated 2026-05-04"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "action": "supersede",
+   "oldText": "~~gone~~",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "That entry is already struck through. Replace or remove it, or append the new fact on its own."
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "append",
+   "text": "- one\n  two   three",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n- 2026-05-04 · from chat \"A - B\" c · one two three\n",
+    "entry": "- 2026-05-04 · from chat \"A - B\" c · one two three"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "append",
+   "text": "x · until 2027-01-01",
+   "until": "2026-06-01",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n- 2026-05-04 · from chat \"A - B\" c · x · until 2026-06-01\n",
+    "entry": "- 2026-05-04 · from chat \"A - B\" c · x · until 2026-06-01"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "append",
+   "text": "see\n```\na\n```",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n- 2026-05-04 · from chat \"A - B\" c · see\n  ```\n  a\n  ```\n",
+    "entry": "- 2026-05-04 · from chat \"A - B\" c · see\n  ```\n  a\n  ```"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "remove",
+   "oldText": "likes tea",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "replace",
+   "oldText": "likes tea",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · new  words · until 2026-09-01 · updated 2026-05-04\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+    "entry": "- 2026-01-02 · from chat \"Trip\" · new  words · until 2026-09-01 · updated 2026-05-04"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "supersede",
+   "oldText": "likes tea",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · ~~likes tea · until 2026-09-01~~ · superseded 2026-05-04\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n- 2026-05-04 · from chat \"A - B\" c · new fact · until 2026-08-08\n",
+    "entry": "- 2026-05-04 · from chat \"A - B\" c · new fact · until 2026-08-08"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "remove",
+   "oldText": " · from chat \"Trip\" · likes tea · until 2026-09-01",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "replace",
+   "oldText": " · from chat \"Trip\" · likes tea · until 2026-09-01",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · 2026-01-02new words · updated 2026-05-04\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+    "entry": "- 2026-01-02 · from chat \"Trip\" · 2026-01-02new words · updated 2026-05-04"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "supersede",
+   "oldText": " · from chat \"Trip\" · likes tea · until 2026-09-01",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · ~~likes tea · until 2026-09-01~~ · superseded 2026-05-04\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n- 2026-05-04 · from chat \"A - B\" c · new fact · until 2026-08-08\n",
+    "entry": "- 2026-05-04 · from chat \"A - B\" c · new fact · until 2026-08-08"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "remove",
+   "oldText": "고양이 이름은 나비다",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- \n",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "replace",
+   "oldText": "고양이 이름은 나비다",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · new  words · updated 2026-05-04\n- \n",
+    "entry": "- 2026-01-05 · new  words · updated 2026-05-04"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "supersede",
+   "oldText": "고양이 이름은 나비다",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · ~~고양이 이름은 나비다 · updated 2026-02-02~~ · superseded 2026-05-04\n- \n- 2026-05-04 · from chat \"A - B\" c · new fact · until 2026-08-08\n",
+    "entry": "- 2026-05-04 · from chat \"A - B\" c · new fact · until 2026-08-08"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "remove",
+   "oldText": "plain line",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "replace",
+   "oldText": "plain line",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- - 2026-03-03 · from x · new  words\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "supersede",
+   "oldText": "plain line",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- ~~plain line~~ · superseded 2026-05-04\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n- 2026-05-04 · from chat \"A - B\" c · new fact · until 2026-08-08\n",
+    "entry": "- 2026-05-04 · from chat \"A - B\" c · new fact · until 2026-08-08"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "remove",
+   "oldText": "star",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "replace",
+   "oldText": "star",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* - 2026-03-03 · from x · new  words\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "supersede",
+   "oldText": "star",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n- ~~star~~ · superseded 2026-05-04\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n- 2026-05-04 · from chat \"A - B\" c · new fact · until 2026-08-08\n",
+    "entry": "- 2026-05-04 · from chat \"A - B\" c · new fact · until 2026-08-08"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "remove",
+   "oldText": "loose words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "replace",
+   "oldText": "loose words",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\n- 2026-03-03 · from x · new  words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "supersede",
+   "oldText": "loose words",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\n~~loose words~~ · superseded 2026-05-04\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n- 2026-05-04 · from chat \"A - B\" c · new fact · until 2026-08-08\n",
+    "entry": "- 2026-05-04 · from chat \"A - B\" c · new fact · until 2026-08-08"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "remove",
+   "oldText": "- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "replace",
+   "oldText": "- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-03-03 · from x · new  words  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "supersede",
+   "oldText": "- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "supersede works on one entry line at a time; give oldText from a single entry."
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "remove",
+   "oldText": "- 2026-01-05",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "replace",
+   "oldText": "- 2026-01-05",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · new words · 고양이 이름은 나비다 · updated 2026-05-04\n- \n",
+    "entry": "- 2026-01-05 · new words · 고양이 이름은 나비다 · updated 2026-05-04"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "supersede",
+   "oldText": "- 2026-01-05",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · ~~고양이 이름은 나비다 · updated 2026-02-02~~ · superseded 2026-05-04\n- \n- 2026-05-04 · from chat \"A - B\" c · new fact · until 2026-08-08\n",
+    "entry": "- 2026-05-04 · from chat \"A - B\" c · new fact · until 2026-08-08"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "remove",
+   "oldText": "a",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "replace",
+   "oldText": "a",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "supersede",
+   "oldText": "a",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "remove",
+   "oldText": "nothing like it",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "replace",
+   "oldText": "nothing like it",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "supersede",
+   "oldText": "nothing like it",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "remove",
+   "oldText": "* star\nloose",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "replace",
+   "oldText": "* star\nloose",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n- 2026-03-03 · from x · new  words words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "supersede",
+   "oldText": "* star\nloose",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "supersede works on one entry line at a time; give oldText from a single entry."
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "remove",
+   "oldText": "~~gone~~",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+    "entry": null
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "replace",
+   "oldText": "~~gone~~",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · new  words · superseded 2026-02-01 · updated 2026-05-04\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+    "entry": "- 2026-01-04 · new  words · superseded 2026-02-01 · updated 2026-05-04"
+   }
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- \n",
+   "action": "supersede",
+   "oldText": "~~gone~~",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "That entry is already struck through. Replace or remove it, or append the new fact on its own."
+   }
+  },
+  {
+   "current": "",
+   "action": "append",
+   "text": "- one\n  two   three",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "- 2026-05-04 · from chat \"A - B\" c · one two three\n",
+    "entry": "- 2026-05-04 · from chat \"A - B\" c · one two three"
+   }
+  },
+  {
+   "current": "",
+   "action": "append",
+   "text": "x · until 2027-01-01",
+   "until": "2026-06-01",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "- 2026-05-04 · from chat \"A - B\" c · x · until 2026-06-01\n",
+    "entry": "- 2026-05-04 · from chat \"A - B\" c · x · until 2026-06-01"
+   }
+  },
+  {
+   "current": "",
+   "action": "append",
+   "text": "see\n```\na\n```",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "- 2026-05-04 · from chat \"A - B\" c · see\n  ```\n  a\n  ```\n",
+    "entry": "- 2026-05-04 · from chat \"A - B\" c · see\n  ```\n  a\n  ```"
+   }
+  },
+  {
+   "current": "",
+   "action": "remove",
+   "oldText": "likes tea",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "replace",
+   "oldText": "likes tea",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "supersede",
+   "oldText": "likes tea",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "remove",
+   "oldText": " · from chat \"Trip\" · likes tea · until 2026-09-01",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "replace",
+   "oldText": " · from chat \"Trip\" · likes tea · until 2026-09-01",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "supersede",
+   "oldText": " · from chat \"Trip\" · likes tea · until 2026-09-01",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "remove",
+   "oldText": "고양이 이름은 나비다",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "replace",
+   "oldText": "고양이 이름은 나비다",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "supersede",
+   "oldText": "고양이 이름은 나비다",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "remove",
+   "oldText": "plain line",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "replace",
+   "oldText": "plain line",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "supersede",
+   "oldText": "plain line",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "remove",
+   "oldText": "star",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "replace",
+   "oldText": "star",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "supersede",
+   "oldText": "star",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "remove",
+   "oldText": "loose words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "replace",
+   "oldText": "loose words",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "supersede",
+   "oldText": "loose words",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "remove",
+   "oldText": "- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "replace",
+   "oldText": "- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "supersede",
+   "oldText": "- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "remove",
+   "oldText": "- 2026-01-05",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "replace",
+   "oldText": "- 2026-01-05",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "supersede",
+   "oldText": "- 2026-01-05",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "remove",
+   "oldText": "a",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "replace",
+   "oldText": "a",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "supersede",
+   "oldText": "a",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "remove",
+   "oldText": "nothing like it",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "replace",
+   "oldText": "nothing like it",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "supersede",
+   "oldText": "nothing like it",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "remove",
+   "oldText": "* star\nloose",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "replace",
+   "oldText": "* star\nloose",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "supersede",
+   "oldText": "* star\nloose",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "remove",
+   "oldText": "~~gone~~",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "replace",
+   "oldText": "~~gone~~",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "",
+   "action": "supersede",
+   "oldText": "~~gone~~",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "append",
+   "text": "- one\n  two   three",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend\n- 2026-05-04 · from chat \"A - B\" c · one two three\n",
+    "entry": "- 2026-05-04 · from chat \"A - B\" c · one two three"
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "append",
+   "text": "x · until 2027-01-01",
+   "until": "2026-06-01",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend\n- 2026-05-04 · from chat \"A - B\" c · x · until 2026-06-01\n",
+    "entry": "- 2026-05-04 · from chat \"A - B\" c · x · until 2026-06-01"
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "append",
+   "text": "see\n```\na\n```",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "next": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend\n- 2026-05-04 · from chat \"A - B\" c · see\n  ```\n  a\n  ```\n",
+    "entry": "- 2026-05-04 · from chat \"A - B\" c · see\n  ```\n  a\n  ```"
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "remove",
+   "oldText": "likes tea",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "replace",
+   "oldText": "likes tea",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "supersede",
+   "oldText": "likes tea",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "remove",
+   "oldText": " · from chat \"Trip\" · likes tea · until 2026-09-01",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "replace",
+   "oldText": " · from chat \"Trip\" · likes tea · until 2026-09-01",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "supersede",
+   "oldText": " · from chat \"Trip\" · likes tea · until 2026-09-01",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "remove",
+   "oldText": "고양이 이름은 나비다",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "replace",
+   "oldText": "고양이 이름은 나비다",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "supersede",
+   "oldText": "고양이 이름은 나비다",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "remove",
+   "oldText": "plain line",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "replace",
+   "oldText": "plain line",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "supersede",
+   "oldText": "plain line",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "remove",
+   "oldText": "star",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "replace",
+   "oldText": "star",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "supersede",
+   "oldText": "star",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "remove",
+   "oldText": "loose words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "replace",
+   "oldText": "loose words",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "supersede",
+   "oldText": "loose words",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "remove",
+   "oldText": "- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "replace",
+   "oldText": "- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "supersede",
+   "oldText": "- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "remove",
+   "oldText": "- 2026-01-05",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "replace",
+   "oldText": "- 2026-01-05",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "supersede",
+   "oldText": "- 2026-01-05",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "remove",
+   "oldText": "a",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "replace",
+   "oldText": "a",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "supersede",
+   "oldText": "a",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "remove",
+   "oldText": "nothing like it",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "replace",
+   "oldText": "nothing like it",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "supersede",
+   "oldText": "nothing like it",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "remove",
+   "oldText": "* star\nloose",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "replace",
+   "oldText": "* star\nloose",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "supersede",
+   "oldText": "* star\nloose",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "remove",
+   "oldText": "~~gone~~",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "replace",
+   "oldText": "~~gone~~",
+   "text": "- 2026-03-03 · from x · new  words",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "action": "supersede",
+   "oldText": "~~gone~~",
+   "text": "new\nfact",
+   "until": "2026-08-08",
+   "source": "chat \"A · B\"  c",
+   "read": {
+    "error": "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage."
+   }
+  }
+ ],
+ "forgets": [
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "passage": "나비",
+   "read": null
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "passage": "TEA",
+   "read": [
+    "# Notes\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+    [
+     "likes tea"
+    ]
+   ]
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "passage": "te",
+   "read": null
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "passage": "plain line",
+   "read": [
+    "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+    [
+     "plain line"
+    ]
+   ]
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "passage": "“star”",
+   "read": [
+    "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+    []
+   ]
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "passage": "not one",
+   "read": [
+    "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+    [
+     "not one"
+    ]
+   ]
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "passage": "loose  WORDS",
+   "read": [
+    "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+    [
+     "loose words"
+    ]
+   ]
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "passage": "loos",
+   "read": [
+    "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+    []
+   ]
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "passage": "trip",
+   "read": [
+    "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+    []
+   ]
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "passage": "gone more",
+   "read": [
+    "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+    [
+     "gone"
+    ]
+   ]
+  },
+  {
+   "current": "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+   "passage": "note",
+   "read": [
+    "# Notes\n- 2026-01-02 · from chat \"Trip\" · likes tea · until 2026-09-01\n- 2026-01-03 · code:\n```\n- 2026-01-03 · not one\n```\n- plain line\n* star\nloose words\n- 2026-01-04 · ~~gone~~ · superseded 2026-02-01\n  more of it\n- 2026-01-05 · 고양이 이름은 나비다 · updated 2026-02-02\n- ",
+    []
+   ]
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "passage": "나비",
+   "read": null
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "passage": "TEA",
+   "read": [
+    "---\ntitle: tea\n---\n# Tea\n\nteapot\nend",
+    [
+     "tea's ready",
+     "tea time",
+     "tea"
+    ]
+   ]
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "passage": "te",
+   "read": null
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "passage": "plain line",
+   "read": [
+    "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+    []
+   ]
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "passage": "“star”",
+   "read": [
+    "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+    []
+   ]
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "passage": "not one",
+   "read": [
+    "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+    []
+   ]
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "passage": "loose  WORDS",
+   "read": [
+    "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+    []
+   ]
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "passage": "loos",
+   "read": [
+    "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+    []
+   ]
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "passage": "trip",
+   "read": [
+    "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+    []
+   ]
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "passage": "gone more",
+   "read": [
+    "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+    []
+   ]
+  },
+  {
+   "current": "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+   "passage": "note",
+   "read": [
+    "---\ntitle: tea\n---\n# Tea\n1. tea ~~time~~\n\ntea\nteapot\n- 2026-02-02 · tea's ready\n  and tea\nend",
+    []
+   ]
+  }
+ ]
+}

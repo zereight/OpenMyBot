@@ -333,7 +333,7 @@ fn label(at: i64) -> String {
 }
 
 impl Server {
-    fn persons_own(&self, asker: &Asker) -> Result<(), String> {
+    pub(crate) fn persons_own(&self, asker: &Asker) -> Result<(), String> {
         match asker.run.is_some()
             || asker.work.as_ref().is_some_and(|work| {
                 self.board
