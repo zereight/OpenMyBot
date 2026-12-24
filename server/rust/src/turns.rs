@@ -476,10 +476,13 @@ pub(crate) struct Earlier {
     pub leaf: Option<String>,
 }
 
-fn queued(thread: &str, id: &str, reason: Option<&str>) -> Reply {
+fn queued(thread: &str, id: &str, reason: Option<&str>, picture: bool) -> Reply {
     let mut body = json!({ "ok": true, "queued": true, "queueId": id, "threadId": thread });
     if let Some(reason) = reason {
         body["reason"] = reason.into();
+    }
+    if picture {
+        body["blockedBy"] = "images".into();
     }
     reply::json(StatusCode::ACCEPTED, &body)
 }
@@ -613,7 +616,7 @@ impl Server {
                 let behind = self.owner_waits(thread)?;
                 if behind || self.at_limit(id)? {
                     let reason = (!behind).then_some("capacity");
-                    let reply = self.queue(id, thread, sent, target, reason)?;
+                    let reply = self.queue(id, thread, sent, target, reason, false)?;
                     drop(roster);
                     if behind {
                         let server = self.clone();
@@ -648,9 +651,10 @@ impl Server {
                     return Ok(accepted(thread, &stored));
                 }
             }
-            let steering = steering.filter(|_| sent.follow_up == FollowUp::Steer && !refused_steer);
-            let Some(steering) = steering else {
-                let reply = self.queue(id, thread, sent, target, None)?;
+            let steers = steering.is_some() && sent.follow_up == FollowUp::Steer && !refused_steer;
+            let picture = steers && followups::has_picture(&sent.text);
+            let Some(steering) = steering.filter(|_| steers && !picture) else {
+                let reply = self.queue(id, thread, sent, target, None, picture)?;
                 drop(roster);
                 if sent.follow_up == FollowUp::Restart {
                     self.interrupt(thread, None);
@@ -812,7 +816,7 @@ impl Server {
             return Ok(None);
         };
         same(known.text(), known.answers())?;
-        Ok(Some(queued(thread, &known.id, None)))
+        Ok(Some(queued(thread, &known.id, None, known.is_blocked())))
     }
 
     fn waiting(&self) -> Result<Vec<Waiting>, Error> {
@@ -852,6 +856,7 @@ impl Server {
         sent: &Sent,
         target: Option<&Value>,
         reason: Option<&str>,
+        picture: bool,
     ) -> Result<Reply, Refused> {
         let id = engine::uuid();
         let person = self.person()?;
@@ -871,6 +876,7 @@ impl Server {
             ("sendId", sent.send_id.as_deref().map(Value::from)),
             ("mentions", sent.mentions.clone()),
             ("reason", reason.map(Value::from)),
+            ("blockedBy", picture.then(|| "images".into())),
         ];
         for (name, value) in more {
             if let Some(value) = value {
@@ -880,7 +886,7 @@ impl Server {
         self.messages
             .write(|database| followups::add(database, bot, thread, &said))?;
         self.tell_queues()?;
-        Ok(queued(thread, &id, reason))
+        Ok(queued(thread, &id, reason, picture))
     }
 
     /// Stores a line where the conversation stands and tells the clients.
@@ -942,6 +948,12 @@ impl Server {
         waiting.retain(|one| one.thread == thread && one.bot == id && one.is_owners());
         if !waiting.iter().any(|one| one.id == asked) {
             return Err(refused(StatusCode::NOT_FOUND, "no such queued message"));
+        }
+        let running = self.turns.is_running(&thread);
+        if running && waiting.iter().any(Waiting::has_picture) {
+            let body =
+                json!({ "ok": true, "queued": true, "threadId": thread, "blockedBy": "images" });
+            return Ok(reply::json(StatusCode::OK, &body));
         }
         let words: Vec<&str> = waiting.iter().map(Waiting::words).collect();
         let steering = self.turns.steering(&thread).flatten();
