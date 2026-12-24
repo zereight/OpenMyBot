@@ -59,6 +59,8 @@ mod teammates;
 mod tool_text;
 mod turns;
 mod webhooks;
+mod widget;
+mod widgets;
 
 use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -208,6 +210,7 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         roster: RwLock::new(Roster::read(&arguments.data)?),
         messages: Messages::open(&arguments.data, arguments.own)?,
         turns: Turns::default(),
+        widgets: Default::default(),
         browser: Browser::new(arguments.browser.clone()),
         runner: Runner::default(),
         webhooks: Webhooks::default(),

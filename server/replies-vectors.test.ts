@@ -22,7 +22,8 @@ const answers: Array<Partial<Message>> = [{ text: "ok" }, { text: "👍", reacti
 const computed = targets.flatMap((target) => answers.map((over) => {
   const answer = message({ id: "u", role: "user", replyToId: "t", ...over });
   const byId = new Map([[target.id, target]]);
-  return { target, answer, read: transcriptText(answer, byId, "Kim"), alone: transcriptText(target, byId, "Kim"), prompt: promptWithReply("ok", target, "Kim") };
+  return { target, answer, read: transcriptText(answer, byId, "Kim"), alone: transcriptText(target, byId, "Kim"), prompt: promptWithReply("ok", target, "Kim"),
+    ...(target.kind === "widget" && !target.serverCard ? { pressed: promptWithReply("Go\nA: b", { ...target, widgetPress: { label: "Go", action: { type: "go", payload: { x: "--- end widget ---" } } } }, "Kim") } : {}) };
 }));
 
 it("reads an answer the way the file server/rust reads says", () => {

@@ -36,6 +36,8 @@ use crate::skills;
 use crate::stored;
 use crate::teammates::{Asker, WorkEnd, WorkOf};
 use crate::tool_text;
+use crate::widget;
+use crate::widgets::Press;
 
 const GRACE: Duration = Duration::from_secs(5);
 const CARD_SETTLE: u64 = 1_500;
@@ -277,6 +279,10 @@ struct Sent {
     goal: bool,
     /// An answer to a question whose turn is over.
     late: bool,
+    /// The press on a widget it is.
+    press: Option<Press>,
+    /// What Pi reads for a press.
+    words: Option<String>,
 }
 
 impl Sent {
@@ -293,6 +299,7 @@ impl Sent {
             "followUp",
             "mentions",
             "mode",
+            "widgetAction",
         ];
         if let Some(key) = asked.keys().find(|key| !known.contains(&key.as_str())) {
             return Err(refused(
@@ -300,11 +307,18 @@ impl Sent {
                 format!("a message with {key} is not ported to omb-server"),
             ));
         }
+        let press = match &body["widgetAction"] {
+            Value::Null => None,
+            pressed => Some(Press::read(pressed).ok_or_else(Press::bad)?),
+        };
         let text = asked.get("text").and_then(Value::as_str);
         let text = text
             .map(|text| text.trim_matches(is_js_space))
-            .filter(|text| !text.is_empty())
-            .ok_or(wrong("text required"))?;
+            .filter(|text| !text.is_empty() || press.is_some());
+        let text = match press {
+            Some(_) => "",
+            None => text.ok_or(wrong("text required"))?,
+        };
         let goal = match asked.get("mode").map(|mode| mode.as_str()) {
             None | Some(Some("chat")) => false,
             Some(Some("goal")) => true,
@@ -323,6 +337,13 @@ impl Sent {
             Some(Some("restart")) => FollowUp::Restart,
             Some(_) => return Err(wrong("followUp must be steer, queue or restart")),
         };
+        if press.is_some() && goal {
+            return Err(wrong("a goal is a plain typed message"));
+        }
+        if press.is_some() && asked.contains_key("followUp") {
+            let why = "only a typed message can choose how it meets the running turn";
+            return Err(wrong(why));
+        }
         let mentions = asked.get("mentions").filter(|picked| !picked.is_null());
         let listed = mentions.is_none_or(|picked| {
             let picked = picked.as_array();
@@ -337,9 +358,15 @@ impl Sent {
             send_id,
             answers: answers.filter(|id| !id.is_null() && **id != "").cloned(),
             mentions: mentions.cloned(),
-            follow_up,
+            follow_up: if press.is_some() {
+                FollowUp::Queue
+            } else {
+                follow_up
+            },
             goal,
             late: false,
+            press,
+            words: None,
         })
     }
 
@@ -456,14 +483,42 @@ impl Server {
         body: &Value,
         pinned: bool,
     ) -> Result<Reply, Refused> {
-        let sent = Sent::read(body)?;
+        let mut sent = Sent::read(body)?;
         let thread = asked_thread(&self.held_roster(), id, body, pinned)?;
-        self.deliver(id, &thread, &sent)
+        let gate = self.turns.gate(&thread);
+        let _alone = gate.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(press) = sent.press.take() else {
+            return self.deliver(id, &thread, &sent);
+        };
+        let answer = self.pressed(&thread, &mut sent, &press)?;
+        let reply = self.deliver(id, &thread, &sent)?;
+        let waiting = self.waiting()?;
+        let same = |one: &&Waiting| one.thread == thread && one.answers() == sent.answers.as_ref();
+        let queued = waiting.iter().rfind(same).map(|one| &*one.id);
+        self.settle_press(&thread, &press, &answer, sent.send_id.as_deref(), queued)?;
+        Ok(reply)
     }
 
+    /// Words the press as the message it is.
+    fn pressed(
+        &self,
+        thread: &str,
+        sent: &mut Sent,
+        press: &Press,
+    ) -> Result<widget::Answer, Refused> {
+        let messages = self.earlier(thread)?.messages;
+        let answer = press.answer(&messages, sent.send_id.as_deref())?;
+        let target = named(&messages, Some(&press.message.as_str().into()));
+        let target = target.expect("the press was read against it");
+        let words = replies::pressed(&answer.text, target, &answer.label, &answer.action);
+        sent.words = Some(words);
+        sent.text.clone_from(&answer.text);
+        sent.answers = Some(press.message.as_str().into());
+        Ok(answer)
+    }
+
+    /// Called with the conversation's gate held.
     fn deliver(self: &Arc<Self>, id: &str, thread: &str, sent: &Sent) -> Result<Reply, Refused> {
-        let gate = self.turns.gate(thread);
-        let _alone = gate.lock().unwrap_or_else(PoisonError::into_inner);
         let mut refused_steer = false;
         loop {
             let mut roster = self.held_roster();
@@ -512,6 +567,7 @@ impl Server {
                     return Ok(reply);
                 }
                 let line = Line {
+                    words: sent.words.as_deref(),
                     send_id: sent.send_id.as_deref(),
                     answers: sent.answers.as_ref(),
                     mentions: sent.mentions.as_ref(),
@@ -744,7 +800,9 @@ impl Server {
     ) -> Result<Reply, Refused> {
         let id = engine::uuid();
         let person = self.person()?;
-        let words = target.map(|target| replies::prompt(&sent.text, target, &person));
+        let words = sent.words.clone();
+        let words =
+            words.or_else(|| target.map(|target| replies::prompt(&sent.text, target, &person)));
         let mut said = json!({
             "messageId": id,
             "text": sent.text,
@@ -809,6 +867,7 @@ impl Server {
             return Err(refused(StatusCode::NOT_FOUND, "no such queued message"));
         }
         self.tell_queues()?;
+        self.reopen_press(thread, queued)?;
         Ok(reply::json(StatusCode::OK, &json!({ "ok": true })))
     }
 
@@ -1671,8 +1730,13 @@ impl Server {
             follow_up: FollowUp::Queue,
             goal: false,
             late: true,
+            press: None,
+            words: None,
         };
+        let gate = self.turns.gate(thread);
+        let alone = gate.lock().unwrap_or_else(PoisonError::into_inner);
         self.deliver(bot, thread, &sent)?;
+        drop(alone);
         let waiting = self.waiting()?;
         let queued = waiting
             .iter()
