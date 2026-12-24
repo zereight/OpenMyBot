@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 
 use crate::engine::{self, Launch};
 use crate::held::Held;
-use crate::{history, limits, prompt, sessions, skills, stored, team};
+use crate::{history, limits, prompt, sessions, skill_tools, skills, stored, team};
 
 const CONFIG: [&str; 3] = ["instances", "language", "profile"];
 /// Settings of other engines, of tools this server mounts none of, and of the app around a turn. None of them limits
@@ -421,6 +421,7 @@ pub fn plan(
     let library = config["features"]["skillsLibrary"] == true;
     let started = messages.first().and_then(|first| first["at"].as_f64());
     system.push_str(&skills::index(data, bot, library, started));
+    system.push_str(skill_tools::RULES);
     let agent_dir = engine::agent_dir(data, instance, &environment)?;
     let set = |name: &str| {
         let set = environment.iter().find(|(known, _)| known == name);
