@@ -45,15 +45,12 @@ const room = (message: Message) => renderToStaticMarkup(createElement(RoomToolCh
 describe("a member's failed turn in a room", () => {
   const signedOut = failed("error: Not logged in · Please run /login", { setup: true });
 
-  it("says the engine is signed out and offers the sign-in, not the CLI's /login text", () => {
+  it("says why the turn failed, with no sign-in to offer", () => {
     const markup = room(signedOut);
-    expect(markup).toContain("Claude isn&#x27;t signed in yet. Sign in below, then send your message again.");
-    expect(markup).toContain("Sign in to Claude");
+    expect(markup).toContain("Not logged in");
+    expect(markup).not.toContain("Sign in to Claude");
     expect(markup).not.toContain('data-testid="tool-activity"');
     expect(markup).not.toContain("truncate font-mono");
-    const details = markup.indexOf("<details");
-    expect(details).toBeGreaterThan(-1);
-    expect(markup.indexOf("Not logged in")).toBeGreaterThan(details);
   });
 
   it("is the very row a direct chat shows for the same failure", () => {

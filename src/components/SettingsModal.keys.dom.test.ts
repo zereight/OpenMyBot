@@ -35,7 +35,7 @@ vi.mock("@/lib/interface-mode", () => ({ useAdvancedMode: () => fx.advanced, set
 vi.mock("@/lib/analytics", () => ({ analyticsEnabled: () => false, setAnalyticsEnabled: vi.fn(), track: vi.fn() }));
 vi.mock("@/lib/use-owner-or-admin", () => ({ useOwnerOrAdmin: () => null }));
 vi.mock("./DesktopCapabilities", () => ({ useDesktopCapabilities: () => ({ capabilities: {} }) }));
-vi.mock("./EnginesSettings", () => ({ EnginesSettings: marker("engines") }));
+vi.mock("./PiSettings", () => ({ PiSettings: marker("engines") }));
 vi.mock("./DecisionModelSettings", () => ({ DecisionModelSettings: marker("decisionModel") }));
 vi.mock("./RemoteComputerSection", () => ({ RemoteComputerSection: marker("companion") }));
 vi.mock("./CustomDomainSettings", () => ({ CustomDomainSettings: () => null }));
@@ -111,10 +111,10 @@ describe("searching Settings for a key", () => {
     expect(row("fishAudio").closest("[hidden]")).toBeNull();
   });
 
-  it("names the OpenAI key twice: once for models, once for live calls", () => {
+  it("names the OpenAI key twice: once for itself, once for live calls", () => {
     flushSync(() => root.render(createElement(SettingsModal)));
     type("openai");
-    expect(result("openai")!.textContent).toMatch(/^OpenAI API key.*AI › AI providers$/);
+    expect(result("openai")!.textContent).toMatch(/^OpenAI API key.*AI › Voice and calls$/);
     expect(result("liveCalls")!.textContent).toMatch(/^OpenAI key.*AI › Voice and calls$/);
   });
 

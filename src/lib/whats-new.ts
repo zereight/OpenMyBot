@@ -2,14 +2,12 @@ import type { CloudAccountState } from "../../electron/cloud-account.mjs";
 import type { CloudOffer } from "../../electron/cloud-home.mjs";
 import { track } from "@/lib/analytics";
 import { t } from "@/lib/i18n";
-import { reportModelgoOffer, type ModelgoOfferAction } from "@/lib/modelgo-offer";
 import { WHATS_NEW_NOTICE } from "@/lib/notices";
 import type { TeamsAction } from "@/lib/teams-whats-new";
 
-/** The plan slides, which sell a Cloud plan or a team. `server` opens Add your own server; `modelgo` is the sponsor's;
- * `together` carries the notice of "This computer and My Cloud together". */
+/** The plan slides, which sell a Cloud plan or a team. `server` opens Add your own server; `together` carries the notice of "This computer and My Cloud together". */
 export type PlanSlide = "pro" | "team";
-export type WhatsNewSlide = PlanSlide | "server" | "modelgo" | "together";
+export type WhatsNewSlide = PlanSlide | "server" | "together";
 /** Who the account is to MausBot Cloud: no plan, a plan of its own, in a team, or something else (being bought, needing
  * attention, not checked). Null until the sign-in is restored and checked. */
 export type WhatsNewAudience = "none" | "own" | "team" | "other";
@@ -93,14 +91,13 @@ export const serverSetupHere = (local: boolean) => local && Boolean((window.ogb 
 /**
  * What's new, for everyone once, in this order:
  * - Add your own server where `server` (serverSetupHere);
- * - the sponsor's where `modelgo` (its corner card's own rules);
  * - the new Cloud where `plans` (whatsNewView, "none" where this page can't sell a plan) has it;
  * - Team where `team` starts or grows one, unless the Admin's offer was read and sells no Team plan (`teamSold` false);
  * - the notice of "This computer and My Cloud together" last, where `together` (togetherSlideDue).
  * "none" when no slide is for this page, which then keeps What's new for a page that has one.
  */
-export function whatsNewCarousel({ plans, team, teamSold, server, modelgo, addKey, staging = false, together = false }: {
-  plans: WhatsNewView | "loading" | "none"; team: TeamsAction | null; teamSold?: boolean; server: boolean; modelgo: boolean; addKey: boolean;
+export function whatsNewCarousel({ plans, team, teamSold, server, staging = false, together = false }: {
+  plans: WhatsNewView | "loading" | "none"; team: TeamsAction | null; teamSold?: boolean; server: boolean;
   staging?: boolean; together?: boolean;
 }): WhatsNewView | "loading" | "none" {
   if (plans === "loading") return "loading";
@@ -109,7 +106,6 @@ export function whatsNewCarousel({ plans, team, teamSold, server, modelgo, addKe
     : team.kind === "invite" ? { kind: "invite", url: team.url } : { kind: "start", inApp: team.inApp };
   const slides: WhatsNewSlide[] = [
     ...(server ? ["server" as const] : []),
-    ...(modelgo ? ["modelgo" as const] : []),
     ...(sold?.slides.includes("pro") ? ["pro" as const] : []),
     ...(teamSlide ? ["team" as const] : []),
     ...(together ? ["together" as const] : []),
@@ -119,19 +115,13 @@ export function whatsNewCarousel({ plans, team, teamSold, server, modelgo, addKe
   return {
     slides, audience: sold?.audience ?? "other", signedIn: sold?.signedIn ?? false, staging: sold?.staging ?? staging,
     plans: { ...(sold?.plans.pro && slides.includes("pro") ? { pro: sold.plans.pro } : {}), ...(teamTerms ? { team: teamTerms } : {}) },
-    ...(teamSlide ? { team: teamSlide } : {}), addKey,
+    ...(teamSlide ? { team: teamSlide } : {}),
   };
 }
 
-export type WhatsNewAction = "seen" | "next" | "back" | "got_it" | "get_pro" | "see_cloud" | "start_team" | "invite" | "set_up_server" | "get_key" | "add_key"
-  | "not_now" | "close";
+export type WhatsNewAction = "seen" | "next" | "back" | "got_it" | "get_pro" | "see_cloud" | "start_team" | "invite" | "set_up_server" | "not_now" | "close";
 
-const SPONSOR_STEPS: Partial<Record<WhatsNewAction, ModelgoOfferAction>> = { seen: "shown", get_key: "get_key", add_key: "add_key", not_now: "not_now", close: "close" };
-
-/** Every step of every slide on `whats_new`; the sponsor's slide also on `modelgo_offer`, as its card is counted. */
 export function reportWhatsNew(action: WhatsNewAction, slide: WhatsNewSlide, view: Pick<WhatsNewView, "audience" | "signedIn" | "team">, campaign: string = WHATS_NEW_NOTICE) {
   const audience = view.team?.kind === "invite" ? "team_admin" : view.audience === "own" ? "own_plan" : view.audience === "none" ? "no_plan" : "other";
   track("whats_new", { action, slide, audience, signed_in: view.signedIn, campaign });
-  const sponsor = slide === "modelgo" ? SPONSOR_STEPS[action] : undefined;
-  if (sponsor) reportModelgoOffer(sponsor, "popup", campaign);
 }

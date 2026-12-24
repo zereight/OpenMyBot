@@ -17,7 +17,7 @@ import { GrokBotMark } from "../GrokBotMark";
 import { GrokMovePopup } from "../GrokMovePopup";
 import { GrokMoveDialog } from "../lazy-screens";
 import { PRIMARY_BUTTON } from "../NoticeCard";
-import { ModelgoMark, type IconProps } from "../ProviderIcons";
+import { type IconProps } from "../ProviderIcons";
 import { TOOL_PAGE_TITLE, ToolPage, ToolPageHeader } from "../ToolPageShell";
 import { TeamsPopup } from "../whats-new/TeamsPopup";
 import { WhatsNewPopup } from "../whats-new/WhatsNewPopup";
@@ -25,7 +25,7 @@ import { BODY_TEXT, CHIP, DATE_TEXT, downloadedUpdate, MARK_TILE, QUIET_BUTTON, 
 import { useAnnouncements, type Announcements } from "./use-announcements";
 
 const BUILT_IN_MARK: Record<HistoryMark, ComponentType<IconProps>> = {
-  teams: UsersRound, cloud: Cloud, modelgo: ModelgoMark, grok: GrokBotMark, "product-hunt": Rocket,
+  teams: UsersRound, cloud: Cloud, grok: GrokBotMark, "product-hunt": Rocket,
 };
 type NoticeItem = Exclude<HistoryItem, { source: "release" }>;
 

@@ -49,7 +49,7 @@ it("keeps a saved conversation visible through an unavailable engine status and 
 it("offers AI setup when there is no conversation and every engine is unavailable", () => {
   vi.stubGlobal("fetch", () => new Promise(() => {}));
   state = { ...initialState, connected: true, hydrated: true,
-    instances: [{ instanceId: "claude", driverKind: "claudeAgent", displayName: "Claude", models: { default: "", options: [] }, snapshot: { state: "unavailable" } }],
+    instances: [{ instanceId: "pi", driverKind: "piAgent", displayName: "pi", install: { command: { darwin: "x", linux: "x", win32: "x" } }, models: { default: "", options: [] }, snapshot: { state: "unavailable" } }],
   };
   const container = document.createElement("div");
   document.body.append(container);
@@ -66,18 +66,18 @@ it("offers AI setup when there is no conversation and every engine is unavailabl
 
 it("keeps the setup page away for an engine that worked earlier on this page while its checks cannot finish, not after a real loss", () => {
   vi.stubGlobal("fetch", () => new Promise(() => {}));
-  const claude = (snapshot: AppState["instances"][number]["snapshot"]) => ({ instanceId: "claude", driverKind: "claudeAgent", displayName: "Claude", models: { default: "", options: [] }, snapshot });
-  state = { ...initialState, connected: true, hydrated: true, instances: [claude({ state: "available", authenticated: true })] };
+  const pi = (snapshot: AppState["instances"][number]["snapshot"]) => ({ instanceId: "pi", driverKind: "piAgent", displayName: "pi", install: { command: { darwin: "x", linux: "x", win32: "x" } }, models: { default: "", options: [] }, snapshot });
+  state = { ...initialState, connected: true, hydrated: true, instances: [pi({ state: "available", authenticated: true })] };
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   try {
     flushSync(() => root.render(createElement(App)));
-    state = { ...state, instances: [claude({ state: "unavailable", reason: "CLI probe timed out", busy: true })] };
+    state = { ...state, instances: [pi({ state: "unavailable", reason: "CLI probe timed out", busy: true })] };
     flushSync(() => root.render(createElement(App)));
     expect(container.textContent).not.toContain("Check again");
     // A check that answered "not installed" is a real loss: the setup page shows.
-    state = { ...state, instances: [claude({ state: "unavailable", reason: "`claude` CLI not found" })] };
+    state = { ...state, instances: [pi({ state: "unavailable", reason: "`pi` CLI not found" })] };
     flushSync(() => root.render(createElement(App)));
     expect(container.textContent).toContain("Check again");
   } finally {

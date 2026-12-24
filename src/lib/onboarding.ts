@@ -146,51 +146,6 @@ export function companyModelCount(state: { providers?: Array<{ configured: boole
   return (state?.providers ?? []).reduce((total, provider) => total + (provider.configured ? provider.models.length : 0), 0);
 }
 
-interface AiChoice {
-  driverKind: string;
-  access?: string;
-  readOnly?: boolean;
-  snapshot?: { freeFallback?: boolean };
-}
-
-/** The one way the welcome recommends to connect an AI, in the new-bot default's own order (shared/ai-ranking.ts: a Claude
- * account first, then a ChatGPT plan), and every other way. */
-export function aiChoices<Instance extends AiChoice>(instances: readonly Instance[]): { recommended?: Instance; others: Instance[] } {
-  const plan = (instance: Instance) => !instance.readOnly && instance.access !== "api" && instance.access !== "custom";
-  const recommended = rankAis(instances.filter(plan))[0] ?? instances.find((instance) => !instance.readOnly);
-  return { recommended, others: instances.filter((instance) => instance !== recommended) };
-}
-
-export type FirstAiKind = "claude" | "chatgpt" | "opencode";
-
-interface FirstAi extends AiChoice {
-  authentication?: { method?: string };
-  snapshot?: { freeFallback?: boolean; authenticationUnavailableReason?: string };
-}
-
-const FIRST_AIS: ReadonlyArray<[FirstAiKind, string]> = [["claude", "claudeAgent"], ["chatgpt", "codex"], ["opencode", "opencodeGo"]];
-
-/** The welcome's three first ways to connect an AI, in this order: a Claude account, a ChatGPT account through Codex and
- * OpenCode. Each is the provider's own sign-in that can work here: one already `ready` first, then ChatGPT's plan sign-in
- * in the browser, else the first listed (on a Cloud, which refuses the plan sign-in, Codex's own). */
-export function firstAis<Instance extends FirstAi>(
-  instances: readonly Instance[],
-  ready: (instance: Instance) => boolean = () => false,
-): Array<{ kind: FirstAiKind; instance: Instance }> {
-  const own = instances.filter((instance) => !instance.readOnly && instance.access !== "api" && instance.access !== "custom"
-    && !instance.snapshot?.authenticationUnavailableReason);
-  return FIRST_AIS.flatMap(([kind, driverKind]) => {
-    const group = own.filter((instance) => instance.driverKind === driverKind);
-    const instance = group.find(ready) ?? group.find((candidate) => candidate.authentication?.method === "browser-pkce") ?? group[0];
-    return instance ? [{ kind, instance }] : [];
-  });
-}
-
-/** OpenCode's free models need no account, so its setup keeps its own words instead of the plain sign-in line. */
-export function signInFollows(instance: SignInStep & { driverKind: string }): boolean {
-  return plainSignIn(instance) && instance.driverKind !== "opencodeGo";
-}
-
 /** The AI the welcome's Connect an AI step stands on: the best ready AI (the same ranking) that isn't OpenCode's free
  * backup unless the person `chose` it on the welcome, passing over one whose test message got no answer. An AI not
  * tested yet is `testing`; none ready is null. */
@@ -212,20 +167,6 @@ export function welcomeAi<Instance extends RankableAi>(
 /** It answered its test, or has no way to be tested and is trusted as before. */
 export function aiWorks(found: { state: AiTestState } | null): boolean {
   return found?.state === "passed" || found?.state === "untestable";
-}
-
-interface SignInStep {
-  snapshot: { state: string; authenticated?: boolean };
-  authentication?: unknown;
-  install?: { server?: unknown; managed?: unknown };
-}
-
-/** Whether the welcome's plain sign-in line fits this setup: a sign-in on the provider's own website, or a setup the app
- * does by itself before one. A step finished in Terminal keeps the setup's own instructions. */
-export function plainSignIn(instance: SignInStep): boolean {
-  return instance.snapshot.state === "available" && instance.snapshot.authenticated === false
-    ? Boolean(instance.authentication)
-    : Boolean(instance.install?.server || instance.install?.managed);
 }
 
 /** A status check that could not finish (`busy`, a starved machine) says nothing about whether an engine is there: it never

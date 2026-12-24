@@ -10,7 +10,6 @@ import { track } from "@/lib/analytics";
 import { announcementConditions, announcementPlan, announcementPlatform, announcementSurface, markLaunchAnnouncement, pickAnnouncement, providersRestricted, rememberCardSeen, rememberSponsorDay,
   reportAnnouncement, SPONSOR_CARDS_FOR_TEAM_MEMBERS, useAnnouncementCards, type SeenRecord } from "@/lib/announcements";
 import { brandStatus } from "@/lib/brand";
-import { modelgoOfferable, reportModelgoOffer } from "@/lib/modelgo-offer";
 type CloudPlanView = { kind: "signed-out" | "unknown" | "connecting" | "free" | "paid" | "attention" | "purchase" | "unverified" | "reauth" | "removed"; label?: string | null; trial?: unknown; checking?: boolean; paidAt?: number; reason?: string };
 function cloudPlanView(_account: unknown): CloudPlanView { return { kind: "signed-out" }; }
 function buyOfferAllowed(_view: CloudPlanView): boolean { return false; }
@@ -21,7 +20,7 @@ function offerTrialDays(_offer: unknown): null { return null; }
 import { jobRoutine, useCloudIntent } from "@/lib/cloud-intent";
 import { CLOUD_INTENT_GIVEN, cloudSetupStage } from "@/lib/cloud-setup";
 import { cornerPopupWaits, firstChatQuiet, firstReplyPending } from "@/lib/corner-popup";
-import { ANNOUNCEMENT_NOTICE, CLOUD_INTRO, CLOUD_NOTICE, CLOUD_OFFER_NOTICE, CLOUD_TRIAL_NOTICE, dismissNotice, dismissNotices, GROK_MOVE_NOTICE, introShown, introStage, launchNotice, markLaunchNotice, MODELGO_CARD_CAMPAIGN, MODELGO_CARD_NOTICE, nextNotice, noticeSeen, PHONE_UPDATE_NOTICE, phoneUpdateHint, PRODUCT_HUNT_NOTICE, TOGETHER_NOTICE, PRODUCT_HUNT_UNTIL, PRODUCT_HUNT_URL, SIMPLE_MODE_NOTICE, STAR_NOTICE, TEAMS_NOTICE, TWO_PLACES_NOTICE, UPDATES_CONSENT_NOTICE, usedBefore, TEAM_NEWS_NOTICE, WHATS_NEW_COVERS, WHATS_NEW_NOTICE } from "@/lib/notices";
+import { ANNOUNCEMENT_NOTICE, CLOUD_INTRO, CLOUD_NOTICE, CLOUD_OFFER_NOTICE, CLOUD_TRIAL_NOTICE, dismissNotice, dismissNotices, GROK_MOVE_NOTICE, introShown, introStage, launchNotice, markLaunchNotice, nextNotice, noticeSeen, PHONE_UPDATE_NOTICE, phoneUpdateHint, PRODUCT_HUNT_NOTICE, TOGETHER_NOTICE, PRODUCT_HUNT_UNTIL, PRODUCT_HUNT_URL, SIMPLE_MODE_NOTICE, STAR_NOTICE, TEAMS_NOTICE, TWO_PLACES_NOTICE, UPDATES_CONSENT_NOTICE, usedBefore, TEAM_NEWS_NOTICE, WHATS_NEW_COVERS, WHATS_NEW_NOTICE } from "@/lib/notices";
 import { rememberNoticeSeen } from "@/lib/announcement-history";
 import { reportTeams, teamsAction } from "@/lib/teams-whats-new";
 import { useTwoPlaces } from "@/lib/two-places";
@@ -49,8 +48,6 @@ function CloudTrialNoticeCard(_props: { view?: unknown; failed?: boolean; onActi
 function useCloudPlanSnapshot(_bridge: unknown): { trial?: { state: string; endsAt: number }; credit?: unknown; status?: string } | null { return {}; }
 import { GrokMovePopup, reportGrokMovePopup, type GrokMovePopupAction } from "./GrokMovePopup";
 import { GrokMoveDialog } from "./lazy-screens";
-import { openKeySettings } from "./keys/key-focus";
-import { ModelgoOfferCard, type ModelgoCardAction } from "./ModelgoOffer";
 import { LinkButton, NoticeCard, NoticeToast, NotNowButton } from "./NoticeCard";
 import { useDesktopNotices, useOtherDialogOpen } from "./notice-dialogs";
 import { localDesktopPage } from "./onboarding/welcome-viewer";
@@ -93,7 +90,7 @@ const FIRST_MESSAGES_MS = 6_000;
 export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { quiet?: boolean; viewer?: WelcomeViewer | null; now?: () => number }) {
   const {
     config, connected, routines, liveCall, enginesKnown, hasReadyEngine,
-    modelgoEngineReady, existing, firstChat, firstChatQuietNow, botsHere,
+    existing, firstChat, firstChatQuietNow, botsHere,
     no_api_key, one_bot_only, no_routine,
   } = useStoreSelector((s) => ({
     config: s.config,
@@ -102,7 +99,6 @@ export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { q
     liveCall: Boolean(s.liveCall && s.liveCall.status !== "ended"),
     enginesKnown: s.instances.length > 0,
     hasReadyEngine: s.instances.some(engineReady),
-    modelgoEngineReady: s.instances.some((instance) => instance.driverKind === "modelgo" && engineReady(instance)),
     existing: usedBefore(s.bots),
     firstChat: firstReplyPending(s),
     firstChatQuietNow: firstChatQuiet(s),
@@ -134,8 +130,6 @@ export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { q
   const [grokShown, setGrokShown] = useState(false);
   const [grokOpen, setGrokOpen] = useState(false);
   const [grokLanded, setGrokLanded] = useState(false);
-  const [modelgoShown, setModelgoShown] = useState(false);
-  const [modelgoSlideSeen, setModelgoSlideSeen] = useState(false);
   const consentHere = (local || viewer?.cloudHome === true) && brandStatus().source !== "file";
   const consent = useUpdatesConsent(consentHere ? updatesConsentBridge() : undefined);
   const [consentDone, setConsentDone] = useState(false);
@@ -224,13 +218,8 @@ export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { q
   // in wait for it, and count as seen with it.
   // A Cloud this person has: this page is one, or this desktop's sign-in has a plan of its own or a team's.
   const whatsNewTeam = organization === true || teams.kind === "start" ? null : teams;
-  // The sponsor's card, once more on its own: once per person (on a Team Cloud, its Owner and Admins), where ModelGo may be
-  // offered and is not set up yet, while promotional messages are on. What's new carries it as a slide by the same rules.
-  const modelgoSeen = noticeSeen(record, MODELGO_CARD_NOTICE) || Boolean(desktopState?.seen.includes(MODELGO_CARD_NOTICE));
-  const modelgoSetUp = Boolean(config?.modelgo?.configured) || modelgoEngineReady;
-  const modelgoHere = promotions && sponsorsHere && !modelgoSeen && !modelgoSetUp && modelgoOfferable(config?.managedPolicy);
-  const whatsNewState = !whatsNewHere ? "none" : togetherSlide === null || (modelgoHere && !config) ? "loading" : whatsNewCarousel({ plans, team: whatsNewTeam,
-    teamSold, server: serverSetupHere(local && !remote), modelgo: modelgoHere, addKey: viewer?.canSave !== false, staging: account?.staging === true,
+  const whatsNewState = !whatsNewHere ? "none" : togetherSlide === null ? "loading" : whatsNewCarousel({ plans, team: whatsNewTeam,
+    teamSold, server: serverSetupHere(local && !remote), staging: account?.staging === true,
     together: togetherSlide });
   const whatsNew = typeof whatsNewState === "object" ? whatsNewState : null;
   const whatsNewOwed = whatsNewState !== "none";
@@ -315,10 +304,6 @@ export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { q
     : picked === "wait" || !viewer || organization === null || moving === null || firstChat === null || mausBotFirst || liveCall || (desktop && !desktopState) ? null : true;
   const remembering = { desktop, liveIds: new Set(remoteCards.map(card => card.id)), save: (hintsSeen: string[]) => void api("/api/config", { method: "PUT", body: JSON.stringify({ onboarding: { hintsSeen } }) })
     .then(config => dispatch({ type: "configStatus", config })).catch(() => {}) };
-  // The sponsor's card: never in the launch a welcome or MausBot's card took, before a first reply, during a live call or a
-  // move; it waits until this place's settings are read.
-  const modelgoNow = !modelgoHere || moving || afterWelcome === true ? false
-    : !config || !viewer || organization === null || (desktop && !desktopState) || afterWelcome === null || mausBotFirst || moving === null || liveCall ? null : true;
   const retiredPhones = phonesToTell(linkPhones, record);
   const phoneNow = retiredPhones?.length === 0 ? false
     : retiredPhones === undefined || !viewer || mausBotFirst || liveCall ? null : true;
@@ -327,7 +312,7 @@ export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { q
   // FOLLOWERS); nothing else does.
   const notice = waits ? null
     : firstChatQuietNow ? (grokNow === true && (launch === null || launch === GROK_MOVE_NOTICE) ? GROK_MOVE_NOTICE : null)
-    : teamsHere || teamNewsNow !== false || cards || whatsNewOwed || consentHere || simpleDue || announcementNow !== false || twoFact !== false || togetherFact !== false || grokNow !== false || phoneNow !== false || modelgoNow !== false ? nextNotice({
+    : teamsHere || teamNewsNow !== false || cards || whatsNewOwed || consentHere || simpleDue || announcementNow !== false || twoFact !== false || togetherFact !== false || grokNow !== false || phoneNow !== false ? nextNotice({
     [TEAMS_NOTICE]: teamsNow,
     [TEAM_NEWS_NOTICE]: teamNewsNow,
     [GROK_MOVE_NOTICE]: grokNow,
@@ -345,10 +330,9 @@ export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { q
     [CLOUD_NOTICE]: !view ? false : view.kind === "unknown" ? null
       : Boolean(kind && !noticeSeen(record, CLOUD_NOTICE_CARD[kind].dismissed)),
     [TOGETHER_NOTICE]: togetherFact,
-    [MODELGO_CARD_NOTICE]: modelgoNow,
     [ANNOUNCEMENT_NOTICE]: announcementNow,
     [STAR_NOTICE]: !promotions || !bridge || moving || brandStatus().source === "file" || !existing ? false : moving === null ? null : true,
-  }, id => id === TEAMS_NOTICE ? teamsSeen : id === MODELGO_CARD_NOTICE ? modelgoSeen : id === CLOUD_INTRO ? stage === "done" && !introOpen
+  }, id => id === TEAMS_NOTICE ? teamsSeen : id === CLOUD_INTRO ? stage === "done" && !introOpen
     : id === STAR_NOTICE || id === PRODUCT_HUNT_NOTICE ? noticeSeen(record, id) : false, launch, closed) : null;
 
   const shownKey = notice === CLOUD_TRIAL_NOTICE ? key : notice === ANNOUNCEMENT_NOTICE ? `${notice}:${announcement?.id}` : notice;
@@ -379,9 +363,6 @@ export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { q
     } else if (shownKey === GROK_MOVE_NOTICE && !grokShown) {
       setGrokShown(true);
       reportGrokMovePopup("shown");
-    } else if (shownKey === MODELGO_CARD_NOTICE && !modelgoShown) {
-      setModelgoShown(true);
-      reportModelgoOffer("shown", "popup", MODELGO_CARD_CAMPAIGN);
     }
   }, [shownKey]);
 
@@ -414,14 +395,6 @@ export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { q
     return <TeamsPopup action={teams} onStep={step => reportTeams(step, teams)} onDone={done} onStart={() => dispatch({ type: "openCloudAdd", source: WHATS_NEW_SOURCES.team })} />;
   }
 
-  if (notice === MODELGO_CARD_NOTICE) {
-    const done = (action: ModelgoCardAction) => {
-      reportModelgoOffer(action, "popup", MODELGO_CARD_CAMPAIGN); close(); rememberNoticeSeen(MODELGO_CARD_NOTICE, record, writer);
-      if (action === "add_key") dispatch(openKeySettings("modelgo"));
-    };
-    return <ModelgoOfferCard addKey={viewer?.canSave !== false} onDone={done} />;
-  }
-
   if (notice === PHONE_UPDATE_NOTICE && retiredPhones?.length) {
     const done = () => { close(); const patch = dismissNotices(record, retiredPhones.map(phone => phoneUpdateHint(phone.id)));
       if (patch) void api("/api/config", { method: "PUT", body: JSON.stringify(patch) }).then(config => dispatch({ type: "configStatus", config })).catch(() => {}); };
@@ -438,14 +411,11 @@ export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { q
     const report = (action: WhatsNewAction, slide: WhatsNewSlide) => {
       // Shown here, the notice of the bots together is done: kept in this carousel, and never in the corner after.
       if (action === "seen" && slide === "together" && !togetherSlideKept) { setTogetherSlideKept(true); void togetherSlideShown(); }
-      if (action === "seen" && slide === "modelgo" && !modelgoSlideSeen) setModelgoSlideSeen(true);
       reportWhatsNew(action, slide, whatsNew);
     };
-    // The sponsor's slide on screen stands for its corner card; closed before it, the card still comes on a later launch.
-    const done = () => { close(); rememberNoticeSeen(WHATS_NEW_NOTICE, record, writer, [...WHATS_NEW_COVERS, ...(modelgoSlideSeen ? [MODELGO_CARD_NOTICE] : [])]); };
+    const done = () => { close(); rememberNoticeSeen(WHATS_NEW_NOTICE, record, writer, WHATS_NEW_COVERS); };
     return <WhatsNewPopup view={whatsNew} report={report} onDone={done} onBuy={slide => dispatch({ type: "openCloudAdd", source: WHATS_NEW_SOURCES[slide] })}
-      onSetUpServer={() => { askServerSetup(); dispatch({ type: "toggleAppSettings", open: true, section: "devices" }); }}
-      onAddKey={() => dispatch(openKeySettings("modelgo"))} />;
+      onSetUpServer={() => { askServerSetup(); dispatch({ type: "toggleAppSettings", open: true, section: "devices" }); }} />;
   }
 
   if (notice === UPDATES_CONSENT_NOTICE && consent.state) {

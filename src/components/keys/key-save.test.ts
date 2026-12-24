@@ -7,8 +7,7 @@ import { keyEntry, type KeyId } from "./key-catalog";
 import { saveKey } from "./key-save";
 
 const SLOTS: Array<[KeyId, string]> = [
-  ["openai", "openaiApiKey"], ["anthropic", "anthropicApiKey"], ["openrouter", "openrouterApiKey"], ["mistral", "mistralApiKey"], ["minimax", "minimaxApiKey"], ["cerebras", "cerebrasApiKey"],
-  ["groq", "groqApiKey"], ["greenference", "greenferenceApiKey"], ["modelgo", "modelgoApiKey"], ["meta", "metaApiKey"], ["deepseek", "deepseekApiKey"], ["openaiCompat", "openaiCompatApiKey"],
+  ["openai", "openaiApiKey"], ["openrouter", "openrouterApiKey"], ["modelgo", "modelgoApiKey"], ["deepseek", "deepseekApiKey"],
 ];
 
 beforeEach(() => fixture.api.mockReset().mockResolvedValue({}));
@@ -22,13 +21,6 @@ describe("saving an AI provider key", () => {
     await saveKey(keyEntry(id).target!, "", false);
     expect(setCredential.mock.calls).toEqual([[slot, "fixture-key"], [slot, ""]]);
     expect(fixture.api).not.toHaveBeenCalled();
-  });
-
-  it("carries the first Anthropic key's choice to leave Claude sign-ins alone", async () => {
-    const setCredential = vi.fn().mockResolvedValue({});
-    vi.stubGlobal("window", { ogb: { setCredential } });
-    await saveKey(keyEntry("anthropic").target!, "fixture-key", true);
-    expect(setCredential).toHaveBeenCalledExactlyOnceWith("anthropicApiKey", "fixture-key", { everyClaudeBot: false });
   });
 
   it.each(SLOTS)("uses the server's config for %s with no desktop store, as a Cloud page or a browser has none", async (id) => {

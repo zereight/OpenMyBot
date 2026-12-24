@@ -69,15 +69,12 @@ beforeEach(() => {
 });
 
 describe("Company models in the connected Organisation panel", () => {
-  it("lists each Company engine's readiness and reuses the engine install action without a personal sign-in", () => {
+  it("lists each Company engine's readiness and why one cannot run", () => {
     const html = render().html;
     expect(html).toContain("Approved models: 1");
     expect(html).toContain("Ready on this computer");
-    expect(html).toContain("Set up Codex");
-    expect(html).toContain("npm i -g @openai/codex");
-    expect(html).toContain("run through the Codex app on this computer");
-    expect(html).toContain("you don’t need to sign in to a personal account");
-    expect(html).not.toMatch(/Sign in to Codex/);
+    expect(html).toContain("not found");
+    expect(html).not.toMatch(/Set up Codex|npm i -g/);
     expect(html).toContain("Not configured");
   });
 

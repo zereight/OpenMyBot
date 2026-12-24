@@ -22,7 +22,7 @@ const EVERYDAY_PREFIXES: Record<string, readonly string[]> = {
   ],
   "MausBot Cloud: buying it, setting it up, moving to it and sharing with it": [
     "cloudBuy.", "cloudIntro.", "cloudTrial.", "cloudCancel.", "cloudSetup.", "cloudIntent.", "cloudNotice.", "cloudHowTo.", "whatsNew.",
-    "cloudCredit.", "cloudPower.", "cloudSignIn.", "cloudAdd.", "cloudHome.", "cloudPhone.", "cloudAccount.", "pro.", "lending.",
+    "cloudCredit.", "cloudPower.", "cloudAdd.", "cloudHome.", "cloudPhone.", "cloudAccount.", "pro.", "lending.",
     "files.", "usageMeter.", "roomCard.", "botLimit.",
   ],
   "routines and automations": ["routines.", "automations."],
@@ -52,13 +52,9 @@ const EVERYDAY_KEYS: Record<string, readonly string[]> = {
     "botSettings.replyStyle.conversationalHint", "voice.engine",
   ],
   "adding and sharing a bot": ["newBot.presetKeeps", "template.neverShared", "template.arrives"],
-  "signing in to an AI, the Cloud's own sign-in included": [
-    "engineSetup.claude.connectedAccount", "engineSetup.device.description", "engineSetup.device.security",
-    "engineSetup.device.connectedAccount", "engineSetup.device.failed", "engineSetup.device.enableNote", "engineSetup.device.interrupted", "accounts.claude.emailCode",
-    "engineSetup.grokBuild.description",
-    "engineSetup.grokBuild.security", "engineSetup.grokBuild.connectedAccount", "engineSetup.grokBuild.failed",
-    "engineSetup.serverInstall", "engineSetup.serverUpdate", "engineSetup.serverInstalling", "engineSetup.sendRedirect",
-    "engineSetup.sameMachine", "engineSetup.invalidStatus", "engines.trialCredit", "engines.trialCreditEnded",
+  "setting up the AI": [
+    "engineSetup.serverInstall", "engineSetup.serverUpdate", "engineSetup.serverInstalling",
+    "engineSetup.sameMachine", "engineSetup.invalidStatus", "engines.trialCreditEnded",
     "keys.cerebras.desc", "keys.groq.desc", "keys.meta.desc",
   ],
   "the Settings pages Simple mode shows": [

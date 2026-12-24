@@ -1,4 +1,4 @@
-import { offersSignIn } from "@/components/EngineSetup";
+import { needsSignIn } from "@/components/EngineSetup";
 import { t } from "@/lib/i18n";
 import { plainErrorLine } from "@/lib/plain-error";
 import type { Bot, InstanceInfo, Message } from "@/state/store";
@@ -14,7 +14,7 @@ export { failedTurnCause };
 type ActivityTool = NonNullable<Message["tool"]>;
 
 export function engineSignedOut(engine: InstanceInfo | undefined): boolean {
-  return Boolean(engine?.snapshot) && offersSignIn(engine);
+  return Boolean(engine?.snapshot) && needsSignIn(engine) && engine?.access !== "api";
 }
 
 export function signedOutEngine(tool: ActivityTool, engine: InstanceInfo | undefined): InstanceInfo | undefined {

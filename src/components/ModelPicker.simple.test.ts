@@ -436,7 +436,7 @@ describe("the model picker in Simple mode", () => {
     pane(opened)!.props.onSetUp(instance("claude"), false);
     const full = render(forBot);
     expect(pane(full)).toBeUndefined();
-    expect(full.nodes.find((node) => node.type === EngineSetup)?.props).toMatchObject({ intent: "cloud" });
+    expect(full.nodes.find((node) => node.type === EngineSetup)?.props).toMatchObject({ instance: { instanceId: "claude" } });
   });
 
   it("offers no sign-in row on a signed-in engine", () => {
@@ -1107,7 +1107,7 @@ describe("every capability of the picker stays reachable", () => {
       "engine status and refresh": fullHtml.includes("Sign-in required") && fullHtml.includes("data-model-refresh"),
       "the account select": fullHtml.includes('<option value="claude-work" selected="">Work</option>'),
       "install and sign-in help": full.nodes.some((node) => node.type === EngineSetup),
-      "providers and accounts, and API keys": fullHtml.includes("Model providers and accounts") && fullHtml.includes("data-model-add-api-keys"),
+      "the AI in Settings, with no API keys button": fullHtml.includes("The AI your bots run on") && !fullHtml.includes("data-model-add-api-keys"),
     };
     expect(missingFrom(behind)).toEqual([]);
 
@@ -1125,7 +1125,7 @@ describe("every capability of the picker stays reachable", () => {
     try {
       const html = menu(open(forBot).html);
       expect(html).toContain("Sonnet 5.5");
-      for (const hostOnly of ["data-simple-manage", "Model providers and accounts", "data-model-add-api-keys"]) {
+      for (const hostOnly of ["data-simple-manage", "The AI your bots run on", "data-model-add-api-keys"]) {
         expect(html, hostOnly).not.toContain(hostOnly);
       }
       // Nothing follows the thinking levels, so no divider hangs under them.
@@ -1186,7 +1186,7 @@ describe("every capability of the picker stays reachable", () => {
     const checks = {
       "chip shows account, model and effort": chipHtml.includes("data-model-account") && chipHtml.includes("data-model-effort"),
       "use the bot's model, checked while following": opened.nodes.some((node) => node.type === FollowBotModelRow),
-      "engine rail with Cloud, API keys and Local, and a way to add keys": html.includes(">Cloud<") && html.includes(">API keys<") && html.includes(">Local<") && html.includes("data-rail-add-api-key"),
+      "engine rail with Cloud, API keys and Local, and no way to add keys": html.includes(">Cloud<") && html.includes(">API keys<") && html.includes(">Local<") && !html.includes("data-rail-add-api-key"),
       "a managed engine stays on the rail, dimmed": html.includes("Managed by Acme") && html.includes("opacity-40"),
       "engine name, refresh and version": html.includes("data-model-refresh") && html.includes("2.1.300"),
       "the Claude account select": html.includes('aria-label="Account"'),
@@ -1194,7 +1194,7 @@ describe("every capability of the picker stays reachable", () => {
       "suggested models, the default and the bot's model tagged": html.includes(">Suggested<") && html.includes("(bot&#x27;s model)"),
       "effort select": html.includes('aria-label="Reasoning effort"'),
       "local models": html.includes("data-model-local-entry") && html.includes("1 available"),
-      "providers and accounts, and API keys": html.includes("Model providers and accounts") && html.includes("data-model-add-api-keys"),
+      "the AI in Settings, with no API keys button": html.includes("The AI your bots run on") && !html.includes("data-model-add-api-keys"),
     };
     expect(missingFrom(checks)).toEqual([]);
   });

@@ -10,12 +10,9 @@ import { VoiceCallPauseSetting } from "../VoiceCallPauseSetting";
 import { VoiceEveryReplySetting } from "../VoiceEveryReplySetting";
 import { VoicePlaybackRateSetting } from "../VoicePlaybackRateSetting";
 import { VoiceHearingSetting } from "../VoiceHearingSetting";
-import { BuiltInCustomHeaders } from "../OpenAiCompatCustomHeaders";
-import { BuiltInReplyWait, LmStudioServer, OtherOpenAiCompatServers } from "../OpenAiCompatServers";
-import { OllamaServer } from "../OllamaServer";
 import { KEY_CATALOG, KEY_SECTIONS, keyHidden, keyMatches, savedState, type KeyEntry, type KeyId, type KeySectionId } from "./key-catalog";
 import { finishKeyFocus, useKeyFocus, type KeyFocusRequest } from "./key-focus";
-import { AnthropicEveryClaudeBot, OpenAiCompatUrl, OpenCodeProviderKeys, VoiceServerUrl } from "./KeyPanels";
+import { VoiceServerUrl } from "./KeyPanels";
 import { VpsConnection } from "./VpsServersPanel";
 import { ComposioSignIn } from "./ComposioSignIn";
 import { ComposioUsers } from "./ComposioUsers";
@@ -25,17 +22,12 @@ import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-se
 const CARD = "rounded-xl bg-card in-data-[settings-look=simple]:rounded-[12px] in-data-[settings-look=simple]:border-[0.5px] in-data-[settings-look=simple]:border-(--settings-edge) in-data-[settings-look=simple]:bg-menu";
 const HIGHLIGHT_MS = 1600;
 
-const PANELS: Partial<Record<KeyId, (visible: boolean) => ReactNode>> = {
-  opencodeProviders: () => <OpenCodeProviderKeys />,
-  ollama: (visible) => <OllamaServer visible={visible} />,
-  lmStudio: () => <LmStudioServer heading={false} />,
+const PANELS: Partial<Record<KeyId, () => ReactNode>> = {
   chatterbox: () => <VoiceServerUrl />,
   vps: () => <VpsConnection />,
 };
 
 const EXTRAS: Partial<Record<KeyId, () => ReactNode>> = {
-  anthropic: () => <AnthropicEveryClaudeBot />,
-  openaiCompat: () => <><OpenAiCompatUrl /><BuiltInReplyWait /><BuiltInCustomHeaders /><OtherOpenAiCompatServers /></>,
   liveKey: () => <LiveProviderSettings />,
   composio: () => <><ComposioSignIn /><ComposioUsers /></>,
 };
@@ -46,7 +38,7 @@ function connected(entry: KeyEntry, config: ConfigStatus | null | undefined): bo
   return saved.configured || saved.included === true;
 }
 
-function PanelRow({ entry, visible }: { entry: KeyEntry; visible: boolean }) {
+function PanelRow({ entry }: { entry: KeyEntry }) {
   const state = useStoreSelector((s) => ({ config: s.config }), sameFields);
   const titleId = useId();
   const saved = savedState(entry, state.config);
@@ -54,7 +46,7 @@ function PanelRow({ entry, visible }: { entry: KeyEntry; visible: boolean }) {
   return (
     <div data-key-row={entry.id} role="group" aria-labelledby={titleId} className={KEY_ROW}>
       <RowHeading entry={entry} status={status} titleId={titleId} />
-      <div className={cn("flex flex-col gap-2", KEY_CONTENT)}>{PANELS[entry.id]?.(visible)}</div>
+      <div className={cn("flex flex-col gap-2", KEY_CONTENT)}>{PANELS[entry.id]?.()}</div>
     </div>
   );
 }
@@ -83,9 +75,9 @@ function ElsewhereRow({ entry }: { entry: KeyEntry }) {
   );
 }
 
-export function KeyCatalogRow({ entry, visible }: { entry: KeyEntry; visible: boolean }) {
+export function KeyCatalogRow({ entry }: { entry: KeyEntry }) {
   if (entry.kind === "uses" && entry.uses) return <KeyRow id={entry.uses} row={entry.id} />;
-  if (entry.kind === "panel") return <PanelRow entry={entry} visible={visible} />;
+  if (entry.kind === "panel") return <PanelRow entry={entry} />;
   if (entry.kind === "elsewhere") return <ElsewhereRow entry={entry} />;
   return <KeyRow id={entry.id}>{EXTRAS[entry.id]?.()}</KeyRow>;
 }
@@ -113,7 +105,7 @@ function KeySection({ id, rows, open, onToggle }: { id: KeySectionId; rows: KeyE
         <ChevronRight size={14} aria-hidden="true" className={cn("shrink-0 text-ink-secondary transition-transform motion-reduce:transition-none", open && "rotate-90")} />
       </button>
       <div id={bodyId} hidden={!open} className="flex flex-col gap-0.5 border-t border-hairline/40 px-1 py-1.5 in-data-[settings-look=simple]:border-t-[0.5px] in-data-[settings-look=simple]:border-(--settings-edge)">
-        {rows.map((entry) => <KeyCatalogRow key={entry.id} entry={entry} visible={open} />)}
+        {rows.map((entry) => <KeyCatalogRow key={entry.id} entry={entry} />)}
         {id === "voice" && <VoicePlaybackRateSetting />}
         {id === "voice" && <VoiceCallPauseSetting />}
         {id === "voice" && <VoiceEveryReplySetting />}
@@ -135,13 +127,11 @@ function landOn(page: HTMLElement | null, request: KeyFocusRequest, section: Key
   return true;
 }
 
-/** `bare`: inside AI's Other services, every section is a fold row in one card; `exclude`: sections listed elsewhere
- * (AI providers are AI's own Providers list), unless a search or a link asks for a key in one. */
-export function KeysPage({ bare = false, exclude = [] }: { bare?: boolean; exclude?: KeySectionId[] } = {}) {
+export function KeysPage({ bare = false }: { bare?: boolean } = {}) {
   const state = useStoreSelector((s) => ({ config: s.config }), sameFields);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<ReadonlySet<KeySectionId>>(() => new Set(
-    KEY_SECTIONS.filter((section) => section.id === "ai" || KEY_CATALOG.some((entry) => entry.section === section.id && connected(entry, state.config)))
+    KEY_SECTIONS.filter((section) => KEY_CATALOG.some((entry) => entry.section === section.id && connected(entry, state.config)))
       .map((section) => section.id),
   ));
   const pageRef = useRef<HTMLDivElement>(null);
@@ -150,7 +140,7 @@ export function KeysPage({ bare = false, exclude = [] }: { bare?: boolean; exclu
 
   useEffect(() => {
     if (!focus) return;
-    const section = KEY_CATALOG.find((entry) => entry.id === focus.row)?.section ?? "ai";
+    const section = KEY_CATALOG.find((entry) => entry.id === focus.row)?.section ?? KEY_SECTIONS[0]!.id;
     setQuery("");
     setOpen((current) => current.has(section) ? current : new Set([...current, section]));
     let frame = 0;
@@ -164,8 +154,7 @@ export function KeysPage({ bare = false, exclude = [] }: { bare?: boolean; exclu
   }, [focus]);
 
   const rows = KEY_CATALOG.filter((entry) => keyMatches(entry, q, state.config) && !keyHidden(entry.id, state.config));
-  const asked = focus ? KEY_CATALOG.find((entry) => entry.id === focus.row)?.section : undefined;
-  const sections = KEY_SECTIONS.filter((section) => !exclude.includes(section.id) || section.id === asked).flatMap((section) => {
+  const sections = KEY_SECTIONS.flatMap((section) => {
     const own = rows.filter((entry) => entry.section === section.id);
     return own.length > 0 ? [{ id: section.id, rows: own }] : [];
   });
@@ -189,7 +178,7 @@ export function KeysPage({ bare = false, exclude = [] }: { bare?: boolean; exclu
               <SettingsFoldRow key={id} id={`keys-${id}`} title={t(section.titleKey)} subtitle={t(section.purposeKey)} leading={<span aria-hidden="true" />}
                 value={count > 0 ? t("keys.section.connected", { count }) : undefined} open={open.has(id)} onToggle={() => toggle(id)}>
                 <div data-keys-section={id} className="flex flex-col gap-0.5 py-1.5">
-                  {sectionRows.map((entry) => <KeyCatalogRow key={entry.id} entry={entry} visible={open.has(id)} />)}
+                  {sectionRows.map((entry) => <KeyCatalogRow key={entry.id} entry={entry} />)}
                   {id === "voice" && <VoicePlaybackRateSetting />}
                   {id === "voice" && <VoiceCallPauseSetting />}
                   {id === "voice" && <VoiceEveryReplySetting />}

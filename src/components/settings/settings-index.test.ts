@@ -118,15 +118,6 @@ describe("the pages", () => {
     }
   });
 
-  it("offers a team's member the AI page, and resolves a link to it, when an engine there takes their own sign-in", () => {
-    const member = { ...PEOPLE["a team member"], ownSignIn: true };
-    expect(ids(member)).toContain("ai");
-    expect(resolveSettingsTarget("ai", member)).toEqual({ page: "ai" });
-    expect(resolveSettingsTarget("ai", PEOPLE["a team member"])).toEqual({ page: "overview", missing: "ai" });
-    for (const page of ["desktops", "usage", "transfer", "data"] as const) expect(ids(member)).not.toContain(page);
-    expect(ids(fullContext({ client: true, ownSignIn: true }))).not.toContain("ai");
-  });
-
   it("drops the place's pages and Plan & billing for a paired client, which keeps This app", () => {
     expect(ids(fullContext({ client: true }))).toEqual(["overview", "account", "app", "general", "appearance", "privacy"]);
   });
@@ -193,8 +184,7 @@ describe("search", () => {
   it.each(["cancel", "billing", "invoice", "subscription", "refund"])("puts Plan & billing first for “%s”", (query) => expect(first(query)?.page).toBe("plan"));
   it.each(["voice", "microphone", "dictation"])("puts the Talk shortcut first for “%s” on the desktop", (query) => expect(first(query)?.id).toBe("talk"));
   it("puts All bots on You and your bots", () => expect(first("all bots")?.page).toBe("bots"));
-  it.each(["kimi", "hidden providers", "unhide"])("puts AI › Providers first for “%s”", (query) => expect(first(query)?.id).toBe("providers"));
-  it("finds AI › Providers for “cursor” beside importing from Cursor", () => expect(find("cursor").map((hit) => hit.entry.id)).toEqual(expect.arrayContaining(["providers", "ai-apps"])));
+  it.each(["pi", "engine"])("puts the AI bots run on first for “%s”", (query) => expect(first(query)?.id).toBe("providers"));
   it("opens an old link to Activity at the top of Data in the desktop app, where only a browser has it", () => {
     expect(resolveSettingsTarget("activity", fullContext({ advanced: false }))).toEqual({ page: "data", advanced: true });
     expect(resolveSettingsTarget("activity", fullContext())).toEqual({ page: "data" });
