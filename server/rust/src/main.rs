@@ -37,6 +37,7 @@ mod notifications;
 mod own_automations;
 mod page_folder;
 mod pages;
+mod passed_files;
 mod peer;
 mod pi_app;
 mod programs;
@@ -215,6 +216,7 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         messages: Messages::open(&arguments.data, arguments.own)?,
         turns: Turns::default(),
         cards: Default::default(),
+        passing: Default::default(),
         apps: Default::default(),
         browser: Browser::new(arguments.browser.clone()),
         runner: Runner::default(),

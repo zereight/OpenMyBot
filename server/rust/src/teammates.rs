@@ -14,6 +14,7 @@ use crate::envelope::{self, Names};
 use crate::lines;
 use crate::messages::Error;
 use crate::notes;
+use crate::passed_files;
 use crate::roster::{Opened, Roster};
 use crate::routes::{Refused, Server};
 use crate::routines::{self, text};
@@ -241,12 +242,6 @@ impl Server {
         if words("group_id", 128)?.is_some() {
             return Err("this app does not run rooms: leave group_id out and hand the work to the bots themselves".into());
         }
-        if asked["files"]
-            .as_array()
-            .is_some_and(|files| !files.is_empty())
-        {
-            return Err("this app passes no files along: name their whole paths in the message, which every bot on this computer can read".into());
-        }
         let message = words("message", BRIEF_MAX)?
             .ok_or("coordinate_bots needs bot_ids (1 to 4 bots) and a message")?;
         let ids = asked["bot_ids"]
@@ -269,6 +264,13 @@ impl Server {
         } else {
             "notify"
         };
+        let named = asked["files"]
+            .as_array()
+            .is_some_and(|files| !files.is_empty());
+        if named && answers.is_some() {
+            return Err("files do not travel with an answer. Send the answer without files, then pass the files in a new coordinate_bots message to that teammate.".into());
+        }
+        let files = self.take_files(asker, &asked["files"], ids.len())?;
         let failed = |error: Error| {
             eprintln!("omb-server: a hand-off was not kept: {error}");
             "the hand-off could not be kept; nothing was sent".to_owned()
@@ -357,10 +359,18 @@ impl Server {
                 if let Some(done_when) = &done_when {
                     node["doneWhen"] = done_when.as_str().into();
                 }
+                let sender = roster.bot(&asker.bot).map(|bot| bot.name());
+                self.pass_files(
+                    asker,
+                    &sender.unwrap_or_default(),
+                    text(&node, "id"),
+                    &files,
+                )
+                .map_err(failed)?;
                 self.board
                     .put(&node, &[("enqueued", "queued")])
                     .map_err(failed)?;
-                self.show_sent(&roster, asker, &node, reason.as_deref())
+                self.show_sent(&roster, asker, &node, reason.as_deref(), &files)
                     .map_err(failed)?;
                 Ok((bot, node))
             })();
@@ -388,7 +398,12 @@ impl Server {
         } else {
             "Queued one way. Nothing comes back and nothing resumes you; continue your turn."
         };
-        Ok(json!({ "receipts": receipts, "message": next }).to_string())
+        let mut answer = json!({ "receipts": receipts, "message": next });
+        if !files.is_empty() {
+            let names: Vec<&str> = files.iter().map(|file| text(file, "name")).collect();
+            answer["files"] = format!("Passed {} to each teammate the work was sent to: copied into its own inbox, shown to the person on the hand-off line.", names.join(", ")).into();
+        }
+        Ok(answer.to_string())
     }
 
     /// The record of the asker's own turn: what a teammate gave it, or one made now for the request it answers.
@@ -505,6 +520,7 @@ impl Server {
         asker: &Asker,
         node: &Value,
         reason: Option<&str>,
+        files: &[Value],
     ) -> Result<(), Error> {
         let bot = roster.bot(bot_of(node)).expect("it was just handed work");
         let language = lines::language(&self.data);
@@ -524,6 +540,9 @@ impl Server {
         message.insert("tool".into(), tool);
         if !node["doneWhen"].is_null() {
             message.insert("doneWhen".into(), node["doneWhen"].clone());
+        }
+        if !files.is_empty() {
+            message.insert("attachments".into(), passed_files::chips(files));
         }
         message.insert("spawn".into(), json!({ "turnId": asker.turn }));
         message.insert(
@@ -822,8 +841,8 @@ impl Server {
         }
         let person = self.person()?;
         let rerun = node["restart"] == "rerun";
+        let mut settled = Vec::new();
         let mut words = if resumes {
-            let mut settled = Vec::new();
             for child in self.board.children(id)? {
                 if awaited(&child) && ended(&child) {
                     let name = roster
@@ -850,6 +869,11 @@ impl Server {
         if rerun {
             words.insert_str(0, envelope::AFTER_RESTART);
         }
+        let files = self.files_for(&node, &settled, resumes, rerun);
+        words.push_str(&files.unwrap_or_else(|error| {
+            eprintln!("omb-server: the files of the work {id} were not passed: {error}");
+            String::new()
+        }));
         let given = !node["parentId"].is_null();
         let shown = (!resumes && !rerun).then(|| {
             let mut message = row("bot", "text", None);
@@ -1017,6 +1041,9 @@ impl Server {
         for thread in threads {
             self.forget_goal(thread);
             self.stop_waiting(thread);
+        }
+        if let Err(error) = self.forget_files(threads) {
+            eprintln!("omb-server: files passed to a deleted conversation stayed behind: {error}");
         }
     }
 }

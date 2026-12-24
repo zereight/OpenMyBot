@@ -1,0 +1,67 @@
+{
+ "names": [
+  "report.pdf",
+  "Report.PDF",
+  "보고서 최종.md",
+  "a/b\\c.txt",
+  "..hidden",
+  "no extension",
+  "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.png",
+  "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가.csv",
+  "tab\tand\nline.txt",
+  "q?<>|\"*.json",
+  " spaced  out .txt",
+  "...",
+  "",
+  "a.tar.gz",
+  "a.tar.gz",
+  "ﬁle(1)+@,-_.md",
+  "trail. .txt"
+ ],
+ "files": [
+  "report.pdf",
+  "Report-2.PDF",
+  "보고서 최종.md",
+  "a_b_c.txt",
+  "hidden",
+  "no extension",
+  "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.png",
+  "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가.csv",
+  "tab_and_line.txt",
+  "q______.json",
+  "spaced out.txt",
+  "file",
+  "file-2",
+  "a.tar.gz",
+  "a.tar-2.gz",
+  "file(1)+@,-_.md",
+  "trail.txt"
+ ],
+ "senders": [
+  [
+   "Ada Lovelace",
+   "id-1",
+   "ada-lovelace"
+  ],
+  [
+   "시사 담당",
+   "ABC-9",
+   "abc-9"
+  ],
+  [
+   "  --  ",
+   "",
+   "teammate"
+  ],
+  [
+   "Café №5",
+   "x",
+   "cafe-no5"
+  ],
+  [
+   "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+   "x",
+   "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+  ]
+ ]
+}
