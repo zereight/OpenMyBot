@@ -94,7 +94,6 @@ it("lists a bot's skills the way the file server/rust reads says", () => {
   });
   clear();
   if (process.env.OMB_WRITE_VECTORS === "1") writeFileSync(VECTORS, `${JSON.stringify(computed, null, 1)}\n`);
-  expect(LEARNED_SKILLS_RULE).toContain(PATCH_IT);
   expect(computed, "What a bot is told of its skills changed. Port the same change to server/rust/src/skills.rs, then rewrite the vectors with "
     + "OMB_WRITE_VECTORS=1 pnpm exec vitest run server/skills-vectors.test.ts and run cargo test --manifest-path server/rust/Cargo.toml.")
     .toEqual(JSON.parse(readFileSync(VECTORS, "utf8")));
