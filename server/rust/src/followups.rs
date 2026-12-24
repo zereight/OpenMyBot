@@ -65,6 +65,15 @@ impl Waiting {
         self.said["sendId"].as_str()
     }
 
+    /// It waits because Pi takes no picture into a running answer.
+    pub fn is_blocked(&self) -> bool {
+        self.said["blockedBy"] == "images"
+    }
+
+    pub fn has_picture(&self) -> bool {
+        has_picture(self.text())
+    }
+
     fn shown(&self) -> Value {
         let mut shown = json!({ "queueId": self.id, "text": self.text() });
         if let Some(reason) = self.said["reason"].as_str() {
@@ -72,6 +81,11 @@ impl Waiting {
         }
         shown
     }
+}
+
+pub fn has_picture(text: &str) -> bool {
+    let mut tags = text.split("<attached-image").skip(1);
+    tags.any(|rest| rest.starts_with(char::is_whitespace))
 }
 
 /// Every message that waits in a bot's conversation, the first sent first.
@@ -251,6 +265,18 @@ mod tests {
             "don't stop",
         ] {
             assert!(!is_stop(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_picture_is_known_by_its_tag() {
+        assert!(has_picture("look\n<attached-image path=\"/a.png\" />"));
+        for text in [
+            "look",
+            "<attached-file path=\"/a.png\" />",
+            "<attached-images>",
+        ] {
+            assert!(!has_picture(text), "{text}");
         }
     }
 

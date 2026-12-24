@@ -261,8 +261,8 @@ fn instance(data: &Path, browser: bool, id: &str, entry: &Value) -> Value {
             "dataMcp": false,
             "emailMcp": false,
             "browserMcp": browser,
-            "images": false,
-            "nativeImageInput": false,
+            "images": true,
+            "nativeImageInput": true,
             "effortLevels": EFFORTS,
             "modelVariants": false,
             "queueing": true,
@@ -397,6 +397,15 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn pictures_go_to_pi_with_a_message_of_their_own() {
+        let told = instance(Path::new("/nonexistent"), false, "pi", &json!({}));
+        let told = &told["capabilities"];
+        assert_eq!(told["images"], true);
+        assert_eq!(told["nativeImageInput"], true);
+        assert_eq!(told["steerImages"], false);
     }
 
     #[test]
