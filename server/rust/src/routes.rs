@@ -71,6 +71,8 @@ pub struct Server {
     pub turns: Turns,
     /// Held while a stored widget or page is read and changed.
     pub cards: Mutex<()>,
+    /// Held while the record of files that go between bots is read and changed.
+    pub passing: Mutex<()>,
     pub apps: Apps,
     pub browser: Browser,
     pub runner: Runner,

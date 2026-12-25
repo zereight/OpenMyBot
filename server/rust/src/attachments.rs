@@ -103,6 +103,16 @@ const BIN: &str = "application/octet-stream";
 
 type Stopped = (StatusCode, String);
 
+/// A file a bot named, read.
+pub struct Taken {
+    pub name: String,
+    pub mime: &'static str,
+    pub picture: bool,
+    extension: String,
+    source: PathBuf,
+    pub bytes: Vec<u8>,
+}
+
 fn no<T>(status: StatusCode, why: impl Into<String>) -> Result<T, Stopped> {
     Err((status, why.into()))
 }
@@ -337,7 +347,7 @@ impl Server {
         }
     }
 
-    fn stored(&self, name: &str) -> Option<PathBuf> {
+    pub(crate) fn stored(&self, name: &str) -> Option<PathBuf> {
         let (id, extension) = name.split_once('.')?;
         let known = extension == "bin" || served_as(extension) != BIN;
         (is_id(id) && known).then(|| self.store().join(name))
@@ -616,12 +626,8 @@ impl Server {
         Ok((said, shown))
     }
 
-    /// A bot gives the owner a file (`attach_file`).
-    pub(crate) fn attach_file(&self, asker: &Asker, asked: &Value) -> Result<String, String> {
-        let wanted = text(asked, "path").trim();
-        if wanted.is_empty() {
-            return Err("path is required".into());
-        }
+    /// Reads a file a bot names to show or to pass on, where it may send one from.
+    pub(crate) fn take(&self, asker: &Asker, wanted: &str, name: &str) -> Result<Taken, String> {
         let local = wanted.strip_prefix("file://").unwrap_or(wanted);
         let local = match local.strip_prefix("~/") {
             Some(rest) => Path::new(&std::env::var_os("HOME").unwrap_or_default()).join(rest),
@@ -679,34 +685,64 @@ impl Server {
                 if picture { "image" } else { "file" }
             ));
         }
+        let bytes = fs::read(&path).map_err(|error| format!("{wanted} cannot be read: {error}"))?;
+        let named = name.trim().rsplit(['/', '\\']).next().unwrap_or_default();
+        let named = if named.is_empty() { &real } else { named };
+        let shown =
+            shown_name(named, if code { None } else { Some(kept) }).map_err(|(_, why)| why)?;
+        Ok(Taken {
+            name: shown,
+            mime: mime.split(';').next().unwrap_or(mime),
+            picture,
+            extension: kept.to_owned(),
+            source: path,
+            bytes,
+        })
+    }
+
+    pub(crate) fn keep_taken(&self, taken: &Taken) -> Result<PathBuf, String> {
+        let kept = self.keep(&taken.bytes, &taken.extension, None);
+        kept.map_err(|(_, why)| why)
+    }
+
+    /// A bot gives the owner a file (`attach_file`).
+    pub(crate) fn attach_file(&self, asker: &Asker, asked: &Value) -> Result<String, String> {
+        let wanted = text(asked, "path").trim();
+        if wanted.is_empty() {
+            return Err("path is required".into());
+        }
+        let taken = self.take(asker, wanted, text(asked, "name"))?;
         if !self.turns.attaches(&asker.thread, PER_TURN) {
             return Err(format!(
                 "You already attached {PER_TURN} files this turn. Put the rest in one document or archive summary instead."
             ));
         }
-        let bytes = fs::read(&path).map_err(|error| format!("{wanted} cannot be read: {error}"))?;
-        let stored = self.keep(&bytes, kept, None).map_err(|(_, why)| why)?;
-        let named = text(asked, "name")
-            .trim()
-            .rsplit(['/', '\\'])
-            .next()
-            .unwrap_or_default();
-        let named = if named.is_empty() { &real } else { named };
-        let shown =
-            shown_name(named, if code { None } else { Some(kept) }).map_err(|(_, why)| why)?;
+        let stored = self.keep_taken(&taken)?;
         let mut message = row("bot", "text", None);
         message.insert("text".into(), "".into());
-        let kind = if picture { "image" } else { "file" };
+        let kind = if taken.picture { "image" } else { "file" };
         message.insert(
             "attachments".into(),
-            json!([{ "kind": kind, "path": stored, "mime": mime.split(';').next(), "name": shown, "source": path }]),
+            json!([{ "kind": kind, "path": stored, "mime": taken.mime, "name": taken.name, "source": taken.source }]),
         );
         message.insert("sentInTurn".into(), asker.turn.as_str().into());
         self.tell_line(&asker.thread, message, None)
             .map_err(|error| format!("the file was not shown: {error}"))?;
+        let back = self
+            .pass_back(asker, &taken, &stored)
+            .unwrap_or_else(|error| {
+                eprintln!("omb-server: a file did not go back with its work: {error}");
+                false
+            });
         Ok(format!(
-            "Attached {shown} ({} bytes). It now appears in the chat with a preview.",
-            bytes.len()
+            "Attached {} ({} bytes). It now appears in the chat with a preview.{}",
+            taken.name,
+            taken.bytes.len(),
+            if back {
+                " It also goes back with your result."
+            } else {
+                ""
+            }
         ))
     }
 }
