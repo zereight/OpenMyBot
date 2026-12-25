@@ -126,6 +126,8 @@ pub struct Allowed {
     pub cookie: Option<String>,
     /// When the session it came with ends.
     pub until: Option<f64>,
+    /// That session; none for the owner on this computer.
+    pub session: Option<String>,
 }
 
 pub struct Gate {
@@ -147,6 +149,7 @@ impl Gate {
             return own_page(method, headers).map(|()| Allowed {
                 cookie: None,
                 until: None,
+                session: None,
             });
         }
         if let Some(token) = bearer(headers).filter(|token| token.starts_with("omb_sess_")) {
@@ -158,6 +161,7 @@ impl Gate {
             return Ok(Allowed {
                 cookie: None,
                 until: Some(session.expires_at),
+                session: Some(session.key().to_owned()),
             });
         }
         if let Some(token) = cookie(headers, &self.cookie_name).filter(|token| !token.is_empty()) {
@@ -180,11 +184,13 @@ impl Gate {
             return Ok(Allowed {
                 cookie: Some(cookie),
                 until: Some(session.expires_at),
+                session: Some(session.key().to_owned()),
             });
         }
         local_program(headers).map(|()| Allowed {
             cookie: None,
             until: None,
+            session: None,
         })
     }
 

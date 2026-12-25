@@ -29,6 +29,7 @@ mod limits;
 mod lines;
 mod main_thread;
 mod mcp;
+mod media;
 mod memory;
 mod memory_notes;
 mod messages;
@@ -229,6 +230,7 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         webhooks: Webhooks::default(),
         goals: Goals::default(),
         sides: Sides::default(),
+        media: Default::default(),
         memory: Memory::default(),
         board: Board::open(&arguments.data, arguments.own)?,
         port: arguments.port,

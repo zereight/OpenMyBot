@@ -293,7 +293,12 @@ fn unmatched(filter: &Value, payload: &Value) -> Option<String> {
 }
 
 fn new_secret() -> String {
-    format!("whsec_{}", URL_SAFE_NO_PAD.encode(random::<32>()))
+    format!("whsec_{}", random_word())
+}
+
+/// 256 random bits, as a word that fits a URL.
+pub(crate) fn random_word() -> String {
+    URL_SAFE_NO_PAD.encode(random::<32>())
 }
 
 fn random<const N: usize>() -> [u8; N] {

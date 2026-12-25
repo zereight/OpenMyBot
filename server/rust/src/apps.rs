@@ -892,7 +892,8 @@ impl Server {
         let name = one_line(shown["app"]["title"].as_str().unwrap_or("page"));
         let mut sent = reply::private("application/octet-stream", html.into_bytes());
         let headers = sent.headers_mut();
-        if let Some(named) = crate::attachments::disposition(&format!("{name}.html")) {
+        if let Some(named) = crate::attachments::disposition("attachment", &format!("{name}.html"))
+        {
             headers.insert(CONTENT_DISPOSITION, named);
         }
         headers.insert(

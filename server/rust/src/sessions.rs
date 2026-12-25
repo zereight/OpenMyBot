@@ -166,6 +166,11 @@ impl Sessions {
 }
 
 impl Session {
+    /// Tells this session from every other one.
+    pub fn key(&self) -> &str {
+        &self.token_hash
+    }
+
     /// The server's own person on another device, who sees everything. What anyone else sees is narrowed by rules that
     /// are not ported.
     pub fn owners_own(&self) -> bool {
