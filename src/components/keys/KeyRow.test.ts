@@ -25,30 +25,29 @@ const render = (props: ComponentProps<typeof KeyRow>) => renderToStaticMarkup(cr
 
 describe("an empty key row", () => {
   it("is a calm field with the key's shape, show and hide, one Save and where to get a key", () => {
-    const html = render({ id: "anthropic" });
-    expect(html).toContain("Anthropic API key");
-    expect(html).toContain("Claude models, billed per token");
-    expect(html).toMatch(/<input[^>]*type="password"[^>]*placeholder="sk-ant-…"[^>]*aria-label="Anthropic API key"[^>]*value=""/);
+    const html = render({ id: "openai" });
+    expect(html).toContain("OpenAI API key");
+    expect(html).toContain("Reply readout, live calls and pictures");
+    expect(html).toMatch(/<input[^>]*type="password"[^>]*placeholder="sk-…"[^>]*aria-label="OpenAI API key"[^>]*value=""/);
     expect(html).toContain('aria-label="Show key"');
     expect(html.match(/data-key-save=/g)).toHaveLength(1);
     expect(html).toMatch(/data-key-save="true"[^>]*disabled=""/);
-    expect(html).toMatch(/<a href="https:\/\/console\.anthropic\.com\/settings\/keys"[^>]*>Get a key/);
+    expect(html).toMatch(/<a href="https:\/\/platform\.openai\.com\/api-keys"[^>]*>Get a key/);
     expect(html).not.toContain("Connected");
     expect(html).not.toContain("data-key-masked");
   });
 
   it("keeps a key's warning in view before it is added", () => {
     expect(render({ id: "box" })).toContain("Boat is a paid service after its trial.");
-    expect(render({ id: "openai" })).toContain("Codex doesn&#x27;t use this key");
   });
 });
 
 describe("a saved key", () => {
   it("shows the key masked to its last four, Connected with a check, and Replace and Remove beside it", () => {
-    fixture.config = { anthropic: { configured: true, last4: "a1b2" } };
-    const html = render({ id: "anthropic" });
+    fixture.config = { openai: { configured: true, last4: "a1b2" } };
+    const html = render({ id: "openai" });
     expect(html).toContain("••••••••a1b2");
-    expect(html).toContain("Anthropic API key is saved and ends in a1b2");
+    expect(html).toContain("OpenAI API key is saved and ends in a1b2");
     expect(html).toContain(">Connected<");
     expect(html).toContain("data-key-replace");
     expect(html).toContain("data-key-remove");
@@ -76,52 +75,6 @@ describe("a saved key", () => {
     expect(render({ id: "elevenlabs" })).toContain("••••••••11aa");
     expect(render({ id: "liveKey" })).toContain("••••••••22bb");
     expect(render({ id: "jev" })).toContain("<input");
-  });
-
-  it("marks a key its provider has since rejected as not working, keeping it in view to replace", () => {
-    fixture.config = { openai: { configured: true, last4: "a1b2" } };
-    fixture.instances = [{ instanceId: "openai", driverKind: "openai-compat", displayName: "OpenAI", access: "api",
-      snapshot: { state: "available", authenticated: false }, models: { default: "m", options: [] } } as unknown as InstanceInfo];
-    const html = render({ id: "openai" });
-    expect(html).toContain(">Didn&#x27;t work<");
-    expect(html).toContain("Didn&#x27;t work: The provider rejected this key.");
-    expect(html).toContain("••••••••a1b2");
-    expect(html).toContain("data-key-replace");
-  });
-
-  it("says a saved key waits on its engine's own CLI and shows how to install it", () => {
-    fixture.config = { deepseek: { configured: true, last4: "9z9z" } };
-    const deepseek = (state: "available" | "unavailable") => ({ instanceId: "deepseek", driverKind: "deepseekAgent", displayName: "DeepSeek Harness",
-      snapshot: { state }, install: { platform: "linux", command: { linux: "npm install -g @deepseek-ai/dsh" } }, models: { default: "m", options: [] } }) as unknown as InstanceInfo;
-    fixture.instances = [deepseek("unavailable")];
-    const html = render({ id: "deepseek" });
-    expect(html).toContain("data-key-engine-missing");
-    expect(html).toContain("Saved, but DeepSeek Harness can&#x27;t run on this computer yet");
-    expect(html).toContain("npm install -g @deepseek-ai/dsh");
-    expect(html).toContain("data-key-engine-check");
-    expect(html).toContain("••••••••9z9z");
-
-    // Without the server's platform, the command for this computer's platform is used.
-    fixture.instances = [{ ...deepseek("unavailable"), install: { command: { linux: "npm install -g @deepseek-ai/dsh" } } } as InstanceInfo];
-    expect(render({ id: "deepseek" })).toContain("data-key-engine-missing");
-    fixture.instances = [deepseek("available")];
-    expect(render({ id: "deepseek" })).not.toContain("data-key-engine-missing");
-    // An engine that never read the xAI key (the retired Grok CLI) never makes it wait.
-    const grokCli = { ...deepseek("unavailable"), instanceId: "grok", driverKind: "grokAgent", displayName: "Grok" } as InstanceInfo;
-    fixture.config = { xai: { configured: true, last4: "8y8y" } };
-    fixture.instances = [grokCli, { ...deepseek("available"), instanceId: "xaiApi", install: undefined }];
-    expect(render({ id: "xai" })).not.toContain("data-key-engine-missing");
-    fixture.instances = [grokCli];
-    expect(render({ id: "xai" })).not.toContain("data-key-engine-missing");
-    fixture.instances = [{ ...deepseek("unavailable"), instanceId: "xaiApi", displayName: "xAI API", install: undefined }, grokCli];
-    expect(render({ id: "xai" })).not.toContain("data-key-engine-missing");
-    // An unavailable engine with nothing to install doesn't hide one that has a command.
-    fixture.config = { deepseek: { configured: true, last4: "9z9z" } };
-    fixture.instances = [{ ...deepseek("unavailable"), displayName: "Other", install: undefined }, deepseek("unavailable")];
-    expect(render({ id: "deepseek" })).toContain("Saved, but DeepSeek Harness can&#x27;t run on this computer yet");
-    fixture.config = {};
-    fixture.instances = [deepseek("unavailable")];
-    expect(render({ id: "deepseek" })).not.toContain("data-key-engine-missing");
   });
 });
 

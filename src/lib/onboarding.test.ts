@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  aiChoices,
-  firstAis,
   aiWorks,
   cloudSignInDue,
   noEnginesDue,
@@ -151,58 +149,6 @@ describe("organisation sign-in in the engines beat", () => {
       { configured: false, models: ["c"] },
       { configured: true, models: ["d"] },
     ] })).toBe(3);
-  });
-});
-
-describe("connecting an AI in the welcome", () => {
-  type Row = { id: string; driverKind: string; access?: string; readOnly?: boolean };
-  const row = (id: string, driverKind: string, extra: Partial<Row> = {}): Row => ({ id, driverKind, ...extra });
-
-  it("recommends a Claude account first, then a ChatGPT plan, and folds every other way under it", () => {
-    const grok = row("grokBuild", "grokBuild");
-    const codex = row("codex", "codex");
-    const claudeKey = row("claude-api", "claudeAgent", { access: "api" });
-    const claude = row("claude", "claudeAgent");
-    expect(aiChoices([grok, codex, claudeKey, claude])).toEqual({ recommended: claude, others: [grok, codex, claudeKey] });
-    expect(aiChoices([grok, claudeKey, codex]).recommended).toBe(codex);
-    expect(aiChoices([grok, claudeKey]).recommended).toBe(grok);
-    expect(aiChoices([row("company", "claudeAgent", { readOnly: true }), grok]).recommended, "an organization's model is not a sign-in").toBe(grok);
-    expect(aiChoices([])).toEqual({ recommended: undefined, others: [] });
-  });
-
-  it("recommends in the same order the new-bot default uses: then Gemini, then Grok, then the rest as listed", () => {
-    const kimi = row("kimi", "kimiAgent");
-    const grok = row("grokBuild", "grokBuild");
-    const antigravity = row("antigravity", "antigravityAgent");
-    expect(aiChoices([kimi, grok, antigravity]).recommended).toBe(antigravity);
-    expect(aiChoices([kimi, grok])).toEqual({ recommended: grok, others: [kimi] });
-    expect(aiChoices([kimi, row("droid", "droidAgent")]).recommended).toBe(kimi);
-  });
-});
-
-describe("the welcome's first three ways to connect an AI", () => {
-  type Row = { id: string; driverKind: string; access?: string; readOnly?: boolean; ready?: boolean;
-    authentication?: { method?: string }; snapshot?: { authenticationUnavailableReason?: string } };
-  const row = (id: string, driverKind: string, extra: Partial<Row> = {}): Row => ({ id, driverKind, ...extra });
-  const first = (rows: Row[]) => firstAis(rows, (r) => r.ready === true).map(({ kind, instance }) => [kind, instance.id]);
-
-  it("are Claude, ChatGPT and OpenCode, in that order, whatever order they are listed in", () => {
-    expect(first([row("opencodeGo", "opencodeGo"), row("grokBuild", "grokBuild"), row("codex", "codex"), row("claude", "claudeAgent")]))
-      .toEqual([["claude", "claude"], ["chatgpt", "codex"], ["opencode", "opencodeGo"]]);
-    expect(first([row("grokBuild", "grokBuild")])).toEqual([]);
-  });
-
-  it("use ChatGPT's plan sign-in where it can work here, Codex's own on a Cloud, and one already working first", () => {
-    const codex = row("codex", "codex", { authentication: { method: "device-code" } });
-    const plan = row("chatgpt", "codex", { authentication: { method: "browser-pkce" } });
-    expect(first([codex, plan])).toEqual([["chatgpt", "chatgpt"]]);
-    expect(first([codex, { ...plan, snapshot: { authenticationUnavailableReason: "Not on a Cloud." } }])).toEqual([["chatgpt", "codex"]]);
-    expect(first([{ ...codex, ready: true }, plan])).toEqual([["chatgpt", "codex"]]);
-  });
-
-  it("are never an API key, a custom endpoint or an organization's model", () => {
-    expect(first([row("claudeApi", "claudeAgent", { access: "api" }), row("company", "claudeAgent", { readOnly: true }),
-      row("endpoint", "codex", { access: "custom" })])).toEqual([]);
   });
 });
 

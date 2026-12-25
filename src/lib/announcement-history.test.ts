@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/state/store", () => ({ api: vi.fn() }));
 import { api } from "@/state/store";
 import { EMPTY_ONBOARDING, type OnboardingStatus } from "@/lib/onboarding";
-import { CLOUD_INTRO, EARLIER_WHATS_NEW_NOTICE, GROK_MOVE_NOTICE, MODELGO_OFFER_NOTICE, PRODUCT_HUNT_NOTICE, PRODUCT_HUNT_UNTIL, TEAMS_NOTICE } from "@/lib/notices";
+import { CLOUD_INTRO, EARLIER_WHATS_NEW_NOTICE, GROK_MOVE_NOTICE, PRODUCT_HUNT_NOTICE, PRODUCT_HUNT_UNTIL, TEAMS_NOTICE } from "@/lib/notices";
 import { announcementHistory, announcementsReadAt, announcementsUnread, BUILT_IN_ANNOUNCEMENTS, firstListedVersion, markAnnouncementsRead, READ_BASELINE, readMark,
   rememberNoticeSeen, withDownloadedUpdate, type HistoryFacts, type PersonRecord } from "./announcement-history";
 import type { ReleaseEntry } from "../../shared/release-notes";
@@ -10,7 +10,7 @@ import { announcementsReadAt as readMarkOf, newestReadMarkOnly, personalHints, t
 import type { AnnouncementCard } from "../../shared/announcements";
 
 const NOW = Date.parse("2026-11-18T10:00:00Z");
-const desktopHere: HistoryFacts = { branded: false, organization: false, cloudSale: true, cloudCards: true, remote: false, team: false, canSave: true, sponsors: true, modelgo: true };
+const desktopHere: HistoryFacts = { branded: false, organization: false, cloudSale: true, cloudCards: true, remote: false, team: false, canSave: true, sponsors: true };
 const record = (hintsSeen: string[] = []): OnboardingStatus => ({ ...EMPTY_ONBOARDING, completedAt: "2026-09-01", version: 1, hintsSeen });
 const card = (id: string, extra: Partial<AnnouncementCard> = {}): AnnouncementCard => ({ id, kind: "product", title: `Card ${id}`, body: "Words",
   primary: { label: "Open", action: { open_url: "https://example.com" } }, ends: "2027-01-01T00:00:00Z", ...extra } as AnnouncementCard);
@@ -27,7 +27,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("the built-in announcements", () => {
   it("are one registry, each with its notice id, a date and its words, newest first, Teams at the top", () => {
-    expect(ids(desktopHere)).toEqual([TEAMS_NOTICE, MODELGO_OFFER_NOTICE, GROK_MOVE_NOTICE, EARLIER_WHATS_NEW_NOTICE, PRODUCT_HUNT_NOTICE, CLOUD_INTRO]);
+    expect(ids(desktopHere)).toEqual([TEAMS_NOTICE, GROK_MOVE_NOTICE, EARLIER_WHATS_NEW_NOTICE, PRODUCT_HUNT_NOTICE, CLOUD_INTRO]);
     for (const entry of BUILT_IN_ANNOUNCEMENTS) expect(Number.isFinite(Date.parse(entry.date)), entry.id).toBe(true);
     expect(BUILT_IN_ANNOUNCEMENTS.find(entry => entry.id === TEAMS_NOTICE)?.open).toEqual({ modal: "teams" });
   });
@@ -35,14 +35,14 @@ describe("the built-in announcements", () => {
   it("list only what was for this person here, by each one's own rules", () => {
     expect(ids({ ...desktopHere, branded: true }), "a branded build: nothing").toEqual([]);
     expect(ids({ ...desktopHere, organization: true }), "an organization's desktop: only the sponsor offers it allows")
-      .toEqual([MODELGO_OFFER_NOTICE]);
-    expect(ids({ ...desktopHere, organization: null }), "while that is read, nothing else").toEqual([MODELGO_OFFER_NOTICE]);
+      .toEqual([]);
+    expect(ids({ ...desktopHere, organization: null }), "while that is read, nothing else").toEqual([]);
     const browser: HistoryFacts = { ...desktopHere, cloudSale: false, cloudCards: false };
-    expect(ids(browser), "a browser: no Cloud sales").toEqual([TEAMS_NOTICE, MODELGO_OFFER_NOTICE, GROK_MOVE_NOTICE]);
+    expect(ids(browser), "a browser: no Cloud sales").toEqual([TEAMS_NOTICE, GROK_MOVE_NOTICE]);
     const member: HistoryFacts = { ...browser, team: true, canSave: false, sponsors: false };
     expect(ids(member), "a Team Cloud's member: Teams alone").toEqual([TEAMS_NOTICE]);
     expect(ids({ ...member, canSave: true, sponsors: true }), "its admin: the sponsor offers too, never the Grok Bot move")
-      .toEqual([TEAMS_NOTICE, MODELGO_OFFER_NOTICE]);
+      .toEqual([TEAMS_NOTICE]);
   });
 
   it("a notice id kept from an announcement since removed lists nothing and raises no dot", () => {
@@ -59,13 +59,12 @@ describe("the built-in announcements", () => {
     const ended = (id: string) => items.find(item => item.id === id)?.source === "built-in" && (items.find(item => item.id === id) as { ended: boolean }).ended;
     expect(NOW).toBeGreaterThan(PRODUCT_HUNT_UNTIL);
     expect(ended(PRODUCT_HUNT_NOTICE)).toBe(true);
-    expect(ended(MODELGO_OFFER_NOTICE)).toBe(false);
   });
 
   it("a card from the file sits by its starts, else by when the file changed, among them", () => {
     const cards = [card("later", { starts: "2026-11-20T00:00:00Z" }), card("undated"), card("old", { starts: "2026-10-20T00:00:00Z" })];
     expect(ids(desktopHere, cards, Date.parse("2026-11-12T00:00:00Z")))
-      .toEqual(["later", TEAMS_NOTICE, "undated", MODELGO_OFFER_NOTICE, GROK_MOVE_NOTICE, EARLIER_WHATS_NEW_NOTICE, "old", PRODUCT_HUNT_NOTICE, CLOUD_INTRO]);
+      .toEqual(["later", TEAMS_NOTICE, "undated", GROK_MOVE_NOTICE, EARLIER_WHATS_NEW_NOTICE, "old", PRODUCT_HUNT_NOTICE, CLOUD_INTRO]);
   });
 });
 
@@ -111,7 +110,7 @@ describe("releases", () => {
 
   it("sit in the same newest-first timeline by their dates; a branded build lists none", () => {
     const order = listed(desktopHere).map(item => item.id);
-    expect(order.slice(0, 6)).toEqual(["release-0.1.175", "later", "release-0.1.173", TEAMS_NOTICE, "release-0.1.155", MODELGO_OFFER_NOTICE]);
+    expect(order.slice(0, 5)).toEqual(["release-0.1.175", "later", "release-0.1.173", TEAMS_NOTICE, "release-0.1.155"]);
     expect(order.at(-1)).toBe(CLOUD_INTRO);
     expect(listed({ ...desktopHere, branded: true }).some(item => item.source === "release")).toBe(false);
   });

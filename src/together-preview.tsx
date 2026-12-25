@@ -96,7 +96,7 @@ const ACCOUNT: CloudAccountState = { status: "connected", account: { id: "a", em
     ...(who === "team" ? { teams: [{ id: "t1", name: "Design Studio", role: "member" as const, machine: null }] } : {}) }) };
 const admin = who === "admin", audience = whatsNewAudience(ACCOUNT);
 const carousel = whatsNew ? whatsNewCarousel({ plans: admin ? "none" : whatsNewView(ACCOUNT, OFFER), teamSold: true,
-  server: !admin, modelgo: false, addKey: true,
+  server: !admin,
   together: !admin && audience !== "none" && params.get("together") !== "0",
   team: admin ? { kind: "invite", url: "https://cloud.openmausbot.com/team/t1/people?invite=1" } : who === "team" ? { kind: "got-it" } : { kind: "start", inApp: who === "own", url: "" } }) : null;
 const noop = () => {};

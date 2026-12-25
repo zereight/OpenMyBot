@@ -33,7 +33,7 @@ describe("resolveLocale", () => {
 
 describe("t", () => {
   it("returns the English catalog value by default", () => {
-    expect(t("engines.cloud")).toBe("Cloud");
+    expect(t("common.close")).toBe("Close");
   });
 
   it("shows the key itself when neither the pack nor English carries it, instead of throwing", () => {
@@ -66,9 +66,9 @@ describe("t", () => {
 
   it("setLocale reports the locale that actually took effect", () => {
     expect(setLocale("de-AT")).toBe("de");
-    expect(t("engines.local")).toBe("Lokal");
+    expect(t("common.cancel")).toBe("Abbrechen");
     expect(setLocale("xx-YY")).toBe("en");
-    expect(t("engines.local")).toBe("Local");
+    expect(t("common.cancel")).toBe("Cancel");
   });
 
   it("resolves every registered locale to itself", () => {
@@ -122,11 +122,11 @@ describe("t", () => {
   });
 
   it("overlays a partial pack and falls back to English for missing keys", () => {
-    locales["zz"] = { "engines.cloud": "Wolke" };
+    locales["zz"] = { "common.close": "Wolke" };
     try {
       expect(setLocale("zz")).toBe("zz");
-      expect(t("engines.cloud")).toBe("Wolke");
-      expect(t("engines.local")).toBe("Local");
+      expect(t("common.close")).toBe("Wolke");
+      expect(t("common.cancel")).toBe("Cancel");
     } finally {
       delete locales["zz"];
       setLocale("en");
@@ -221,7 +221,7 @@ describe("loading a language", () => {
     expect(Object.keys(packs.locales)).toEqual(["en"]);
     expect(page.setLocale("de")).toBe("en");
     expect(await page.loadLocale("de-AT")).toBe("de");
-    expect(page.t("engines.local")).toBe("Lokal");
+    expect(page.t("common.cancel")).toBe("Abbrechen");
     expect(Object.keys(packs.locales)).toEqual(["en", "de"]);
     expect(await page.loadLocale("pt")).toBe("pt");
     expect(packs.locales["pt-br"]).toBe(packs.locales.pt);
@@ -299,16 +299,16 @@ describe("page language", () => {
     await page.loadLocale("de");
     const loading = page.loadLocale("ja-JP");
     expect(root.lang).toBe("de");
-    expect(page.t("engines.local")).toBe("Lokal");
+    expect(page.t("common.cancel")).toBe("Abbrechen");
     expect(await loading).toBe("ja");
     expect(root).toEqual({ lang: "ja", dir: "ltr" });
-    expect(page.t("engines.local")).toBe(locales.ja!["engines.local"]);
+    expect(page.t("common.cancel")).toBe(locales.ja!["common.cancel"]);
   });
 
   it("still switches language where there is no page (tests, workers)", () => {
     vi.stubGlobal("document", undefined);
     expect(setLocale("fr")).toBe("fr");
-    expect(t("engines.local")).not.toBe("");
+    expect(t("common.cancel")).not.toBe("");
   });
 });
 

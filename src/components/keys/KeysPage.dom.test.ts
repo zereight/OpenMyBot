@@ -89,14 +89,11 @@ afterEach(() => {
 });
 
 describe("the keys page", () => {
-  it("groups the keys into plain sections, AI providers open first", () => {
+  it("groups the keys into plain sections, closed until one holds a key", () => {
     page();
     expect([...host.querySelectorAll<HTMLElement>("[data-keys-section]")].map((element) => element.dataset.keysSection))
-      .toEqual(["ai", "servers", "voice", "computers", "apps", "helpers"]);
-    expect(section("ai").textContent).toContain("AI providers");
-    expect(expanded("ai")).toBe("true");
+      .toEqual(["voice", "computers", "apps", "helpers"]);
     expect(expanded("voice")).toBe("false");
-    expect(rowsShown()).toContain("openai");
     expect(rowsShown()).not.toContain("elevenlabs");
   });
 
@@ -262,9 +259,9 @@ describe("the keys page", () => {
   it("warns, and saves nothing, when a pasted key looks like another provider's", () => {
     page();
     const input = row("openai")!.querySelector<HTMLInputElement>("[data-key-input]")!;
-    paste(input, "  sk-ant-api03-abcdefghijklmnop\n");
-    expect(row("openai")!.textContent).toContain("That looks like the Anthropic API key, not this one.");
-    expect(input.value).toBe("sk-ant-api03-abcdefghijklmnop");
+    paste(input, "  sk-or-v1-dummy-fixture-key-9z9z\n");
+    expect(row("openai")!.textContent).toContain("That looks like the OpenRouter API key, not this one.");
+    expect(input.value).toBe("sk-or-v1-dummy-fixture-key-9z9z");
     expect(fx.api).not.toHaveBeenCalled();
   });
 
@@ -294,194 +291,6 @@ describe("the keys page", () => {
     await vi.waitFor(() => expect(row("box")!.querySelector("[data-key-masked]")?.textContent).toContain("••••••••c3d4"));
     expect(row("box")!.textContent).toContain("Connected");
     expect(fx.api).toHaveBeenCalledOnce();
-  });
-});
-
-describe("the OpenAI-compatible server row", () => {
-  it("offers the reply wait for the built-in server once its base URL is set, such as a local Ollama", () => {
-    const waitFor = () => host.querySelector('select[aria-label="How long to wait for Other (OpenAI-compatible) to reply"]');
-    fx.instances = [{ instanceId: "openaiCompat", driverKind: "openai-compat", displayName: "Other (OpenAI-compatible)", snapshot: { state: "available" } }];
-    page();
-    expect(waitFor()).toBeNull();
-    flushSync(() => setConfig({ ...fx.config, openaiCompat: { url: "http://localhost:11434/v1" } }));
-    expect(row("openaiCompat")).not.toBeNull();
-    expect(waitFor()).not.toBeNull();
-    flushSync(() => setConfig({ ...fx.config, openaiCompat: { url: "" } }));
-    expect(waitFor()).toBeNull();
-  });
-});
-
-describe("the OpenAI-compatible key check", () => {
-  it("checks the saved key again at the base URL typed after it, such as Venice", async () => {
-    fx.config = { ...fx.config, openaiCompat: { configured: true, last4: "1234" } };
-    const tested: Array<string | undefined> = [];
-    fx.api.mockImplementation(async (path: string, init: { body: string }) => {
-      if (path === "/api/config") return { ...fx.config, openaiCompat: { ...(fx.config.openaiCompat as object), ...JSON.parse(init.body).openaiCompat } };
-      if (path !== "/api/keys/test") return {};
-      const url = (fx.config.openaiCompat as { url?: string }).url;
-      tested.push(url);
-      return url === "https://api.venice.ai/api/v1" ? { ok: true, check: "models", models: ["venice-uncensored"] } : { ok: false, reason: "rejected" };
-    });
-    page();
-    flushSync(() => section("servers").querySelector<HTMLButtonElement>("button[aria-expanded]")!.click());
-    const url = row("openaiCompat")!.querySelector<HTMLInputElement>('input[aria-label="OpenAI-compatible base URL"]')!;
-    type(url, "https://api.venice.ai/api/v1");
-    flushSync(() => url.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
-    await vi.waitFor(() => expect(row("openaiCompat")!.textContent).toContain("venice-uncensored"));
-    expect(tested).toEqual(["https://api.venice.ai/api/v1"]);
-    expect(row("openaiCompat")!.textContent).not.toContain("Didn't work");
-  });
-
-  it("checks again when the base URL changes while a check is still running", async () => {
-    fx.config = { ...fx.config, openaiCompat: { configured: true, last4: "1234" } };
-    const tested: Array<string | undefined> = [];
-    let answerFirst: (result: unknown) => void = () => {};
-    fx.api.mockImplementation((path: string) => {
-      if (path !== "/api/keys/test") return Promise.resolve({});
-      const url = (fx.config.openaiCompat as { url?: string }).url;
-      tested.push(url);
-      if (tested.length === 1) return new Promise((resolve) => { answerFirst = resolve; });
-      return Promise.resolve({ ok: true, check: "models", models: ["venice-uncensored"] });
-    });
-    page();
-    flushSync(() => section("servers").querySelector<HTMLButtonElement>("button[aria-expanded]")!.click());
-    flushSync(() => setConfig({ ...fx.config, openaiCompat: { configured: true, last4: "1234", url: "https://api.example.test/v1" } }));
-    await vi.waitFor(() => expect(tested).toEqual(["https://api.example.test/v1"]));
-    flushSync(() => setConfig({ ...fx.config, openaiCompat: { configured: true, last4: "1234", url: "https://api.venice.ai/api/v1" } }));
-    answerFirst({ ok: false, reason: "rejected" });
-    await vi.waitFor(() => expect(row("openaiCompat")!.textContent).toContain("venice-uncensored"));
-    expect(tested).toEqual(["https://api.example.test/v1", "https://api.venice.ai/api/v1"]);
-    expect(row("openaiCompat")!.textContent).not.toContain("Didn't work");
-  });
-
-  it("checks again when the base URL changes while a check that then fails is still running", async () => {
-    fx.config = { ...fx.config, openaiCompat: { configured: true, last4: "1234" } };
-    const tested: Array<string | undefined> = [];
-    let failFirst: (cause: Error) => void = () => {};
-    fx.api.mockImplementation((path: string) => {
-      if (path !== "/api/keys/test") return Promise.resolve({});
-      const url = (fx.config.openaiCompat as { url?: string }).url;
-      tested.push(url);
-      if (tested.length === 1) return new Promise((_resolve, reject) => { failFirst = reject; });
-      return Promise.resolve({ ok: true, check: "models", models: ["venice-uncensored"] });
-    });
-    page();
-    flushSync(() => section("servers").querySelector<HTMLButtonElement>("button[aria-expanded]")!.click());
-    flushSync(() => setConfig({ ...fx.config, openaiCompat: { configured: true, last4: "1234", url: "https://api.example.test/v1" } }));
-    await vi.waitFor(() => expect(tested).toEqual(["https://api.example.test/v1"]));
-    flushSync(() => setConfig({ ...fx.config, openaiCompat: { configured: true, last4: "1234", url: "https://api.venice.ai/api/v1" } }));
-    failFirst(new Error("network down"));
-    await vi.waitFor(() => expect(row("openaiCompat")!.textContent).toContain("venice-uncensored"));
-    expect(tested).toEqual(["https://api.example.test/v1", "https://api.venice.ai/api/v1"]);
-    expect(row("openaiCompat")!.textContent).not.toContain("network down");
-  });
-
-  it("does not check the key when the page opens or nothing about the address changed", async () => {
-    fx.config = { ...fx.config, openaiCompat: { configured: true, last4: "1234", url: "https://api.venice.ai/api/v1" } };
-    fx.api.mockResolvedValue({});
-    page();
-    flushSync(() => section("servers").querySelector<HTMLButtonElement>("button[aria-expanded]")!.click());
-    flushSync(() => setConfig({ ...fx.config, openaiCompat: { configured: true, last4: "1234", url: "https://api.venice.ai/api/v1" } }));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(fx.api.mock.calls.map(([path]) => path)).not.toContain("/api/keys/test");
-  });
-
-  it("does not check when no key is saved yet", async () => {
-    fx.api.mockImplementation(async (path: string, init: { body: string }) => (path === "/api/config" ? { ...fx.config, openaiCompat: JSON.parse(init.body).openaiCompat } : {}));
-    page();
-    flushSync(() => section("servers").querySelector<HTMLButtonElement>("button[aria-expanded]")!.click());
-    const url = row("openaiCompat")!.querySelector<HTMLInputElement>('input[aria-label="OpenAI-compatible base URL"]')!;
-    type(url, "https://api.venice.ai/api/v1");
-    flushSync(() => url.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
-    await vi.waitFor(() => expect(fx.api.mock.calls.map(([path]) => path)).toContain("/api/config"));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(fx.api.mock.calls.map(([path]) => path)).not.toContain("/api/keys/test");
-  });
-
-  it("is found by searching for Venice", () => {
-    page();
-    const search = host.querySelector<HTMLInputElement>("[data-keys-search]")!;
-    type(search, "venice");
-    expect(rowsShown()).toContain("openaiCompat");
-  });
-});
-
-describe("the Ollama row", () => {
-  const openServers = () => flushSync(() => section("servers").querySelector<HTMLButtonElement>("button[aria-expanded]")!.click());
-  const button = (text: string) => [...row("ollama")!.querySelectorAll("button")].find((candidate) => candidate.textContent === text)!;
-  const found = (state: string) => vi.waitFor(() => expect(row("ollama")!.querySelector(`[data-ollama-state="${state}"]`)).not.toBeNull());
-  const answer = (state: string, url = "http://127.0.0.1:11434", models: unknown[] = []) => {
-    fx.api.mockImplementation(async (path: string) => path.startsWith("/api/instances/ollama") ? { status: { state, url, models } } : { instances: [] });
-  };
-
-  it("looks only once its section is open, and adds what it found with no key or address to type", async () => {
-    answer("ready", undefined, [{ name: "llama3.2:latest" }]);
-    page();
-    expect(fx.api).not.toHaveBeenCalled();
-    openServers();
-    await found("ready");
-    expect(row("ollama")!.textContent).toContain("Pulled models: 1.");
-    expect(fx.api.mock.calls.map(([path]) => path)).toEqual(["/api/instances/ollama"]);
-    flushSync(() => button("Add Ollama").click());
-    await vi.waitFor(() => expect(fx.api).toHaveBeenCalledTimes(2));
-    expect(fx.api.mock.calls[1]![0]).toBe("/api/instances/openai-compat");
-    expect(JSON.parse(fx.api.mock.calls[1]![1].body)).toEqual({ displayName: "Ollama", url: "http://127.0.0.1:11434/v1", key: "ollama", catalog: "ollama" });
-  });
-
-  it("asks at the address someone enters", async () => {
-    answer("no-models");
-    page();
-    openServers();
-    await found("no-models");
-    expect(row("ollama")!.textContent).toContain("ollama pull llama3.2");
-    answer("ready", "http://gpu-box.local:11434", [{ name: "qwen3:4b" }]);
-    type(row("ollama")!.querySelector<HTMLInputElement>("input")!, "http://gpu-box.local:11434");
-    flushSync(() => button("Check again").click());
-    await found("ready");
-    expect(fx.api.mock.calls.at(-1)![0]).toBe(`/api/instances/ollama?url=${encodeURIComponent("http://gpu-box.local:11434")}`);
-  });
-
-  it("offers nothing to add while Ollama isn't running, only how to start or get it", async () => {
-    answer("not-running");
-    page();
-    openServers();
-    await found("not-running");
-    expect(button("Add Ollama").disabled).toBe(true);
-    expect(row("ollama")!.querySelector<HTMLAnchorElement>('a[href="https://ollama.com/download"]')).not.toBeNull();
-    expect(row("ollama")!.textContent).toContain("ollama serve");
-  });
-
-  it("says when this Ollama is already added, through the built-in server or an added one", async () => {
-    answer("ready", undefined, [{ name: "llama3.2:latest" }]);
-    fx.config = { ...fx.config, openaiCompat: { url: "http://127.0.0.1:11434/v1/" } };
-    page();
-    openServers();
-    await found("ready");
-    expect(row("ollama")!.textContent).toContain("already added");
-    expect(button("Add Ollama").disabled).toBe(true);
-  });
-
-  it("reloads the added Ollama's model list when a check finds a model it lacks, as after ollama pull", async () => {
-    const served = (instanceId: string, url: string) => ({
-      instanceId, driverKind: "openai-compat", displayName: "Ollama", url, snapshot: { state: "available" },
-      models: { default: "qwen3.5:9b", options: [{ id: "qwen3.5:9b", label: "qwen3.5:9b" }, { id: "bonsai-2:9b", label: "bonsai-2:9b" }] },
-    });
-    fx.instances = [served("openai-compat-here", "http://127.0.0.1:11434/v1"), served("openai-compat-elsewhere", "http://gpu-box.local:11434/v1")];
-    answer("ready", undefined, [{ name: "qwen3.5:9b" }, { name: "bonsai-2:9b" }]);
-    page();
-    openServers();
-    await found("ready");
-    expect(fx.refreshModels).not.toHaveBeenCalled();
-    const [here, elsewhere] = fx.instances as Array<ReturnType<typeof served>>;
-    fx.instances = [{ ...here!, models: { ...here!.models, options: here!.models.options.slice(0, 1) } }, elsewhere!];
-    setConfig({ ...fx.config });
-    await Promise.resolve();
-    expect(fx.refreshModels, "a list that changes after a check that needed no reload is not reloaded from that old check").not.toHaveBeenCalled();
-    answer("ready", undefined, [{ name: "qwen3.5:9b" }, { name: "bonsai-2:9b" }, { name: "nemotron-3.5-bolt:e4b" }]);
-    flushSync(() => button("Check again").click());
-    await vi.waitFor(() => expect(row("ollama")!.textContent).toContain("Pulled models: 3."));
-    await vi.waitFor(() => expect(fx.refreshModels).toHaveBeenCalledWith("openai-compat-here"));
-    expect(fx.refreshModels).toHaveBeenCalledOnce();
   });
 });
 

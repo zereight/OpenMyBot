@@ -102,25 +102,14 @@ describe("the funnel", () => {
       ["whats_new", { action: "next", slide: "team", audience: "other", signed_in: false, campaign: "whats-new-2026-11" }],
     ]);
   });
-
-  it("the sponsor's slide is also counted on modelgo_offer, as its corner card is, with the What's new campaign", () => {
-    for (const action of ["seen", "next", "get_key", "add_key", "not_now", "close"] as const) reportWhatsNew(action, "modelgo", { audience: "none", signedIn: false });
-    expect(vi.mocked(track).mock.calls.filter(([event]) => event === "modelgo_offer")).toEqual(
-      ["shown", "get_key", "add_key", "not_now", "close"].map(action => ["modelgo_offer", { action, place: "popup", campaign: WHATS_NEW_NOTICE }]));
-  });
 });
 
-describe("the slides: your own server, the sponsor's, the Cloud and Team, then the notice of the bots together", () => {
+describe("the slides: your own server, the Cloud and Team, then the notice of the bots together", () => {
   const start = (inApp = false) => ({ kind: "start" as const, inApp, url: "https://cloud.openmausbot.com/pro/buy?plan=team&src=app_whats_new_teams" });
   const invite = { kind: "invite" as const, url: "https://cloud.openmausbot.com/team/t1/people?invite=1" };
   const carousel = (extra: Partial<Parameters<typeof whatsNewCarousel>[0]> = {}) =>
-    whatsNewCarousel({ plans: whatsNewView({ status: "signed-out" }, OFFER), team: start(), server: true, modelgo: false, addKey: true, ...extra });
+    whatsNewCarousel({ plans: whatsNewView({ status: "signed-out" }, OFFER), team: start(), server: true, ...extra });
   const slides = (extra: Partial<Parameters<typeof whatsNewCarousel>[0]> = {}) => (carousel(extra) as WhatsNewView).slides;
-
-  it("the sponsor's slide comes after your own server and before the plans, where its card would show", () => {
-    expect(slides({ modelgo: true, server: false, plans: "none", team: null })).toEqual(["modelgo"]);
-    expect((carousel({ modelgo: true, addKey: false }) as WhatsNewView).addKey, "someone who can't save a key here").toBe(false);
-  });
 
   it("in a team: no plan slide and no team news, never a button that sells", () => {
     const view = carousel({ plans: "none", team: { kind: "got-it" } }) as WhatsNewView;
@@ -156,7 +145,7 @@ describe("the slides: your own server, the sponsor's, the Cloud and Team, then t
 
   it("the notice of the bots together comes last", () => {
     expect(slides({ plans: "none", team: { kind: "got-it" }, together: true })).toEqual(["server", "together"]);
-    expect(slides({ plans: whatsNewView(onPlan("pro"), OFFER), team: start(true), modelgo: true, together: true })).toEqual(["server", "modelgo", "team", "together"]);
+    expect(slides({ plans: whatsNewView(onPlan("pro"), OFFER), team: start(true), together: true })).toEqual(["server", "team", "together"]);
   });
 
   it("waits while the plan slides are read", () => {

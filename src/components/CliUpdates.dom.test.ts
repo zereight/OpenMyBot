@@ -26,8 +26,7 @@ vi.mock("@/state/store-select", async (actual) => ({
   useStoreActions: () => ({ refreshInstances }),
 }));
 
-const { CLI_UPDATE_POLL_MS, CLI_UPDATED_SHOWN_MS, CliUpdatesProvider, EngineUpdate } = await import("./CliUpdates");
-const { EngineCard } = await import("./EngineLibrary");
+const { CLI_UPDATE_POLL_MS, CLI_UPDATED_SHOWN_MS, CliUpdatesProvider, cliUpdateStatus, EngineUpdate, useCliUpdate } = await import("./CliUpdates");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let host: HTMLDivElement, root: Root | null = null;
@@ -41,16 +40,20 @@ const row: CliUpdateRow = {
   current: "2.1.290", latest: "2.1.300", state: "available", command: "claude update",
 };
 
+function Status({ shown }: { shown: InstanceInfo }) {
+  const update = useCliUpdate(shown);
+  return createElement("p", { "data-status": "" }, update ? cliUpdateStatus(update.row) : null);
+}
 const mount = async (shown: InstanceInfo = instance) => {
   root = createRoot(host);
   await act(async () => {
     root!.render(createElement(CliUpdatesProvider, null,
-      createElement(EngineCard, { instance: shown, children: createElement(EngineUpdate, { instance: shown }) })));
+      createElement(Status, { shown }), createElement(EngineUpdate, { instance: shown })));
   });
 };
 const tick = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
 const line = () => host.querySelector<HTMLElement>("[data-cli-update]");
-const status = () => host.querySelector<HTMLElement>("summary [data-cli-update-status]")?.textContent ?? null;
+const status = () => host.querySelector<HTMLElement>("[data-status]")?.textContent || null;
 
 beforeEach(() => {
   vi.useFakeTimers();

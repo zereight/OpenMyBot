@@ -39,14 +39,13 @@ vi.mock("@/components/EngineLibrary", () => ({ engineReady: (instance: { snapsho
 import { AppNotices } from "./AppNotices";
 import { Select } from "./Select";
 import { TwoPlacesCard } from "./TwoPlacesCard";
-import { CLOUD_INTRO, CLOUD_OFFER_NOTICE, EARLIER_WHATS_NEW_NOTICE, GROK_MOVE_NOTICE, launchNotice, MODELGO_CARD_NOTICE, MODELGO_OFFER_NOTICE, OLDER_WHATS_NEW_NOTICE, PREVIOUS_WHATS_NEW_NOTICE, PRODUCT_HUNT_NOTICE, PRODUCT_HUNT_UNTIL, PRODUCT_HUNT_URL, STAR_NOTICE, TEAMS_NOTICE, WHATS_NEW_NOTICE, TEAM_NEWS_NOTICE } from "@/lib/notices";
+import { CLOUD_INTRO, CLOUD_OFFER_NOTICE, EARLIER_WHATS_NEW_NOTICE, GROK_MOVE_NOTICE, launchNotice, MODELGO_OFFER_NOTICE, OLDER_WHATS_NEW_NOTICE, PREVIOUS_WHATS_NEW_NOTICE, PRODUCT_HUNT_NOTICE, PRODUCT_HUNT_UNTIL, PRODUCT_HUNT_URL, STAR_NOTICE, TEAMS_NOTICE, WHATS_NEW_NOTICE, TEAM_NEWS_NOTICE } from "@/lib/notices";
 import { track } from "@/lib/analytics";
 import { takeServerSetup } from "@/lib/server-setup-request";
 import { ADVANCED_MODE_KEY, setAdvancedMode } from "@/lib/interface-mode";
 import { SIMPLE_MODE_PROMPT_KEY } from "@/lib/simple-mode-prompt";
 import { ADVANCED_BACK_KEY } from "@/lib/new-look";
 import { api } from "@/state/store";
-import { openKeySettings } from "./keys/key-focus";
 import { forgetAnnouncementCards, seenKey } from "@/lib/announcements";
 import { createPlacesTogether, installPlacesTogether } from "../../electron/places-together.mjs";
 import { resetPlacesTogetherForTest } from "@/lib/places-together";
@@ -140,7 +139,7 @@ const press = (label: string) => {
 const FIRST_REPLY = [{ tasks: [{ threadId: "first", usage: { turns: 1 } }] }];
 let session: Map<string, string>;
 const returning = () => { f.state.bots = [{ tasks: [{ threadId: "t", createdAt: 1, usage: { turns: 2 } }] }]; };
-const launchCardsSeen = () => { desk.saved = { seen: [WHATS_NEW_NOTICE] }; storage.set(WHATS_NEW_NOTICE, "1"); storage.set(TEAMS_NOTICE, "1"); storage.set(MODELGO_OFFER_NOTICE, "1"); storage.set(MODELGO_CARD_NOTICE, "1"); storage.set(CLOUD_OFFER_NOTICE, "1"); storage.set(GROK_MOVE_NOTICE, "1"); storage.set(PRODUCT_HUNT_NOTICE, "1"); storage.set(SIMPLE_MODE_PROMPT_KEY, "1"); };
+const launchCardsSeen = () => { desk.saved = { seen: [WHATS_NEW_NOTICE] }; storage.set(WHATS_NEW_NOTICE, "1"); storage.set(TEAMS_NOTICE, "1"); storage.set(MODELGO_OFFER_NOTICE, "1"); storage.set(CLOUD_OFFER_NOTICE, "1"); storage.set(GROK_MOVE_NOTICE, "1"); storage.set(PRODUCT_HUNT_NOTICE, "1"); storage.set(SIMPLE_MODE_PROMPT_KEY, "1"); };
 const hints = () => f.state.config.onboarding.hintsSeen as string[];
 /** What's new's slides on screen, in order (every slide is drawn; only the one on screen is live). */
 const slidesOf = (html: string) => [...html.matchAll(/data-whats-new-slide="(\w+)"/g)].map(match => match[1]);
@@ -182,7 +181,6 @@ describe("promotional messages", () => {
     storage.delete(WHATS_NEW_NOTICE);
     desk.saved = null;
     offer = { ...TRIAL_OFFER, plans: [...plans, { tier: "team", label: "Team", amount: 9900, trialDays: 7 }] };
-    storage.delete(MODELGO_CARD_NOTICE);
     expect(slidesOf(await launch())).toEqual(["server"]);
     expect(bridges.cloud.offer).not.toHaveBeenCalled();
   });
@@ -739,7 +737,6 @@ describe("What's new for everyone once more: your own server, the sponsor's, the
   const OLD = [PREVIOUS_WHATS_NEW_NOTICE, OLDER_WHATS_NEW_NOTICE, EARLIER_WHATS_NEW_NOTICE, TEAMS_NOTICE, MODELGO_OFFER_NOTICE];
   const due = () => { storage.delete(WHATS_NEW_NOTICE); desk = desktopMachine(); f.state.config.onboarding.hintsSeen = hints().filter(id => id !== WHATS_NEW_NOTICE); };
   const sponsor = () => vi.mocked(track).mock.calls.filter(([name]) => name === "modelgo_offer").map(([, props]) => props);
-  const next = async () => { press("Next"); render(); f.effects.forEach(effect => effect()); await flush(); };
   const gone = async () => {
     expect(render()).toBe("");
     for (const id of [WHATS_NEW_NOTICE, ...OLD]) {
@@ -773,21 +770,9 @@ describe("What's new for everyone once more: your own server, the sponsor's, the
     await gone();
   });
 
-  it("Add key on the sponsor's slide opens Settings at ModelGo's key", async () => {
-    storage.delete(MODELGO_CARD_NOTICE);
-    await launch(); await next();
-    press("Add key"); await flush();
-    expect(f.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: "toggleAppSettings", open: true }));
-    expect(storage.get(MODELGO_CARD_NOTICE)).toBe("1");
-  });
-
-  it("no sponsor's slide where its card is not for them: promotions off, an organization that refuses it, ModelGo already set up", async () => {
-    for (const setup of [() => { f.state.config.features = { promotions: false }; }, () => { f.state.config.managedPolicy = { organizationName: "Acme", companyModelsOnly: false, allowedEngines: ["claudeAgent"] }; },
-      () => { f.state.config.modelgo = { configured: true }; }]) {
-      due(); storage.delete(MODELGO_CARD_NOTICE); delete f.state.config.features; delete f.state.config.managedPolicy; delete f.state.config.modelgo; setup();
-      const html = await relaunch();
-      expect(html, setup.toString()).toContain(SERVER); expect(html).not.toContain(SPONSOR); expect(html).not.toContain("Get a ModelGo key");
-    }
+  it("offers no provider: no sponsor's slide or card, with promotions on", async () => {
+    const html = await relaunch();
+    expect(html).toContain(SERVER); expect(html).not.toContain(SPONSOR); expect(html).not.toContain(CORNER);
     expect(sponsor()).toEqual([]);
   });
 
@@ -1344,132 +1329,5 @@ describe("bots together by default", () => {
     const branded = await relaunch();
     expect(branded).not.toContain(SLIDE);
     expect(branded, "a branded build has no What's new: the corner notice, as before").toContain(CORNER);
-  });
-});
-
-describe("ModelGo's sponsor card, once more on its own", () => {
-  const TITLE = "ModelGo is now in MausBot", LINE = "One API key, every model.", CARD = 'data-notice="modelgo-offer"';
-  const URL_EXACT = "https://modelgo.ai/?utm_source=openmausbot&utm_medium=sponsorship&utm_content=app&campaign_id=openmausbot&ad_group_id=app";
-  const due = () => { storage.delete(MODELGO_CARD_NOTICE); };
-  const events = () => vi.mocked(track).mock.calls.filter(([name]) => name === "modelgo_offer").map(([, props]) => props);
-  const escape = () => tree().find(node => node.type === "aside")!.props.onKeyDown({ key: "Escape", preventDefault() {}, stopPropagation() {} });
-  const gone = async () => {
-    expect(render()).toBe("");
-    expect(storage.get(MODELGO_CARD_NOTICE)).toBe("1"); expect(hints()).toContain(MODELGO_CARD_NOTICE); expect(desk.saved?.seen).toContain(MODELGO_CARD_NOTICE);
-    expect(await launch(), "a reload").not.toContain(TITLE);
-    expect(await relaunch(), "a later launch").not.toContain(TITLE);
-  };
-  beforeEach(due);
-
-  it("shows once under its new id to someone who closed the first card and every What's new: the mark, the line, Sponsor, Get a key, Add key, Not now and close", async () => {
-    for (const id of [MODELGO_OFFER_NOTICE, WHATS_NEW_NOTICE, PREVIOUS_WHATS_NEW_NOTICE, EARLIER_WHATS_NEW_NOTICE]) storage.set(id, "1");
-    desk.saved = { seen: [WHATS_NEW_NOTICE, PREVIOUS_WHATS_NEW_NOTICE, MODELGO_OFFER_NOTICE] };
-    f.state.config.onboarding.hintsSeen = [...hints(), MODELGO_OFFER_NOTICE, WHATS_NEW_NOTICE, PREVIOUS_WHATS_NEW_NOTICE];
-    const shown = await launch();
-    for (const text of [TITLE, LINE, "Sponsor", "Get a ModelGo key", "Add key", "Not now"]) expect(shown).toContain(text);
-    expect(shown).toContain(CARD); expect(shown).not.toContain('aria-modal="true"'); expect(shown).toContain("<svg");
-    expect(tree().filter(node => node.type === "button"), "close, Get a key, Add key, Not now").toHaveLength(4);
-    expect(launchNotice()).toBe(MODELGO_CARD_NOTICE);
-    expect(events()).toEqual([{ action: "shown", place: "popup", campaign: "2026-12" }]);
-    expect(await settle(), "stays up, counted once").toContain(TITLE);
-    expect(events()).toHaveLength(1);
-  });
-
-  it("Get a key opens exactly the sponsor's address, and records the new id only, everywhere, for good", async () => {
-    await launch(); press("Get a ModelGo key"); await flush();
-    expect(window.ogb!.openExternal).toHaveBeenCalledWith(URL_EXACT);
-    expect(events().at(-1)).toEqual({ action: "get_key", place: "popup", campaign: "2026-12" });
-    expect(hints(), "nothing else counted seen with it").not.toContain(WHATS_NEW_NOTICE);
-    await gone();
-  });
-
-  it("Add key opens Settings at ModelGo's key, and ends it for good", async () => {
-    await launch(); press("Add key"); await flush();
-    expect(f.dispatch).toHaveBeenCalledWith(openKeySettings("modelgo"));
-    expect(events().at(-1)).toEqual({ action: "add_key", place: "popup", campaign: "2026-12" });
-    await gone();
-  });
-
-  it("Not now and close (the X or Escape) record their action and end it for good", async () => {
-    await launch(); press("Not now"); await flush();
-    expect(events().at(-1)).toEqual({ action: "not_now", place: "popup", campaign: "2026-12" });
-    await gone();
-    due(); desk = desktopMachine(); f.state.config.onboarding.hintsSeen = hints().filter(id => id !== MODELGO_CARD_NOTICE);
-    expect(await relaunch()).toContain(TITLE);
-    escape(); await flush();
-    expect(events().at(-1)).toEqual({ action: "close", place: "popup", campaign: "2026-12" });
-    await gone();
-  });
-
-  it("closing What's new before its sponsor's slide never counts it seen: What's new takes its launch, the card comes on the next", async () => {
-    storage.delete(WHATS_NEW_NOTICE); desk = desktopMachine();
-    const first = await launch();
-    expect(first).toContain("Your own server, no terminal needed"); expect(first).not.toContain(CARD);
-    press("Not now"); await flush();
-    expect(render(), "no second card in What's new's launch").toBe("");
-    expect(storage.get(MODELGO_CARD_NOTICE)).toBeUndefined(); expect(hints()).not.toContain(MODELGO_CARD_NOTICE); expect(desk.saved?.seen).not.toContain(MODELGO_CARD_NOTICE);
-    expect(await relaunch()).toContain(TITLE);
-  });
-
-  it("shares seen across this desktop's pages and the place's record", async () => {
-    desk.saved = { seen: [WHATS_NEW_NOTICE, MODELGO_CARD_NOTICE] };
-    expect(await launch(), "the desktop's record").not.toContain(TITLE);
-    desk.saved = { seen: [WHATS_NEW_NOTICE] };
-    f.state.config.onboarding.hintsSeen = [...hints(), MODELGO_CARD_NOTICE];
-    expect(await relaunch(), "the server's record").not.toContain(TITLE);
-  });
-
-  it("never for someone with ModelGo set up: a saved key, or a ready ModelGo provider", async () => {
-    f.state.config.modelgo = { configured: true, last4: "abcd" };
-    expect(await launch(), "a saved key").not.toContain(TITLE);
-    f.state.config.modelgo = { configured: false };
-    f.state.instances = [...f.state.instances, { instanceId: "modelgo", driverKind: "modelgo", access: "api", snapshot: { state: "available", authenticated: true } }];
-    expect(await relaunch(), "a ready provider").not.toContain(TITLE);
-    f.state.instances = [...f.state.instances.slice(0, -1), { instanceId: "modelgo", driverKind: "modelgo", access: "api", snapshot: { state: "available", authenticated: false } }];
-    expect(await relaunch(), "listed, not set up: it shows").toContain(TITLE);
-  });
-
-  it("never on a branded build, where the organization refuses ModelGo, or with promotional messages off", async () => {
-    f.brand = "file";
-    expect(await launch(), "white-label").not.toContain(TITLE);
-    f.brand = "default";
-    f.state.config.managedPolicy = { organizationName: "Acme", companyModelsOnly: false, allowedEngines: ["claudeAgent"] };
-    expect(await relaunch(), "a list without ModelGo").not.toContain(TITLE);
-    f.state.config.managedPolicy = { organizationName: "Acme", companyModelsOnly: true, allowedEngines: "all" };
-    expect(await relaunch(), "company models only").not.toContain(TITLE);
-    delete f.state.config.managedPolicy;
-    f.state.config.features = { promotions: false };
-    expect(await relaunch(), "promotional messages off").not.toContain(TITLE);
-    delete f.state.config.features;
-    expect(await relaunch()).toContain(TITLE);
-    expect(storage.get(MODELGO_CARD_NOTICE), "none of those counted it seen").toBeUndefined();
-  });
-
-  it("never in a launch a first reply has not come in, nor over a live call", async () => {
-    f.state.bots = [{ tasks: [{ threadId: "first" }] }];
-    expect(await launch(), "before the first reply").not.toContain(TITLE);
-    f.state.bots = structuredClone(FIRST_REPLY); f.state.liveCall = { status: "active" };
-    expect(await relaunch(), "a live call").not.toContain(TITLE);
-    f.state.liveCall = undefined;
-    expect(await relaunch()).toContain(TITLE);
-  });
-
-  it("on a Team Cloud: each Owner and Admin once, in their own record; never its members", async () => {
-    const TEAM = { id: "team-acme", name: "Acme" };
-    showWindow(MY_CLOUD); snapshot = { status: "none" };
-    viewer = { hosted: true, canSave: false, cloudHome: true, teamRole: "member" };
-    f.state.config = { ...f.state.config, cloudHome: true, team: TEAM, onboarding: { ...f.state.config.onboarding, hintsSeen: [...hints(), TEAM_NEWS_NOTICE] } };
-    expect(await relaunch(), "a member").not.toContain(TITLE);
-    viewer = { hosted: true, canSave: true, cloudHome: true, teamRole: "admin" };
-    vi.mocked(api).mockImplementation(async (path, init) => {
-      if (path === "/api/me/welcome") return { welcome: { hints: JSON.parse(String((init as RequestInit).body)).hints } };
-      if (path === "/api/config" && !init) return { ...f.state.config, onboarding: { ...f.state.config.onboarding, hintsSeen: [...hints(), MODELGO_CARD_NOTICE] } };
-      throw new Error(`not the team's record: ${path}`);
-    });
-    expect(await relaunch(), "an admin").toContain(TITLE);
-    press("Not now"); await flush();
-    const welcome = vi.mocked(api).mock.calls.filter(([path]) => path === "/api/me/welcome").map(([, init]) => JSON.parse(String((init as RequestInit).body)));
-    expect(welcome).toEqual([{ hints: [MODELGO_CARD_NOTICE] }]);
-    expect(await relaunch()).not.toContain(TITLE);
   });
 });

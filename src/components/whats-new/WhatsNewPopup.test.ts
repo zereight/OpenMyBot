@@ -15,9 +15,9 @@ const PRO = "Meet the new MausBot Cloud", TEAM = "Shared bots for your whole tea
 
 let host: HTMLDivElement, root: Root, opener: HTMLButtonElement;
 let steps: Array<[WhatsNewAction, WhatsNewSlide]>;
-const props = { report: vi.fn((action: WhatsNewAction, slide: WhatsNewSlide) => void steps.push([action, slide])), onBuy: vi.fn(), onSetUpServer: vi.fn(), onAddKey: vi.fn(), onDone: vi.fn() };
-const NEW: WhatsNewView = { ...BOTH, slides: ["server", "modelgo", "team", "together"], audience: "other", plans: {}, addKey: true };
-const SERVER = "Your own server, no terminal needed", MODELGO = "ModelGo is now in MausBot";
+const props = { report: vi.fn((action: WhatsNewAction, slide: WhatsNewSlide) => void steps.push([action, slide])), onBuy: vi.fn(), onSetUpServer: vi.fn(), onDone: vi.fn() };
+const NEW: WhatsNewView = { ...BOTH, slides: ["server", "team", "together"], audience: "other", plans: {} };
+const SERVER = "Your own server, no terminal needed";
 const show = async (view: WhatsNewView = BOTH) => { await act(async () => { root.render(createElement(WhatsNewPopup, { view, ...props })); }); };
 const dialog = () => host.querySelector<HTMLElement>('[role="dialog"]')!;
 const title = () => document.getElementById(dialog().getAttribute("aria-labelledby")!)!.textContent;
@@ -201,7 +201,7 @@ describe("the What's new popup", () => {
   it("Your own server: what it is and where, by Settings' own names, its loop in either skin, and a button that opens it", async () => {
     await show(NEW);
     const slide = live();
-    expect(title()).toBe(SERVER); expect(live().getAttribute("aria-label")).toBe("Slide 1 of 4");
+    expect(title()).toBe(SERVER); expect(live().getAttribute("aria-label")).toBe("Slide 1 of 3");
     expect(slide.textContent).toContain("Pick a Mac or Linux machine you can sign in to with SSH, like a Mac mini at home or one you rent. MausBot installs itself there and stays connected. It's in Settings → Devices → Add a device → Your own server.");
     const clip = slide.querySelector("video")!;
     expect(clip.getAttribute("src")).toMatch(/server-dark\.mp4/); expect(clip.getAttribute("poster")).toMatch(/server-dark\.webp/);
@@ -221,28 +221,9 @@ describe("the What's new popup", () => {
     expect(live().querySelector("img")!.getAttribute("src"), "the still shows it set up").toMatch(/server-light\.webp/);
   });
 
-  it("the sponsor's slide: its words and Sponsor, its loop, Get a ModelGo key and Add key where this person may save one", async () => {
-    await show(NEW);
-    await click("Next");
-    const slide = live();
-    expect(title()).toBe(MODELGO);
-    expect(slide.textContent).toContain("One API key, every model.");
-    expect(slide.querySelector("[data-modelgo-sponsor]")!.textContent).toBe("Sponsor");
-    expect(slide.querySelector("video")!.getAttribute("src")).toMatch(/modelgo-dark\.mp4/);
-    expect([...slide.querySelectorAll("button")].map(item => item.textContent)).toEqual(["Get a ModelGo key", "Add key"]);
-    await click("Add key");
-    expect(props.onAddKey).toHaveBeenCalledOnce(); expect(props.onDone).toHaveBeenCalledOnce(); expect(steps.at(-1)).toEqual(["add_key", "modelgo"]);
-
-    vi.clearAllMocks(); await act(async () => root.render(null)); await show({ ...NEW, addKey: false }); await click("Next");
-    expect([...live().querySelectorAll("button")].map(item => item.textContent), "someone who can't save a key here").toEqual(["Get a ModelGo key"]);
-    await click("Get a ModelGo key"); await flush();
-    expect(window.ogb!.openExternal).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\//));
-    expect(steps.at(-1)).toEqual(["get_key", "modelgo"]);
-  });
-
   it("the last slide, the notice of the bots together, only tells: no Not now, and Got it ends it", async () => {
     await show(NEW);
-    for (let i = 0; i < 3; i++) await click("Next");
+    for (let i = 0; i < 2; i++) await click("Next");
     expect(live().getAttribute("data-whats-new-slide")).toBe("together");
     expect(button("Not now")).toBeUndefined();
     await click("Got it");

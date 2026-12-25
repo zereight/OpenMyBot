@@ -4,7 +4,7 @@ import { setLocale, t } from "@/lib/i18n";
 import type { ConfigStatus } from "@/state/store";
 import { WORKSPACE_CREDENTIAL_ENV } from "../../../server/credential-env.ts";
 import { CREDENTIAL_TARGETS, credentialConfigPatch, desktopCredentialSlot, isConfigCredentialTarget } from "../../../shared/credential-request";
-import { KEY_CATALOG, KEY_SECTIONS, keyEntry, keyForInstance, keyHidden, keyMatches, looksLikeOtherKey, savedState, shownKeyEntry, type KeyId } from "./key-catalog";
+import { KEY_CATALOG, KEY_SECTIONS, keyEntry, keyHidden, keyMatches, looksLikeOtherKey, savedState, shownKeyEntry, type KeyId } from "./key-catalog";
 
 const NOT_A_PERSONS_KEY: Record<string, string> = {
   OMB_ANTHROPIC_API_URL: "the address the Anthropic key goes to, set by a hosted install",
@@ -24,6 +24,13 @@ const NOT_A_PERSONS_KEY: Record<string, string> = {
   OMB_MCP_SIGN_IN_KEY: "the desktop app's own key for its saved sign-ins, never typed by a person",
 };
 
+const NO_ROW: Record<string, string> = Object.fromEntries([
+  ["OMB_ANTHROPIC_API_KEY", "anthropicApiKey"], ["MISTRAL_API_KEY", "mistralApiKey"], ["OMB_MINIMAX_API_KEY", "minimaxApiKey"], ["CEREBRAS_API_KEY", "cerebrasApiKey"],
+  ["OMB_GROQ_API_KEY", "groqApiKey"], ["OMB_GREENFERENCE_API_KEY", "greenferenceApiKey"], ["OMB_META_API_KEY", "metaApiKey"], ["OPENCODE_API_KEY", "opencodeGoApiKey"],
+  ["OPENAI_COMPAT_API_KEY", "openaiCompatApiKey"], ["OPENAI_COMPAT_URL", "openaiCompatUrl"],
+]);
+const modelOnly = new Set(Object.values(NO_ROW));
+
 const electron = (file: string) => readFileSync(new URL(`../../../electron/${file}`, import.meta.url), "utf8");
 
 beforeEach(() => setLocale("en"));
@@ -32,7 +39,7 @@ describe("every credential has one home on the keys page", () => {
   it("files each workspace credential under exactly one row, in one section", () => {
     for (const env of WORKSPACE_CREDENTIAL_ENV) {
       const rows = KEY_CATALOG.filter((entry) => entry.env.includes(env)).map((entry) => entry.id);
-      if (env in NOT_A_PERSONS_KEY) expect(rows, env).toEqual([]);
+      if (env in NOT_A_PERSONS_KEY || env in NO_ROW) expect(rows, env).toEqual([]);
       else expect(rows, env).toHaveLength(1);
     }
     for (const entry of KEY_CATALOG) expect(KEY_SECTIONS.map((section) => section.id)).toContain(entry.section);
@@ -44,24 +51,24 @@ describe("every credential has one home on the keys page", () => {
     const patched = [...electron("credential-patch.mjs").matchAll(/^ {2}(\w+): \(value\) =>/gm)].map(([, name]) => name!);
     expect(stored.length).toBeGreaterThan(10);
     for (const { name, env } of stored) {
+      if (env in NO_ROW) continue;
       const home = KEY_CATALOG.find((entry) => entry.env.includes(env));
       expect(home, name).toBeDefined();
       if (home?.target) expect(home.target.slot, name).toBe(name);
     }
     const homed = (name: string) => KEY_CATALOG.some((entry) => entry.target?.slot === name)
       || stored.some((row) => row.name === name && KEY_CATALOG.some((entry) => entry.env.includes(row.env)));
-    for (const name of patched) expect(homed(name), name).toBe(true);
+    for (const name of patched.filter((each) => !modelOnly.has(each))) expect(homed(name), name).toBe(true);
   });
 
   // A key saved from a bot's card lands exactly where its Settings row puts it: the same desktop slot, or the same config.
   it("covers every credential a bot can ask for in a chat, saved where Settings saves it", () => {
-    const homes: Record<keyof typeof CREDENTIAL_TARGETS, KeyId> = {
-      xaiApiKey: "xai", boxToken: "box", opencodeGoApiKey: "opencodeGo", ttsKey: "elevenlabs", fishAudioKey: "fishAudio", geminiTtsKey: "geminiTts",
+    const homes: Partial<Record<keyof typeof CREDENTIAL_TARGETS, KeyId>> = {
+      xaiApiKey: "xai", boxToken: "box", ttsKey: "elevenlabs", fishAudioKey: "fishAudio", geminiTtsKey: "geminiTts",
       openaiImageApiKey: "imageOpenai", onePasswordToken: "onePassword", composioApiKey: "composio", openaiApiKey: "openai",
-      anthropicApiKey: "anthropic", openrouterApiKey: "openrouter", mistralApiKey: "mistral", minimaxApiKey: "minimax", cerebrasApiKey: "cerebras", groqApiKey: "groq",
-      greenferenceApiKey: "greenference", modelgoApiKey: "modelgo", metaApiKey: "meta", deepseekApiKey: "deepseek",
+      openrouterApiKey: "openrouter", modelgoApiKey: "modelgo", deepseekApiKey: "deepseek",
     };
-    expect(Object.keys(homes).sort()).toEqual(Object.keys(CREDENTIAL_TARGETS).sort());
+    expect(Object.keys(homes).sort()).toEqual(Object.keys(CREDENTIAL_TARGETS).filter((name) => !modelOnly.has(name)).sort());
     for (const [name, id] of Object.entries(homes) as Array<[keyof typeof CREDENTIAL_TARGETS, KeyId]>) {
       const entry = keyEntry(id);
       if (!entry.target) {
@@ -76,7 +83,7 @@ describe("every credential has one home on the keys page", () => {
 
   it("names each section plainly and says what each row is for in one line", () => {
     expect(KEY_SECTIONS.map((section) => t(section.titleKey))).toEqual([
-      "AI providers", "Your own model servers", "Voice and calls", "Computers and browser", "Apps and tools", "Helpers and pictures",
+      "Voice and calls", "Computers and browser", "Apps and tools", "Helpers and pictures",
     ]);
     for (const entry of KEY_CATALOG) {
       const purpose = t(entry.purposeKey);
@@ -115,7 +122,7 @@ describe("searching the keys", () => {
     expect(found("voice")).toEqual(expect.arrayContaining(["liveCalls", "liveKey", "elevenlabs", "fishAudio"]));
     expect(found("openai")).toEqual(expect.arrayContaining(["openai", "liveCalls", "liveKey", "imageOpenai"]));
     expect(found("gmail")).toEqual(["composio"]);
-    expect(found("gemini")).toEqual(["openaiCompat", "geminiTts", "imageGemini"]);
+    expect(found("gemini")).toEqual(["geminiTts", "imageGemini"]);
     expect(found("no such key anywhere")).toEqual([]);
   });
 
@@ -142,9 +149,9 @@ describe("searching the keys", () => {
 
 describe("a key pasted into the wrong row", () => {
   it("names the provider the key belongs to", () => {
-    expect(looksLikeOtherKey(keyEntry("openai"), "sk-ant-api03-abcdefghijkl")?.id).toBe("anthropic");
+    expect(looksLikeOtherKey(keyEntry("openai"), "sk-or-v1-abcdefghijkl")?.id).toBe("openrouter");
     expect(looksLikeOtherKey(keyEntry("box"), "sk-proj-abcdefghijkl")?.id).toBe("openai");
-    expect(looksLikeOtherKey(keyEntry("liveCalls"), "gsk_abcdefghijkl")?.id).toBe("groq");
+    expect(looksLikeOtherKey(keyEntry("liveCalls"), "xai-abcdefghijkl")?.id).toBe("xai");
     expect(looksLikeOtherKey(keyEntry("composio"), "boat_abcdefghijkl")?.id).toBe("box");
   });
 
@@ -152,19 +159,11 @@ describe("a key pasted into the wrong row", () => {
     expect(looksLikeOtherKey(keyEntry("openai"), "sk-proj-abcdefghijkl")).toBeNull();
     expect(looksLikeOtherKey(keyEntry("imageOpenai"), "sk-proj-abcdefghijkl")).toBeNull();
     expect(looksLikeOtherKey(keyEntry("deepseek"), "sk-plain-legacy-shaped-key")).toBeNull();
-    expect(looksLikeOtherKey(keyEntry("mistral"), "a-key-with-no-prefix")).toBeNull();
     expect(looksLikeOtherKey(keyEntry("openai"), "")).toBeNull();
   });
 });
 
-describe("engines that run on a key", () => {
-  it("find the row that holds their key", () => {
-    expect(keyForInstance("claudeApi")).toBe("anthropic");
-    expect(keyForInstance("xaiApi")).toBe("xai");
-    expect(keyForInstance("deepseek")).toBe("deepseek");
-    expect(keyForInstance("claude")).toBeUndefined();
-    expect(keyForInstance(undefined)).toBeUndefined();
-  });
+describe("a key that is saved but not in use yet", () => {
 
   it("says a personal Composio key is saved, not connected, while it waits for its organization or is held", () => {
     const row = keyEntry("composio");

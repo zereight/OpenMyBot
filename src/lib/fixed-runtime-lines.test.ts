@@ -13,7 +13,6 @@ import "../../server/server-line-packs";
 import { droppedLine, fullLine, laterLine, notYetLine, refusedLine, sentLine } from "../../server/host/devs-report-words";
 import { sentRow } from "../../server/host/handoff-sent";
 import { userError } from "../../server/user-errors";
-import { EngineCheckLine } from "../components/EngineLiveCheck";
 import { activityText, noticeText } from "./activity-text";
 import { setLocale } from "./i18n";
 import { serverErrorText } from "./server-error";
@@ -150,8 +149,8 @@ describe("handoffs and team relay bodies", () => {
 
 it("rerenders an engine-check timeout and setup/approval refusals from the stored English", () => {
   const body = userError("serverError.engineCheck.timeout", { name: "Grok", seconds: "90" });
-  const render = () => renderToStaticMarkup(createElement(EngineCheckLine, { name: "Grok", check: { state: "failed", ...body }, onRetry() {} }));
-  expect(render()).toContain("Grok didn&#x27;t answer within 90 seconds.");
+  const render = () => serverErrorText(body, body.error);
+  expect(render()).toContain("Grok didn't answer within 90 seconds.");
   setLocale("pt-br");
   expect(render()).toContain("Grok não respondeu em 90 segundos.");
   for (const key of ["serverError.setup.noTools", "serverError.setup.missingConversation", "serverError.setup.stopOwner", "serverError.setup.hasInstructions", "serverError.setup.started", "serverError.setup.someoneElse", "serverError.approval.allThreads", "serverError.approval.pending", "serverError.approval.provider"] as const) {

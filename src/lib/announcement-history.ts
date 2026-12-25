@@ -4,13 +4,12 @@
 import { useSyncExternalStore } from "react";
 import type { CloudSource } from "@/lib/cloud-plan";
 import type { OnboardingStatus } from "@/lib/onboarding";
-import { CLOUD_INTRO, dismissNotices, EARLIER_WHATS_NEW_NOTICE, GROK_MOVE_NOTICE, MODELGO_OFFER_NOTICE, noticeSeen, PRODUCT_HUNT_NOTICE, PRODUCT_HUNT_UNTIL,
+import { CLOUD_INTRO, dismissNotices, EARLIER_WHATS_NEW_NOTICE, GROK_MOVE_NOTICE, noticeSeen, PRODUCT_HUNT_NOTICE, PRODUCT_HUNT_UNTIL,
   PRODUCT_HUNT_URL, TEAMS_NOTICE } from "@/lib/notices";
 import type { LocaleKey } from "@/locales";
 import type { ConfigStatus } from "@/state/config-status";
 import { api } from "@/state/store";
 import { ANNOUNCEMENTS_READ_HINT, announcementsReadAt as readMarkOf } from "../../shared/cloud-hints";
-import { MODELGO_URL } from "../../shared/modelgo";
 import { compareVersions, type AnnouncementCard } from "../../shared/announcements";
 import type { ReleaseEntry } from "../../shared/release-notes";
 
@@ -32,11 +31,9 @@ export interface HistoryFacts {
   canSave: boolean;
   /** A sponsor's card may reach this person (src/lib/announcements.ts SPONSOR_CARDS_FOR_TEAM_MEMBERS). */
   sponsors: boolean;
-  /** ModelGo may be offered here (src/lib/modelgo-offer.ts modelgoOfferable). */
-  modelgo: boolean;
 }
 
-export type HistoryMark = "teams" | "cloud" | "modelgo" | "grok" | "product-hunt";
+export type HistoryMark = "teams" | "cloud" | "grok" | "product-hunt";
 /** A popup the Announcements page opens again. */
 export type HistoryModal = "teams" | "whats-new" | "grok-move";
 export type HistoryAction = { open_url: string } | { cloud_add: CloudSource } | { cloud_how_to: true };
@@ -61,8 +58,6 @@ const everywhere = (facts: HistoryFacts) => !facts.branded && facts.organization
 
 export const BUILT_IN_ANNOUNCEMENTS: readonly BuiltInAnnouncement[] = [
   { id: TEAMS_NOTICE, date: "2026-11-17", title: "teamsNew.title", body: "teamsNew.sharedBot", mark: "teams", for: everywhere, open: { modal: "teams" } },
-  { id: MODELGO_OFFER_NOTICE, date: "2026-11-11", title: "modelgoOffer.title", body: "modelgoOffer.line", mark: "modelgo", for: facts => facts.sponsors && facts.modelgo && !facts.branded,
-    open: { buttons: [{ label: "modelgoOffer.getKey", action: { open_url: MODELGO_URL } }] } },
   { id: GROK_MOVE_NOTICE, date: "2026-11-04", title: "settings.import.grokTitle", body: "grokMove.popup.body", mark: "grok",
     for: facts => everywhere(facts) && !facts.remote && facts.canSave && !facts.team, open: { modal: "grok-move" } },
   { id: EARLIER_WHATS_NEW_NOTICE, date: "2026-10-31", title: "whatsNew.cloud.title", body: "whatsNew.cloud.body", mark: "cloud",

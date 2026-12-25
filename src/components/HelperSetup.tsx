@@ -92,9 +92,8 @@ export function chipAction(chip: Exclude<IntroChip, "ai">): Action {
 
 function IntroConnectAi({ onClose }: { onClose: () => void }) {
   const instances = useStoreSelector((s) => s.instances);
-  const [chosen, setChosen] = useState<string | null>(null);
   return <ConnectAiPlaceContext.Provider value="chat">
-    <ConnectAiDialog tested={useWelcomeAi(instances, true, chosen, "chat")} onChoose={setChosen} onClose={onClose} />
+    <ConnectAiDialog tested={useWelcomeAi(instances, true, "chat")} onClose={onClose} />
   </ConnectAiPlaceContext.Provider>;
 }
 

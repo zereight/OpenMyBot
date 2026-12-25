@@ -39,7 +39,7 @@ beforeEach(() => {
   setLocale("en");
   fx.saveKey.mockReset();
   fx.dispatch.mockReset();
-  fx.saveKey.mockResolvedValue({ anthropic: { configured: true, last4: "alf1" } } as ConfigStatus);
+  fx.saveKey.mockResolvedValue({ openai: { configured: true, last4: "alf1" } } as ConfigStatus);
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -52,7 +52,7 @@ afterEach(() => {
 });
 
 function mount() {
-  flushSync(() => root.render(createElement(KeyRow, { id: "anthropic" })));
+  flushSync(() => root.render(createElement(KeyRow, { id: "openai" })));
   const input = host.querySelector<HTMLInputElement>("[data-key-input]")!;
   flushSync(() => input.focus());
   return input;

@@ -9,11 +9,9 @@ import { useSettingsShell } from "./settings/settings-shell";
 import { SettingsGroup, SettingsRows, StatusDot } from "./SettingsPrimitives";
 
 export const CONNECTION_NAME: Record<MediaConnection, string> = { openai: "OpenAI", gemini: "Gemini", openrouter: "OpenRouter", xai: "Grok (xAI)", modelgo: "ModelGo" };
-/** The API keys row each connection's key is saved in, and the AI page anchor that shows it: the AI providers' rows are
- * listed only at "ai-keys"; a row further down is reached without the jump to that block's top. */
-const KEY_ROW: Record<MediaConnection, { row: KeyId; anchor: string }> = {
-  openai: { row: "openai", anchor: "ai-keys" }, gemini: { row: "geminiTts", anchor: KEYS_ANCHOR_FOR_FOCUS },
-  openrouter: { row: "openrouter", anchor: "ai-keys" }, xai: { row: "xai", anchor: "ai-keys" }, modelgo: { row: "modelgo", anchor: "ai-keys" },
+/** The API keys row each connection's key is saved in,. */
+const KEY_ROW: Record<MediaConnection, KeyId> = {
+  openai: "openai", gemini: "geminiTts", openrouter: "openrouter", xai: "xai", modelgo: "modelgo",
 };
 const KEY_URL: Record<MediaConnection, string> = {
   openai: "https://platform.openai.com/api-keys", gemini: "https://aistudio.google.com/apikey", openrouter: "https://openrouter.ai/keys", xai: "https://console.x.ai", modelgo: MODELGO_URL,
@@ -38,7 +36,7 @@ export function MediaConnectionCard({ connection, block, connected, separateKey,
   const verdict = tested?.scope === scope ? tested : null;
   const provider = CONNECTION_NAME[connection];
   const usable = connected || Boolean(separateKey);
-  const openKey = () => { requestKeyFocus(KEY_ROW[connection].row); go("ai", KEY_ROW[connection].anchor); };
+  const openKey = () => { requestKeyFocus(KEY_ROW[connection]); go("ai", KEYS_ANCHOR_FOR_FOCUS); };
 
   const run = async (kind: "test" | "remove", work: () => Promise<MediaTestVerdict | void>) => {
     setBusy(kind);
