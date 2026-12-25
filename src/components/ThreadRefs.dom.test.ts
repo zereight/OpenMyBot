@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// ThreadRefsProvider selects its threads by their signature: what a #Title link reads must follow every change to a
+// ThreadRefsProvider selects its threads by what a link reads: what a #Title link reads must follow every change to a
 // title, a name or the open bot, and nothing else may hand the message rows a new value.
 import { createElement } from "react";
 import { flushSync } from "react-dom";
@@ -63,6 +63,14 @@ describe("ThreadRefsProvider", () => {
 
     view.act({ type: "select", id: "ada" });
     expect(view.latest().currentBotId).toBe("ada");
+  });
+
+  it("keeps the same thread list when another bot opens, so messages already drawn are not drawn again", () => {
+    const view = mounted();
+    const { threads } = view.latest();
+    view.act({ type: "select", id: "ada" });
+    expect(view.latest().currentBotId).toBe("ada");
+    expect(view.latest().threads).toBe(threads);
   });
 
   it("hands the rows the same value for a change no link reads", () => {
