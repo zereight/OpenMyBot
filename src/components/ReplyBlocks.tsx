@@ -11,7 +11,7 @@ export function ReplyBlocks({ blocks, join, citation, tray, render }: {
   join?: BubbleJoin;
   citation: { messageId: string; ownerType: "bot" | "group"; ownerId: string; threadId: string };
   tray?: ReactNode;
-  render: (text: string) => ReactNode;
+  render: (text: string, start: number) => ReactNode;
 }) {
   return (
     <div
@@ -25,8 +25,8 @@ export function ReplyBlocks({ blocks, join, citation, tray, render }: {
       <div data-chat-bubble="simple" data-reply-bubble className={cn("flex w-fit min-w-0 max-w-[var(--chat-card-pct)] flex-col gap-3", SIMPLE_BOT_BUBBLE,
         joinedCorners("start", { above: Boolean(join?.above), below: Boolean(join?.below) }))}>
         {blocks.map((block, index) => block.kind === "table"
-          ? <div key={index} data-reply-table className="min-w-0">{render(block.text)}</div>
-          : <div key={index} data-reply-prose className="min-w-full max-w-[var(--chat-bubble-max)]">{render(block.text)}</div>)}
+          ? <div key={index} data-reply-table className="min-w-0">{render(block.text, block.start)}</div>
+          : <div key={index} data-reply-prose className="min-w-full max-w-[var(--chat-bubble-max)]">{render(block.text, block.start)}</div>)}
       </div>
       {tray}
     </div>

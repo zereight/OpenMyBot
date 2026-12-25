@@ -23,6 +23,8 @@ export function formattedReplyWidth(text: string): string {
 export interface ReplyBlock {
   kind: "prose" | "table";
   text: string;
+  /** Where `text` starts in the reply, so a block's markdown positions map back onto the whole message. */
+  start: number;
 }
 
 const PIPE_ROW = /^ {0,3}\|/;
@@ -34,15 +36,23 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
  * code fence counts. A reply with no table comes back as one prose block. */
 export function splitReplyBlocks(text: string): ReplyBlock[] {
   const lines = text.split(/\r?\n/);
+  const starts: number[] = [];
+  for (let index = 0, at = 0; index < lines.length; index++) {
+    starts.push(at);
+    at += lines[index]!.length;
+    at += text.startsWith("\r\n", at) ? 2 : 1;
+  }
   const blocks: ReplyBlock[] = [];
-  const push = (kind: ReplyBlock["kind"], chunk: string[]) => {
-    const body = chunk.join("\n").replace(/^\n+|\n+$/g, "");
-    if (!body.trim()) return;
+  const push = (kind: ReplyBlock["kind"], from: number, to: number) => {
+    while (from < to && !lines[from]) from++;
+    while (to > from && !lines[to - 1]) to--;
+    if (!lines.slice(from, to).join("\n").trim()) return;
+    const end = starts[to - 1]! + lines[to - 1]!.length;
     const last = blocks.at(-1);
-    if (kind === "prose" && last?.kind === "prose") last.text = `${last.text}\n\n${body}`;
-    else blocks.push({ kind, text: body });
+    if (kind === "prose" && last?.kind === "prose") last.text = text.slice(last.start, end);
+    else blocks.push({ kind, text: text.slice(starts[from]!, end), start: starts[from]! });
   };
-  let prose: string[] = [];
+  let proseFrom = 0;
   let fence: string | null = null;
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index]!;
@@ -56,17 +66,14 @@ export function splitReplyBlocks(text: string): ReplyBlock[] {
         fence = null;
       }
     }
-    if (fence || marker || !PIPE_ROW.test(line) || !DELIMITER_ROW.test(lines[index + 1] ?? "")) {
-      prose.push(line);
-      continue;
-    }
+    if (fence || marker || !PIPE_ROW.test(line) || !DELIMITER_ROW.test(lines[index + 1] ?? "")) continue;
     let end = index + 2;
     while (end < lines.length && PIPE_ROW.test(lines[end]!)) end++;
-    push("prose", prose);
-    prose = [];
-    push("table", lines.slice(index, end));
+    push("prose", proseFrom, index);
+    push("table", index, end);
     index = end - 1;
+    proseFrom = end;
   }
-  push("prose", prose);
-  return blocks.length ? blocks : [{ kind: "prose", text }];
+  push("prose", proseFrom, lines.length);
+  return blocks.length ? blocks : [{ kind: "prose", text, start: 0 }];
 }
