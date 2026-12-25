@@ -38,6 +38,18 @@ const linked = (text: string, list = threads, current?: string) =>
   resolveThreadRefs(text, list, current).filter((span) => span.ref).map((span) => `${span.text}->${span.ref?.threadId}`);
 
 describe("resolveThreadRefs", () => {
+  it("prefers the longest title, in any case, and falls back when a longer one runs into a word", () => {
+    const list = ["Plan", "Plan B", "Plan B rollout", "İstanbul"].map((title) => ({ botId: "b", botName: "B", threadId: title, title }));
+    expect(linked("#plan b ROLLOUT now, #Plan Beta, #plan", list)).toEqual(["#plan b ROLLOUT->Plan B rollout", "#Plan->Plan", "#plan->Plan"]);
+  });
+
+  it("reads a long thread list once for all the text it links", () => {
+    let read = 0;
+    const list = Array.from({ length: 3000 }, (_, index) => ({ botId: "b", botName: "B", threadId: `t${index}`, get title() { read++; return `Thread number ${index}`; } }));
+    for (let i = 0; i < 50; i++) resolveThreadRefs(`See #Thread number ${i} and #nothing`, list);
+    expect(read).toBeLessThan(3 * list.length);
+  });
+
   it("links a known title and keeps the surrounding text as plain runs", () => {
     expect(resolveThreadRefs("Done in #Release notes today", threads)).toEqual([
       { text: "Done in " },

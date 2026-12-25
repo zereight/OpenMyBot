@@ -41,17 +41,31 @@ export function collectThreadRefs(
   return refs;
 }
 
-const signatureOf = (refs: ThreadRefCandidate[]) =>
-  refs.map((ref) => `${ref.botId}\u0000${ref.threadId}\u0000${ref.title}\u0000${ref.activeAt ?? ""}\u0000${ref.botName}`).join("\u0001");
+type LinkedTask = { threadId: string; title: string; createdAt?: number };
+
+const sameTasks = (a: readonly LinkedTask[] | undefined, b: readonly LinkedTask[] | undefined) =>
+  a === b || (a?.length === b?.length && (a ?? []).every((task, index) => {
+    const other = b![index]!;
+    return task === other || (task.threadId === other.threadId && task.title === other.title && task.createdAt === other.createdAt);
+  }));
+
+const sameBots = (a: AppState["bots"], b: AppState["bots"]) =>
+  a === b || (a.length === b.length && a.every((bot, index) => {
+    const other = b[index]!;
+    return bot === other || (bot.id === other.id && bot.name === other.name && sameTasks(bot.tasks, other.tasks));
+  }));
+
+const sameGroups = (a: AppState["groups"], b: AppState["groups"]) =>
+  a === b || (a.length === b.length && a.every((group, index) => {
+    const other = b[index]!;
+    return group === other || (group.id === other.id && group.dm === other.dm && groupDisplayName(group) === groupDisplayName(other) && sameTasks(group.tasks, other.tasks));
+  }));
 
 export function ThreadRefsProvider({ children }: { children: ReactNode }) {
-  const { threads, currentBotId } = useStoreSelector(
-    (state) => {
-      const next = collectThreadRefs(state.bots, state.groups);
-      return { signature: signatureOf(next), threads: next, currentBotId: state.selectedId };
-    },
-    (a, b) => a.signature === b.signature && a.currentBotId === b.currentBotId,
-  );
+  const bots = useStoreSelector((state) => state.bots, sameBots);
+  const groups = useStoreSelector((state) => state.groups, sameGroups);
+  const currentBotId = useStoreSelector((state) => state.selectedId);
+  const threads = useMemo(() => collectThreadRefs(bots, groups), [bots, groups]);
   const value = useMemo(() => ({ threads, currentBotId }), [threads, currentBotId]);
   return <ThreadRefsContext.Provider value={value}>{children}</ThreadRefsContext.Provider>;
 }
