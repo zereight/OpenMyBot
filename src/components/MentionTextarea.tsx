@@ -68,20 +68,18 @@ export function MentionTextarea({ inputRef, peers, everyone = false, wrapperClas
     const input = inputRef.current;
     if (!input) return;
     const { line, oneRow } = metrics.current;
-    const tallest = line * MAX_LINES;
-    const content = input.scrollHeight;
-    if (content > input.clientHeight) {
-      const next = Math.min(content, tallest);
-      if (next !== fittedHeight.current) {
-        input.style.height = `${next}px`;
-        fittedHeight.current = next;
-      }
+    const wholeRows = () => Math.min(oneRow + Math.max(0, Math.round((input.scrollHeight - oneRow) / line)) * line, line * MAX_LINES);
+    const fitted = fittedHeight.current;
+    const grown = fitted === null ? 0 : wholeRows();
+    if (fitted !== null && grown > fitted) {
+      input.style.height = `${grown}px`;
+      fittedHeight.current = grown;
       return;
     }
-    if (!mayShrink || (fittedHeight.current !== null && fittedHeight.current <= oneRow + 0.5)) return;
+    if (!mayShrink || (fitted !== null && fitted <= oneRow + 0.5)) return;
     const scrollTop = input.scrollTop;
     input.style.height = "auto";
-    const next = Math.min(input.scrollHeight, tallest);
+    const next = wholeRows();
     input.style.height = `${next}px`;
     fittedHeight.current = next;
     input.scrollTop = scrollTop;

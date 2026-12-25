@@ -83,6 +83,35 @@ it("types and scrolls without restyling its mirror, and grows without first coll
   restore();
 });
 
+it("keeps one height while a zoomed page reports the text a pixel taller than its field", async () => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  document.head.appendChild(document.createElement("style")).textContent = ".field { font-size: 14px; line-height: 20px; padding: 4px 0 }";
+  let lines = 1;
+  const proto = HTMLTextAreaElement.prototype;
+  const box = (input: HTMLTextAreaElement) => (input.style.height && input.style.height !== "auto" ? parseFloat(input.style.height) : 28);
+  Object.defineProperty(proto, "clientHeight", { configurable: true, get(this: HTMLTextAreaElement) { return box(this); } });
+  Object.defineProperty(proto, "scrollHeight", { configurable: true, get(this: HTMLTextAreaElement) {
+    const content = 9 + lines * 20;
+    return this.style.height === "auto" ? content : Math.max(content, box(this));
+  } });
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  const inputRef = createRef<HTMLTextAreaElement>();
+  const heights: string[] = [];
+  const type = async (value: string) => {
+    await act(async () => { root.render(createElement(MentionTextarea, { inputRef, peers: [], className: "field", value, onChange: () => {} })); });
+    heights.push(inputRef.current!.style.height);
+  };
+  for (const value of ["", "ㅅ", "시", "십", "심사", "심ㅅ"]) await type(value);
+  lines = 2;
+  await type("심ㅅ\n리제");
+  lines = 1;
+  await type("심사");
+  expect(heights).toEqual(["28px", "28px", "28px", "28px", "28px", "28px", "48px", "28px"]);
+  act(() => root.unmount());
+  delete (proto as { clientHeight?: number }).clientHeight;
+  delete (proto as { scrollHeight?: number }).scrollHeight;
+});
+
 it("follows a new font, skin or text size without waiting for a keystroke", async () => {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   document.head.appendChild(document.createElement("style")).textContent =
