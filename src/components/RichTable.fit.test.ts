@@ -104,7 +104,7 @@ describe("a table in a reply", () => {
 
   it("lets Simple mode's prose widen the bubble only to the reading width, then fill the width its tables gave it", () => {
     const doc = parse(renderToStaticMarkup(createElement(ReplyBlocks, {
-      blocks: [{ kind: "prose", text: "Before" }, { kind: "table", text: markdown }, { kind: "prose", text: "After" }],
+      blocks: [{ kind: "prose", text: "Before", start: 0 }, { kind: "table", text: markdown, start: 8 }, { kind: "prose", text: "After", start: 10 + markdown.length }],
       citation: { messageId: "m1", ownerType: "bot", ownerId: "b1", threadId: "t1" },
       render: (text: string) => text,
     })));
