@@ -33,7 +33,9 @@ mod updater;
 mod views;
 mod window_place;
 
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use rfd::{MessageDialog, MessageLevel};
 use signal_hook::{
@@ -222,7 +224,26 @@ fn reveal(window: &Window) {
     window.set_focus();
 }
 
+/// WebKit's own low-memory mode for its page processes: garbage is collected sooner. macOS hands a variable with this
+/// prefix to them, but only from the environment this process was started with, so the shell starts itself again with it.
+/// `LSEnvironment` in Info.plist would do, but macOS 27 refuses to open an app that has it.
+fn keep_pages_small() {
+    const LOW_MEMORY: &str = "__XPC_JSC_forceMiniVMMode";
+    if std::env::var_os(LOW_MEMORY).is_some() {
+        return;
+    }
+    let again = std::env::current_exe().map(|own| {
+        Command::new(own)
+            .args(std::env::args_os().skip(1))
+            .env(LOW_MEMORY, "1")
+            .exec()
+    });
+    let (Ok(error) | Err(error)) = again;
+    eprintln!("omb-shell: pages run without the low-memory mode: {error}");
+}
+
 fn main() {
+    keep_pages_small();
     let resources = bundle::resources();
     let args = args(resources.as_deref()).unwrap_or_else(|message| fail(message));
     if let Some(resources) = &resources {
