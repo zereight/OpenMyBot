@@ -156,6 +156,8 @@ impl Server {
             "trigger" => self.trigger(&asker, asked),
             "trigger_info" => self.trigger_info(&asker, asked),
             "delete_trigger" => self.delete_trigger(&asker, asked),
+            "skills_list" => self.skills_list(&asker, asked),
+            "skill_manage" => self.skill_manage(&asker, asked),
             "wait_until" => self.wait_until(&asker, asked),
             "list_waits" => self.list_waits(&asker),
             "cancel_wait" => self.cancel_wait(&asker, asked),

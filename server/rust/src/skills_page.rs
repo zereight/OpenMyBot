@@ -34,9 +34,9 @@ pub enum Edit {
 }
 
 /// One change of the skill files at a time.
-static CHANGING: Mutex<()> = Mutex::new(());
+pub static CHANGING: Mutex<()> = Mutex::new(());
 
-type Entries = BTreeMap<String, Value>;
+pub type Entries = BTreeMap<String, Value>;
 
 fn wrong(why: &str) -> Refused {
     Refused::Asked(StatusCode::BAD_REQUEST, why.into())
@@ -83,7 +83,7 @@ fn own(data: &Path, bot: &str) -> Option<Entries> {
     Some(entries)
 }
 
-fn own_folder(data: &Path, bot: &str, name: &str, entry: &Value) -> Option<PathBuf> {
+pub(crate) fn own_folder(data: &Path, bot: &str, name: &str, entry: &Value) -> Option<PathBuf> {
     let root = data.join("workspaces").join(bot).join("skills");
     if !is_folder(&root) {
         return None;
@@ -98,7 +98,7 @@ fn own_folder(data: &Path, bot: &str, name: &str, entry: &Value) -> Option<PathB
     }
 }
 
-fn own_text(data: &Path, bot: &str, name: &str, entry: &Value) -> Option<String> {
+pub(crate) fn own_text(data: &Path, bot: &str, name: &str, entry: &Value) -> Option<String> {
     intact(&own_folder(data, bot, name, entry)?, entry)
 }
 
@@ -133,7 +133,7 @@ fn own_listing(data: &Path, bot: &str, name: &str, entry: &Value) -> Value {
     shown.into()
 }
 
-struct Library {
+pub struct Library {
     root: PathBuf,
     entries: Entries,
 }
@@ -352,13 +352,13 @@ pub fn is_off(data: &Path, bot: &str, name: &str) -> bool {
     switched_off(data, bot).contains(name)
 }
 
-struct Page {
-    data: PathBuf,
-    bot: String,
-    record: Value,
+pub struct Page {
+    pub data: PathBuf,
+    pub bot: String,
+    pub record: Value,
     /// Set where the app shares skills through its library.
-    library: Option<Library>,
-    home: Option<PathBuf>,
+    pub library: Option<Library>,
+    pub home: Option<PathBuf>,
 }
 
 impl Page {
@@ -434,7 +434,7 @@ impl Page {
         staged
     }
 
-    fn view(&self) -> Value {
+    pub(crate) fn view(&self) -> Value {
         let own = own(&self.data, &self.bot).unwrap_or_default();
         let mut skills: Vec<Value> = Vec::new();
         for (name, entry) in &own {
@@ -488,18 +488,18 @@ impl Page {
             .map(|(.., said)| said)
     }
 
-    fn save_own(&self, entries: &Entries) -> Result<(), Refused> {
+    pub(crate) fn save_own(&self, entries: &Entries) -> Result<(), Refused> {
         let folder = format!("skill-state/{}", self.bot);
         write(&self.data, &folder, "skills.json", entries)
     }
 
-    fn own(&self) -> Result<Entries, Refused> {
+    pub(crate) fn own(&self) -> Result<Entries, Refused> {
         let why = "this bot's skills are from before the app kept them itself; open them once with the Node server";
         let old = || Refused::Asked(StatusCode::NOT_IMPLEMENTED, why.into());
         own(&self.data, &self.bot).ok_or_else(old)
     }
 
-    fn switch(&self, name: &str, on: bool) -> Result<Reply, Refused> {
+    pub(crate) fn switch(&self, name: &str, on: bool) -> Result<Reply, Refused> {
         let mut own = self.own()?;
         if let Some(entry) = own.get_mut(name) {
             if on && own_text(&self.data, &self.bot, name, entry).is_none() {
@@ -542,7 +542,7 @@ impl Page {
         Ok(reply::json(StatusCode::OK, &json!({ "skill": shown })))
     }
 
-    fn remove_own(&self, mut own: Entries, name: &str) -> Result<(), Refused> {
+    pub(crate) fn remove_own(&self, mut own: Entries, name: &str) -> Result<(), Refused> {
         let root = self.data.join("workspaces").join(&self.bot).join("skills");
         if fs::symlink_metadata(&root).is_ok_and(|found| !found.is_dir()) {
             let why =
@@ -576,7 +576,7 @@ impl Page {
 }
 
 impl Server {
-    fn skills_page(&self, id: &str) -> Result<Page, Refused> {
+    pub(crate) fn skills_page(&self, id: &str) -> Result<Page, Refused> {
         let record = {
             let roster = self.roster();
             let bot = roster.bot(id).ok_or_else(|| missing("no such bot"))?;

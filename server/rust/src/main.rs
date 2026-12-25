@@ -56,6 +56,7 @@ mod schedule;
 mod search;
 mod sessions;
 mod settings;
+mod skill_tools;
 mod skills;
 mod skills_page;
 mod startup;
