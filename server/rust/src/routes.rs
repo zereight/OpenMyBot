@@ -7,7 +7,7 @@ use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use http_body_util::{BodyExt, LengthLimitError, Limited};
 use hyper::body::Incoming;
-use hyper::header::{SET_COOKIE, UPGRADE};
+use hyper::header::{RANGE, SET_COOKIE, UPGRADE};
 use hyper::{Method, Request, StatusCode};
 use omb_gate::json::{cut_at, is_js_space};
 use rusqlite::Connection;
@@ -33,6 +33,7 @@ use crate::inbox::{self, Marked};
 use crate::jobs;
 use crate::leftovers::{self, Leftovers};
 use crate::mcp;
+use crate::media::Links;
 use crate::memory::{Edit, Look, Memory};
 use crate::messages::{Error, Messages, Page, Place, Reaction};
 use crate::new_bot;
@@ -83,6 +84,7 @@ pub struct Server {
     pub webhooks: Webhooks,
     pub goals: Goals,
     pub sides: Sides,
+    pub media: Links,
     pub memory: Memory,
     pub board: Board,
     pub port: u16,
@@ -155,7 +157,7 @@ impl Server {
             self.events
                 .open(request.headers(), since.as_deref(), form, allowed.until)
         } else {
-            self.route(request, url, allowed.until.is_some()).await
+            self.route(request, url, allowed.session).await
         };
         if let Some(cookie) = allowed.cookie {
             let cookie = cookie
@@ -200,7 +202,13 @@ impl Server {
         self.roster.read().unwrap_or_else(PoisonError::into_inner)
     }
 
-    async fn route(self: Arc<Self>, request: Request<Incoming>, url: Url, session: bool) -> Reply {
+    async fn route(
+        self: Arc<Self>,
+        request: Request<Incoming>,
+        url: Url,
+        viewer: Option<String>,
+    ) -> Reply {
+        let session = viewer.is_some();
         let method = request.method().clone();
         if method == Method::POST && ["/api/attachments", "/api/files"].contains(&url.path()) {
             if !self.messages.owned() {
@@ -219,8 +227,13 @@ impl Server {
                 Err(refused) => return refused.reply(url.path()),
             };
             let changed = move || {
-                self.changed(&change, &body, pinned)
-                    .unwrap_or_else(|refused| refused.reply(url.path()))
+                match &change {
+                    Change::OpenFile(thread, id) if body["media"] == true => {
+                        self.media_link(thread, id, &body, viewer.as_deref())
+                    }
+                    _ => self.changed(&change, &body, pinned),
+                }
+                .unwrap_or_else(|refused| refused.reply(url.path()))
             };
             return tokio::task::spawn_blocking(changed)
                 .await
@@ -252,6 +265,20 @@ impl Server {
                     Err(refused) => Err(refused),
                 };
                 return held.unwrap_or_else(|refused| refused.reply(url.path()));
+            }
+            if let Route::ShownPicture(thread, id) = &route
+                && let Some(link) = Asked(&url).raw("media")
+            {
+                let (thread, id) = (thread.clone(), id.clone());
+                let range = request.headers().get(RANGE).cloned();
+                let play = move || {
+                    let range = range.as_ref().and_then(|range| range.to_str().ok());
+                    self.play(&thread, &id, &link, viewer.as_deref(), range)
+                        .unwrap_or_else(|refused| refused.reply(url.path()))
+                };
+                return tokio::task::spawn_blocking(play)
+                    .await
+                    .expect("a reading task neither panics nor is cancelled");
             }
             if let Route::Session = route {
                 return startup::session(&self.environment, session);

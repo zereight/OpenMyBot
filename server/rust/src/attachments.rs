@@ -29,7 +29,7 @@ use crate::teammates::Asker;
 use crate::turns::row;
 
 const IMAGE_MAX: usize = 10 * 1024 * 1024;
-const FILE_MAX: usize = 100 * 1024 * 1024;
+pub(crate) const FILE_MAX: usize = 100 * 1024 * 1024;
 const SHOWN_MAX: usize = 8;
 const SHOWN_BYTES: usize = 20 * 1024 * 1024;
 const PER_TURN: usize = 10;
@@ -124,7 +124,7 @@ fn image(mime: &str) -> Option<&'static str> {
         .map(|(_, extension)| *extension)
 }
 
-fn served_as(extension: &str) -> &'static str {
+pub(crate) fn served_as(extension: &str) -> &'static str {
     let known = IMAGES.iter().chain(&FILES);
     let known = known.into_iter().find(|(_, one)| *one == extension);
     match known {
@@ -184,15 +184,15 @@ fn shown_name(name: &str, extension: Option<&str>) -> Result<String, Stopped> {
     })
 }
 
-/// The header that saves a file under this name.
-pub fn disposition(name: &str) -> Option<HeaderValue> {
+/// The header that names a file, to show in place (`inline`) or to save (`attachment`).
+pub fn disposition(how: &str, name: &str) -> Option<HeaderValue> {
     let plain = name.replace(
         |c: char| !(' '..='~').contains(&c) || "\"\\".contains(c),
         "_",
     );
     let whole: String = form_urlencoded::byte_serialize(name.as_bytes()).collect();
     let whole = whole.replace('+', "%20");
-    let shown = format!("attachment; filename=\"{plain}\"; filename*=UTF-8''{whole}");
+    let shown = format!("{how}; filename=\"{plain}\"; filename*=UTF-8''{whole}");
     HeaderValue::from_str(&shown).ok()
 }
 
@@ -223,16 +223,34 @@ fn holds_secrets(path: &Path) -> bool {
         || stores.iter().any(|store| shown.contains(store))
 }
 
+fn unescaped(said: &str) -> String {
+    said.replace("&quot;", "\"")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
+/// The name of the file the owner sent from this path with these words.
+fn sent_as(said: &str, path: &str) -> Option<String> {
+    static TAG: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::with_flags(
+            r#"^[\t ]*<attached-(?:image|file)[\t ]+path="([^"\r\n]*)"(?:[\t ]+name="([^"\r\n]*)")?[\t ]*/>[\t ]*$"#,
+            "m",
+        )
+        .expect("the pattern is fixed")
+    });
+    let of = |range: std::ops::Range<usize>| unescaped(&said[range]);
+    let sent = TAG
+        .find_iter(said)
+        .find(|sent| sent.group(1).map(of).as_deref() == Some(path))?;
+    let own = || Path::new(path).file_name()?.to_str().map(str::to_owned);
+    sent.group(2).map(of).or_else(own)
+}
+
 /// Whether the words link to this file: as a link's target, a tag's path or a bare one.
 fn names(said: &str, href: &str) -> bool {
-    let read = |said: &str| {
-        said.replace("&quot;", "\"")
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&amp;", "&")
-    };
     let ends = |c: char| c.is_whitespace() || "()<>\"'`[]".contains(c);
-    let said = read(said);
+    let said = unescaped(said);
     said.match_indices(href).any(|(at, _)| {
         let before = said[..at].chars().next_back();
         let after = said[at + href.len()..].trim_start_matches(['.', ',', ';', ':', '!', '?']);
@@ -399,48 +417,67 @@ impl Server {
         id: &str,
         body: &Value,
     ) -> Result<Reply, Refused> {
-        let refused = |status, why: &str| Err(Refused::Asked(status, why.to_owned()));
         for (name, what) in [
-            ("media", "playing a video or a sound"),
             ("entry", "a file inside a linked folder"),
             ("imageRef", "a picture inside a linked file"),
         ] {
             if !matches!(body[name], Value::Null | Value::Bool(false)) {
-                return refused(
+                return Err(Refused::Asked(
                     StatusCode::NOT_IMPLEMENTED,
-                    &format!("{what} is not ported to omb-server"),
-                );
+                    format!("{what} is not ported to omb-server"),
+                ));
             }
         }
+        let outside = body["allowOutsideWorkspace"] == true;
+        let (path, name) = self.shared_file(thread, id, text(body, "path"), outside)?;
+        self.send_file(&path, name.as_deref())
+    }
+
+    /// Where a file this message shares is, with the name it was sent under.
+    pub(crate) fn shared_file(
+        &self,
+        thread: &str,
+        id: &str,
+        href: &str,
+        outside: bool,
+    ) -> Result<(PathBuf, Option<String>), Refused> {
         let message = self
             .messages
             .message(thread, id)?
             .ok_or(missing("no such message"))?;
         let message: Value =
             crate::stored::lossy(&message).map_err(crate::messages::Error::Json)?;
-        let href = text(body, "path");
+        let kept = || {
+            let path = Path::new(href);
+            let name = path.file_name()?.to_string_lossy();
+            self.stored(&name).filter(|own| own.as_path() == path)
+        };
         let mut files = message["attachments"].as_array().into_iter().flatten();
         if let Some(file) = files.find(|file| file["path"] == *href) {
-            let path = Path::new(href);
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            let path = self.stored(&name).filter(|own| own.as_path() == path);
-            return self.send_file(path.as_deref(), file["name"].as_str());
+            let path = kept().ok_or(missing("the linked file is unavailable"))?;
+            return Ok((path, file["name"].as_str().map(str::to_owned)));
+        }
+        if message["role"] == "user"
+            && let Some(name) = sent_as(text(&message, "text"), href)
+        {
+            let path = kept().ok_or(missing("the linked file is unavailable"))?;
+            return Ok((path, Some(name)));
         }
         let says = message["kind"] == "text" && names(text(&message, "text"), href);
         if href.is_empty() || !says {
-            return refused(
+            return Err(Refused::Asked(
                 StatusCode::FORBIDDEN,
-                "that bot message does not link to this file",
-            );
+                "that bot message does not link to this file".into(),
+            ));
         }
-        let path = self.linked(thread, &message, href)?;
-        let Err(path) = path else {
-            return self.send_file(path.ok().as_deref(), None);
+        let path = match self.linked(thread, &message, href)? {
+            Ok(path) => return Ok((path, None)),
+            Err(path) => path,
         };
         let open =
             message["role"] == "bot" && !holds_secrets(&path) && !path.starts_with(&self.data);
-        if open && body["allowOutsideWorkspace"] == true {
-            return self.send_file(Some(&path), None);
+        if open && outside {
+            return Ok((path, None));
         }
         let why = json!({
             "error": "the linked file is outside this conversation's workspace",
@@ -542,9 +579,8 @@ impl Server {
         Err(gone())
     }
 
-    fn send_file(&self, path: Option<&Path>, name: Option<&str>) -> Result<Reply, Refused> {
+    fn send_file(&self, path: &Path, name: Option<&str>) -> Result<Reply, Refused> {
         let gone = || missing("the linked file is unavailable");
-        let path = path.ok_or(gone())?;
         let about = path.metadata().map_err(|_| gone())?;
         if about.len() as usize > FILE_MAX {
             let why = "the file is too large to open here";
@@ -569,7 +605,7 @@ impl Server {
         let name = name.unwrap_or(&real);
         let headers = sent.headers_mut();
         headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-        if let Some(shown) = disposition(name) {
+        if let Some(shown) = disposition("attachment", name) {
             headers.insert(CONTENT_DISPOSITION, shown);
         }
         Ok(sent)
@@ -584,11 +620,7 @@ impl Server {
         let (mut said, mut from, mut shown, mut total) = (String::new(), 0, Vec::new(), 0);
         for found in TAG.find_iter(words) {
             let path = &words[found.group(1).expect("the pattern has one")];
-            let path = path
-                .replace("&quot;", "\"")
-                .replace("&lt;", "<")
-                .replace("&gt;", ">")
-                .replace("&amp;", "&");
+            let path = unescaped(path);
             // Security: only a file this server stored, whatever path the words name.
             let name = Path::new(&path)
                 .file_name()
@@ -769,6 +801,16 @@ mod tests {
         let said = "See [the plan](/w/plan.md) and `/w/b c.txt`, not /w/secret.md.bak";
         assert!(names(said, "/w/plan.md") && names(said, "/w/b c.txt"));
         assert!(!names(said, "/w/secret.md") && !names(said, "/w") && !names(said, "/etc/hosts"));
+    }
+
+    #[test]
+    fn a_file_the_owner_sent_is_known_by_its_tag_alone() {
+        let said = "Look\n<attached-file path=\"/d/a&amp;b.mov\" name=\"화면.mov\" />\n<attached-image path=\"/d/c.png\" />\nand /d/e.mov";
+        assert_eq!(sent_as(said, "/d/a&b.mov").as_deref(), Some("화면.mov"));
+        assert_eq!(sent_as(said, "/d/c.png").as_deref(), Some("c.png"));
+        assert_eq!(sent_as(said, "/d/e.mov"), None);
+        let quoted = "see `<attached-file path=\"/d/a.mov\" />` here";
+        assert_eq!(sent_as(quoted, "/d/a.mov"), None);
     }
 
     #[test]
