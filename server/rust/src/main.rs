@@ -64,6 +64,7 @@ mod team;
 mod teammates;
 mod tool_text;
 mod turns;
+mod waits;
 mod webhooks;
 mod widget;
 mod widgets;
@@ -219,6 +220,7 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         cards: Default::default(),
         passing: Default::default(),
         noting: Default::default(),
+        waits: Default::default(),
         apps: Default::default(),
         browser: Browser::new(arguments.browser.clone()),
         runner: Runner::default(),
@@ -236,6 +238,8 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
     eprintln!("omb-server on http://{address}");
     if arguments.own {
         tokio::spawn(take_events(server.clone(), arguments.port));
+        let waiting = server.clone();
+        tokio::task::spawn_blocking(move || waiting.run_waits());
         let server = server.clone();
         tokio::task::spawn_blocking(move || {
             if let Err(error) = server.end_cut_goals() {
@@ -270,6 +274,7 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
     }
     server.turns.close();
     server.runner.close();
+    server.waits.close();
     server.browser.close();
     Ok(())
 }

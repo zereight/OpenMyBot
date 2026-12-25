@@ -251,18 +251,11 @@ impl Show {
     }
 }
 
-/// A preview of what a page says, never a sanitizer (`htmlVisibleText`).
-fn visible(html: &str) -> String {
-    static HIDDEN: LazyLock<[Regex; 3]> = LazyLock::new(|| {
-        [
-            fixed(r"<!--[\s\S]*?(?:-->|$)"),
-            fixed(r"<(script|style|template|noscript|title|head)\b[\s\S]*?(?:<\/\1\s*>|$)"),
-            fixed(r"<[^>]*>?"),
-        ]
-    });
+/// The words of a page: without what `hidden` matches, its entities read.
+fn words_of(html: &str, hidden: &[Regex]) -> String {
     static ENTITY: LazyLock<Regex> = LazyLock::new(|| fixed(r"&(#\d+|#x[\da-f]+|[a-z]+\d*);"));
     let mut text = html.to_owned();
-    for pattern in &*HIDDEN {
+    for pattern in hidden {
         text = pattern.replace_all_with(&text, |_| " ".into());
     }
     let text = ENTITY.replace_all_with(&text, |found| {
@@ -287,6 +280,30 @@ fn visible(html: &str) -> String {
         known.map_or_else(|| whole.to_owned(), String::from)
     });
     one_line(&text)
+}
+
+/// A preview of what a page says, never a sanitizer (`htmlVisibleText`).
+fn visible(html: &str) -> String {
+    static HIDDEN: LazyLock<[Regex; 3]> = LazyLock::new(|| {
+        [
+            fixed(r"<!--[\s\S]*?(?:-->|$)"),
+            fixed(r"<(script|style|template|noscript|title|head)\b[\s\S]*?(?:<\/\1\s*>|$)"),
+            fixed(r"<[^>]*>?"),
+        ]
+    });
+    words_of(html, &*HIDDEN)
+}
+
+/// All the words of a page on the web, its title too (`pageText` in server/wait-probes.ts).
+pub fn page_text(html: &str) -> String {
+    static HIDDEN: LazyLock<[Regex; 3]> = LazyLock::new(|| {
+        [
+            fixed(r"<!--[\s\S]*?(?:-->|$)"),
+            fixed(r"<(script|style)\b[\s\S]*?(?:<\/\1[^>]*>|$)"),
+            fixed(r"<[a-z!?/][^>]*>"),
+        ]
+    });
+    words_of(html, &*HIDDEN)
 }
 
 /// `htmlFallbackText`.

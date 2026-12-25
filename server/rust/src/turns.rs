@@ -62,6 +62,8 @@ struct State {
     /// Held by whoever writes in a conversation, so one message is wholly dealt with before the next.
     gates: HashMap<String, Arc<Mutex<()>>>,
     closing: bool,
+    /// When each bot last began to work.
+    began: HashMap<String, f64>,
 }
 
 struct Ask {
@@ -167,6 +169,13 @@ impl Turns {
             running.attached += 1;
             running.attached <= most
         })
+    }
+
+    pub fn worked_since(&self, bot: &str, at: f64) -> bool {
+        self.state()
+            .began
+            .get(bot)
+            .is_some_and(|began| *began >= at)
     }
 
     pub fn works(&self, bot: &str) -> bool {
@@ -1220,10 +1229,11 @@ impl Server {
             token: turn.plan.launch.agents.1.clone(),
             ..Running::default()
         };
-        self.turns
-            .state()
-            .running
-            .insert(thread.to_owned(), running);
+        {
+            let mut state = self.turns.state();
+            state.running.insert(thread.to_owned(), running);
+            state.began.insert(id.to_owned(), now());
+        }
         roster.work(id, thread, true);
         let server = self.clone();
         tokio::task::spawn_blocking(move || server.run(turn));
