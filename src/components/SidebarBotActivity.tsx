@@ -22,10 +22,11 @@ export function sidebarBotActivityTasks(bot: Bot, queued: Record<string, unknown
     busy: bot.busy, activity: bot.activity, unread: bot.unread,
     waitingForTeammates: bot.waitingForTeammates,
   }];
-  return tasks.map((task) => ({ ...task, queued: Boolean(queued[task.threadId]?.length) }))
-    .filter((task) => !task.routineRunId)
-    .filter((task) => !isArchived(task) || (archivedApprovals && task.activity === "waiting-on-you"))
-    .filter((task) => task.activity === "waiting-on-you" || task.activity === "working" || task.busy || task.waitingForTeammates === true || task.queued || task.unread);
+  const waitingHere = (threadId: string) => Boolean(queued[threadId]?.length);
+  return tasks.filter((task) => !task.routineRunId
+    && (!isArchived(task) || (archivedApprovals && task.activity === "waiting-on-you"))
+    && (task.activity === "waiting-on-you" || task.activity === "working" || task.busy || task.waitingForTeammates === true || task.unread || waitingHere(task.threadId)))
+    .map((task) => ({ ...task, queued: waitingHere(task.threadId) }));
 }
 
 /** A routine run's thread stays out of the thread tree, but gets an activity row while it runs, so the person can open it and watch. */

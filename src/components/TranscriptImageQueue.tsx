@@ -88,6 +88,7 @@ function appendMarkdownImages(
   approvedExternal: ReadonlySet<string> | undefined,
   allowLocal: boolean,
 ): void {
+  if (!text.includes("![")) return;
   const imageOffsets = new Map<number, number>();
   const normalizedText = normalizeMathDelimiters(text, imageOffsets);
   let tree: MdastNode;
