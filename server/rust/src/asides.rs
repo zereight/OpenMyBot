@@ -123,15 +123,15 @@ fn context(path: &[&Value], anchor: Option<&str>) -> Option<(Vec<(&'static str, 
 }
 
 /// Pi answers in words alone: no tools, and its session goes with the answer.
-fn ask(mut plan: Plan, asked: &str) -> Result<String, String> {
+pub fn ask(mut plan: Plan, asked: &str, wait: Duration) -> Result<String, String> {
     let session = std::env::temp_dir().join(format!("omb-aside-{}", uuid()));
     plan.launch.session_dir = session.clone();
-    let answer = answer(&mut plan, asked);
+    let answer = answer(&mut plan, asked, wait);
     let _ = std::fs::remove_dir_all(session);
     answer
 }
 
-fn answer(plan: &mut Plan, asked: &str) -> Result<String, String> {
+fn answer(plan: &mut Plan, asked: &str, wait: Duration) -> Result<String, String> {
     let launch = &mut plan.launch;
     launch.resume = None;
     launch.system = String::new();
@@ -141,7 +141,7 @@ fn answer(plan: &mut Plan, asked: &str) -> Result<String, String> {
     let pid = pi.id();
     let (done, over) = channel::<()>();
     let watch = thread::spawn(move || {
-        if over.recv_timeout(ANSWER_WAIT) == Err(RecvTimeoutError::Timeout) {
+        if over.recv_timeout(wait) == Err(RecvTimeoutError::Timeout) {
             engine::signal_group(pid, libc::SIGKILL);
         }
     });
@@ -313,7 +313,7 @@ impl Server {
             }
         };
         answering(true);
-        let answer = ask(plan, &words);
+        let answer = ask(plan, &words, ANSWER_WAIT);
         answering(false);
         let failed = |why: String| {
             eprintln!("omb-server: a side question was not answered: {why}");

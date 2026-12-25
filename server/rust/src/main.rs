@@ -61,6 +61,7 @@ mod skills;
 mod skills_page;
 mod startup;
 mod stored;
+mod suggestions;
 mod team;
 mod teammates;
 mod tool_text;
