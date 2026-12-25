@@ -30,6 +30,7 @@ mod lines;
 mod main_thread;
 mod mcp;
 mod memory;
+mod memory_notes;
 mod messages;
 mod new_bot;
 mod notes;
@@ -217,6 +218,7 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         turns: Turns::default(),
         cards: Default::default(),
         passing: Default::default(),
+        noting: Default::default(),
         apps: Default::default(),
         browser: Browser::new(arguments.browser.clone()),
         runner: Runner::default(),

@@ -70,7 +70,7 @@ it("writes what a bot is told the way the files server/rust reads say", () => {
     playbooks: ["Please draft a REPLY, now", "decision-brief + draft reply + long one", "nothing", "a draftreply", "보고 draft reply 한글", ""]
       .map((text) => ({ text, told: installedPlaybookInstructions(text, playbooks) })),
     habits: replyHabitsPrompt(false),
-    keeping: memoryRulesPrompt("loc", { fileTools: true }).replaceAll(shared, "/data/workspaces/loc"),
+    keeping: memoryRulesPrompt("loc", { managedWrites: true, fileTools: true }).replaceAll(shared, "/data/workspaces/loc"),
     clocks: [["Asia/Seoul", 1_797_900_000_000], ["America/St_Johns", 1_797_979_140_000], ["Asia/Kathmandu", 1_783_000_000_000], ["UTC", 0]].map(([zone, at]) => ({
       zone, at, told: turnClockLine(at as number, zone as string).replace(/\([^()]*(UTC[^()]*)\)\.$/, "($1)."),
     })),

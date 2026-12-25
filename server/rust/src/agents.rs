@@ -150,6 +150,8 @@ impl Server {
             "attach_file" => self.attach_file(&asker, asked),
             "show_html" => self.show_html(&asker, asked),
             "show_widget" => self.show_widget(&asker, asked),
+            "memory_update" => self.memory_update(&asker, asked),
+            "memory_log" => self.memory_log(&asker, asked),
             "session_search" => self.session_search(&asker, asked),
             "trigger" => self.trigger(&asker, asked),
             "trigger_info" => self.trigger_info(&asker, asked),
