@@ -49,7 +49,11 @@ export function fileIdentity(path: string): string {
   return decodedLinkPath(path);
 }
 
+/** What every Markdown link has: an inline target, a definition for a reference, or an address in angle brackets. */
+const MAY_LINK = /\]\(|\]:|<[a-z][a-z0-9+.-]*:/i;
+
 export function collectMessageFiles(text: string, existingPaths: readonly string[] = []): GalleryFile[] {
+  if (!MAY_LINK.test(text)) return [];
   const tree: MarkdownNode = fromMarkdown(text, { mdastExtensions: [windowsPathDestinations] });
   const definitions = new Map<string, string>();
   const links: MarkdownNode[] = [];

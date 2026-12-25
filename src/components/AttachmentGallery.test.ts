@@ -145,6 +145,13 @@ describe("message gallery", () => {
     ]);
   });
 
+  it("finds a link however it is written", () => {
+    for (const text of ["[a](/w/a.md)", "[a][r]\n\n[r]: /w/a.md", "[r]\n\n[r]: /w/a.md", "<file:///w/a.md>"]) {
+      expect(collectMessageFiles(text).map((file) => file.name), text).toEqual(["a.md"]);
+    }
+    expect(collectMessageFiles("See /w/a.md and [a] (b)")).toEqual([]);
+  });
+
   it("handles Windows and encoded paths while keeping a safe filename", () => {
     expect(collectMessageFiles("[release](file:///C:/work/release%20notes.pdf) [video](./demo.MP4#section)"))
       .toEqual([

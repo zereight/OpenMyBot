@@ -109,6 +109,22 @@ describe("a conversation the snapshot sent as a short tail", () => {
     }
   });
 
+  it("reads nothing for a conversation the person only passed through", async () => {
+    const bot = tailed(20);
+    const store = createAppStore<AppState, Action, never>(reducer, { ...initialState, bots: [reader, bot], selectedId: "reader", activeView: "chat" }, () => () => {});
+    const asked: Action[] = [], waiting: Array<() => void> = [];
+    noteSnapshotTails([bot]);
+    const stop = followHeldTails(store, (action) => asked.push(action), (ask) => waiting.push(ask));
+    store.dispatch({ type: "select", id: "worker" });
+    store.dispatch({ type: "select", id: "reader" });
+    for (const ask of waiting.splice(0)) ask();
+    expect(asked).toEqual([]);
+    store.dispatch({ type: "select", id: "worker" });
+    for (const ask of waiting.splice(0)) ask();
+    expect(asked).toEqual([{ type: "loadOlderMessages", threadId: "work" }]);
+    stop();
+  });
+
   it("asks for it when the selection falls to it because the selected bot is gone", async () => {
     const bot = tailed(20);
     const { asked, stop } = await follow({ ...initialState, bots: [bot, reader], selectedId: "gone", activeView: "chat" }, [bot]);

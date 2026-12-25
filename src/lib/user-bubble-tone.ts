@@ -186,10 +186,16 @@ function darkInkTone(palette: string): UserBubbleTone {
   };
 }
 
+const tones = new Map<MausColor, UserBubbleTone>();
+
 export function userBubbleTone(color: MausColor): UserBubbleTone {
+  const known = tones.get(color);
+  if (known) return known;
   const palette = MAUS_COLORS[color];
   const { h } = toOklch(palette);
-  return h >= YELLOW_HUES.from && h <= YELLOW_HUES.to ? darkInkTone(palette) : whiteInkTone(palette);
+  const tone = h >= YELLOW_HUES.from && h <= YELLOW_HUES.to ? darkInkTone(palette) : whiteInkTone(palette);
+  tones.set(color, tone);
+  return tone;
 }
 
 export function mentionChipBackground(mention: string, inset: string): string {

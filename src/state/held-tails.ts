@@ -11,6 +11,9 @@ export function noteSnapshotTails(owners: Iterable<{ threadId: string; messages:
   for (const owner of owners) if (owner.messages[0]) tails.set(owner.threadId, owner.messages[0].id);
 }
 
+/** Long enough that a switch is on screen, and a person passing through has gone on, before its older page is read. */
+export const OLDER_PAGE_DELAY_MS = 120;
+
 /** How often one opening of a tail asks for the page before it: the first ask, and one more after a failed or
  * discarded answer. */
 const ASKS_PER_OPENING = 2;
@@ -19,9 +22,10 @@ const ASKS_PER_OPENING = 2;
  * Asks for the page before a snapshot's tail once the conversation is selected however that happens (a click, the team
  * map's computer, a bot's settings, a deletion moving the selection), or once its branch moves anywhere but onto a new
  * newest row (another client switching branches), since the rest of that branch may lie before the tail. Every request
- * goes through `loadOlderMessages`; selecting it again, or another branch move, starts a fresh round of asks.
+ * goes through `loadOlderMessages`, once `later` lets it and only if the conversation still wants it, so passing through
+ * a conversation reads nothing; selecting it again, or another branch move, starts a fresh round of asks.
  */
-export function followHeldTails(store: { getState(): AppState; subscribe(listener: () => void): () => void }, dispatch: (action: Action) => void): () => void {
+export function followHeldTails(store: { getState(): AppState; subscribe(listener: () => void): () => void }, dispatch: (action: Action) => void, later: (ask: () => void) => void = queueMicrotask): () => void {
   const leaves = new Map<string, string | null | undefined>();
   const asks = new Map<string, number>();
   const moved = new Set<string>();
@@ -57,10 +61,14 @@ export function followHeldTails(store: { getState(): AppState; subscribe(listene
       leaves.set(threadId, leaf);
       const asked = asks.get(threadId) ?? 0;
       if ((owner !== selected && !moved.has(threadId)) || state.loadingOlder[threadId] || queued.has(threadId) || asked >= ASKS_PER_OPENING) continue;
-      asks.set(threadId, asked + 1);
       queued.add(threadId);
-      queueMicrotask(() => {
+      later(() => {
         queued.delete(threadId);
+        const now = store.getState();
+        const held = [...now.bots, ...now.groups].find((candidate) => candidate.threadId === threadId);
+        const wanted = selectedOwner(now)?.threadId === threadId || moved.has(threadId);
+        if (!wanted || !shortHeld(held) || held.messages[0]?.id !== first || now.loadingOlder[threadId]) return;
+        asks.set(threadId, (asks.get(threadId) ?? 0) + 1);
         dispatch({ type: "loadOlderMessages", threadId });
       });
     }
