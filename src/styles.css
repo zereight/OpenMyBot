@@ -72,6 +72,22 @@
 .mention-editor[data-ghost] textarea::placeholder {
   color: transparent;
 }
+/* WebKit keeps about 110 MB of drawing buffers while a page repaints more often than every few seconds, and a native
+   caret's blink is such a repaint. The empty field's caret is moved out of view and drawn by the mirror, whose blink
+   is composited without a repaint (only out of the flow: an inline box repaints). It blinks under reduced motion too, as the native one does. */
+@media (pointer: fine) and (forced-colors: none) {
+  .mention-editor textarea:focus:placeholder-shown { text-indent: -1rem; }
+  .mention-editor textarea::placeholder { text-indent: 0; }
+  .mention-editor:has(> textarea:focus:placeholder-shown) > .mention-editor-mirror::before {
+    content: "";
+    position: absolute;
+    width: 1px;
+    height: 1.2em;
+    margin-top: calc((1lh - 1.2em) / 2);
+    background: var(--color-ink);
+    animation: var(--animate-caret) !important;
+  }
+}
 .mention-editor textarea::selection {
   color: var(--color-ink);
   background: var(--color-raised-hover);
@@ -139,7 +155,7 @@
   /* A menu or popover from its trigger: 100ms, transform and opacity only. */
   --animate-menu-in: menu-in var(--motion-menu-enter) var(--motion-menu-ease) both;
   --animate-pop-out: pop-out 0.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-  --animate-caret: caret-blink 1s step-end infinite;
+  --animate-caret: caret-blink 1s linear infinite;
   --animate-msg-in: msg-in 0.18s cubic-bezier(0.22, 1, 0.36, 1);
   --animate-status-pulse: status-pulse 1.6s steps(2, jump-none) infinite;
   /* onboarding: a block of copy or a row arriving in a beat; `.stagger`
@@ -2521,10 +2537,11 @@ body {
   from { transform: scale(1) translateY(0); opacity: 1; }
   to { transform: scale(0.96) translateY(6px); opacity: 0; }
 }
-/* streaming caret: a true typing blink (step, not fade) */
+/* A true typing blink. The step is in the keyframes because WebKit repaints for a stepped easing instead of
+   compositing it. */
 @keyframes caret-blink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0; }
+  0%, 50% { opacity: 1; }
+  50.01%, 100% { opacity: 0; }
 }
 /* new message settle-in: subtle, fast, GPU-only */
 @keyframes msg-in {
