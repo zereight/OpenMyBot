@@ -36,7 +36,6 @@
     for (const told of unheard.splice(0)) listener(told);
     return () => listeners.delete(listener);
   };
-  // WKWebView has no Notification, and the page shows nothing without one that says it may.
   const notifications = __NOTIFICATIONS__ && {
     show: (note) => ask("notify", note),
     status: () => ask("notificationStatus"),
@@ -44,7 +43,7 @@
     openSettings: () => ask("notificationSettings"),
     onOpen: on("notification"),
   };
-  if (notifications && typeof window.Notification === "undefined") {
+  if (notifications) {
     window.Notification = class { static permission = "granted"; static requestPermission = () => Promise.resolve("granted"); };
   }
   const createSpeechTranscript = __SPEECH_TRANSCRIPT__;

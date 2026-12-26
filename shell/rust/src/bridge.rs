@@ -388,6 +388,30 @@ mod tests {
     }
 
     #[test]
+    fn the_page_may_notify_whatever_the_web_view_says() {
+        let as_app = json!({ "version": "1" });
+        let ran = std::process::Command::new("node")
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/notifications.mjs"
+            ))
+            .arg(script(
+                "http://127.0.0.1:8799",
+                Some(&as_app),
+                false,
+                false,
+                None,
+            ))
+            .output()
+            .unwrap();
+        assert!(
+            ran.status.success(),
+            "{}",
+            String::from_utf8_lossy(&ran.stderr)
+        );
+    }
+
+    #[test]
     fn the_dock_shows_a_count_above_zero_only() {
         assert_eq!(badge(Some(&json!(3))), Some("3".to_owned()));
         for none in [json!(0), json!(-1), json!("3"), json!(null)] {
