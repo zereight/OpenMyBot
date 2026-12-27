@@ -21,7 +21,7 @@ use crate::turns::row;
 
 const ASKED_MAX: usize = 4_000;
 const EXCHANGES: usize = 20;
-const READ_LINES: usize = 10;
+pub(crate) const READ_LINES: usize = 10;
 const READ_CHARS: usize = 2_000;
 const READ_STEPS: usize = 20;
 const READ_OUTPUTS: usize = 5;
@@ -54,7 +54,7 @@ impl Sides {
     }
 }
 
-fn clip(said: &str, max: usize) -> String {
+pub(crate) fn clip(said: &str, max: usize) -> String {
     match utf16_len(said) > max {
         true => format!("{}…", omb_gate::json::cut_at(said, max)),
         false => said.to_owned(),
@@ -70,12 +70,12 @@ fn clip_middle(said: &str, head: usize, tail: usize) -> String {
     format!("{}…{}", omb_gate::json::cut_at(said, head), &said[cut..])
 }
 
-fn told(status: StatusCode, key: &str, why: &str) -> Refused {
+pub(crate) fn told(status: StatusCode, key: &str, why: &str) -> Refused {
     let body = json!({ "error": why, "errorKey": format!("serverError.{key}") });
     Refused::Told(status, body)
 }
 
-fn quoted(turns: &[(&str, String)]) -> String {
+pub(crate) fn quoted(turns: &[(&str, String)]) -> String {
     let lines = turns.iter().map(|(role, said)| {
         let tag = match *role {
             "user" => "person",
@@ -125,7 +125,7 @@ You are {now} working in the main conversation right now.
 }
 
 /// What a side question reads, and where a fork made from it starts (`sideContext`).
-fn context(
+pub(crate) fn context(
     path: &[&Value],
     anchor: Option<&str>,
     live: Option<&str>,
@@ -225,7 +225,7 @@ fn answer(plan: &mut Plan, asked: &str, wait: Duration) -> Result<String, String
 }
 
 impl Server {
-    fn conversation(&self, bot: &str, thread: &str) -> Result<Value, Refused> {
+    pub(crate) fn conversation(&self, bot: &str, thread: &str) -> Result<Value, Refused> {
         let roster = self.roster();
         let bot = roster.bot(bot).filter(|bot| bot.has(thread).is_some());
         let bot = bot.ok_or_else(|| missing("no such conversation"))?;

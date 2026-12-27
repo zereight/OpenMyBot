@@ -40,6 +40,7 @@ use crate::new_bot;
 use crate::notifications;
 use crate::pages::Pages;
 use crate::pi_app;
+use crate::progress::Notes;
 use crate::reactions;
 use crate::reply::{self, Reply};
 use crate::roster::{Bot, ModelPick, Roster, Selection, ThreadEdit, UNTITLED};
@@ -84,6 +85,7 @@ pub struct Server {
     pub webhooks: Webhooks,
     pub goals: Goals,
     pub sides: Sides,
+    pub progress: Notes,
     pub media: Links,
     pub memory: Memory,
     pub board: Board,
@@ -479,7 +481,11 @@ impl Server {
             Change::SteerQueued(bot, queued) => {
                 return self.steer_queued(bot, queued, body, pinned);
             }
-            Change::Fork(..) | Change::SideQuestion | Change::OrderBots | Change::OrderSections
+            Change::Fork(..)
+            | Change::SideQuestion
+            | Change::Progress
+            | Change::OrderBots
+            | Change::OrderSections
                 if pinned =>
             {
                 let why = "a signed-in device cannot do this on omb-server yet";
@@ -487,6 +493,7 @@ impl Server {
             }
             Change::Fork(bot, thread) => return self.fork(bot, thread, body),
             Change::SideQuestion => return self.side_question(body),
+            Change::Progress => return self.progress(body),
             Change::SuggestReply => return self.suggest_reply(body),
             Change::DropSide(id) => return Ok(self.drop_side(id)),
             Change::Noted => return Ok(reply::json(StatusCode::OK, &json!({ "ok": true }))),
@@ -589,6 +596,7 @@ impl Server {
             | Change::Context(_)
             | Change::Fork(..)
             | Change::SideQuestion
+            | Change::Progress
             | Change::SuggestReply
             | Change::DropSide(_)
             | Change::Noted
@@ -1857,6 +1865,7 @@ enum Change {
     Context(String),
     Fork(String, String),
     SideQuestion,
+    Progress,
     SuggestReply,
     DropSide(String),
     OrderBots,
@@ -1904,6 +1913,7 @@ impl Change {
         match (method.as_str(), &parts[..]) {
             ("POST", ["suggested-reply"]) => return Some(Self::SuggestReply),
             ("POST", ["side-question"]) => return Some(Self::SideQuestion),
+            ("POST", ["side-question", "progress"]) => return Some(Self::Progress),
             ("DELETE", ["side-question", id]) => return word(id).map(Self::DropSide),
             ("PUT", ["bots", "order"]) => return Some(Self::OrderBots),
             ("PUT", ["sidebar-sections", "order"]) => return Some(Self::OrderSections),

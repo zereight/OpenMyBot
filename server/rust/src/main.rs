@@ -43,6 +43,7 @@ mod passed_files;
 mod peer;
 mod pi_app;
 mod programs;
+mod progress;
 mod prompt;
 mod questions;
 mod reactions;
@@ -230,6 +231,7 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         webhooks: Webhooks::default(),
         goals: Goals::default(),
         sides: Sides::default(),
+        progress: Default::default(),
         media: Default::default(),
         memory: Memory::default(),
         board: Board::open(&arguments.data, arguments.own)?,
