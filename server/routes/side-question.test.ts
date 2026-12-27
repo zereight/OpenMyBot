@@ -12,7 +12,7 @@ import { PASS, type RouteContext } from "./table.ts";
 const auth = { kind: "loopback", scopes: ["admin", "client"] } as RequestAuth;
 const rows: SideContextRow[] = [
   { id: "u1", role: "user", kind: "text", text: "Migrate the billing tables" },
-  { id: "s1", role: "bot", kind: "activity" },
+  { id: "s1", role: "bot", kind: "activity", turnId: "turn-1", tool: { name: "bash", summary: "pnpm migrate --staging" } },
   { id: "b1", role: "bot", kind: "text", text: "Running the migration on staging first" },
 ];
 
@@ -47,7 +47,7 @@ function sideJobs(instances: SideJobInstance[]) {
 
 function deps(writerBot: string, jobs: ReturnType<typeof sideJobs>, over: Partial<SideQuestionDeps> = {}): SideQuestionDeps {
   return {
-    ownerName: () => "Atlas", sees: () => true, mayChat: () => true, actor: () => "loopback", messages: () => rows, refusal: () => null,
+    ownerName: () => "Atlas", sees: () => true, mayChat: () => true, actor: () => "loopback", messages: () => rows, liveTurnId: () => "turn-1", refusal: () => null,
     writer: () => jobs.text("side-question", writerBot), conversations: createSideConversations(), ...over,
   };
 }
@@ -65,12 +65,13 @@ describe("POST /api/side-question", () => {
     expect(sent.body).toEqual({ sideId: expect.any(String), text: "Staging is the test copy of the database." });
     expect(claude.calls).toHaveLength(1);
     expect(claude.calls[0]!.prompt).toContain("Running the migration on staging first");
+    expect(claude.calls[0]!.prompt).toContain('<step>\n{"tool":"bash","state":"running","input":"pnpm migrate --staging"}\n</step>');
     expect(claude.calls[0]!.prompt).toContain("<side-question>\nWhat is staging?\n</side-question>");
     const side = routes.conversations.get((sent.body as { sideId: string }).sideId, { botId: "claude", threadId: "main", actor: "loopback" });
     expect(side).toMatchObject({ anchorId: "b1", turns: [{ role: "user", text: "What is staging?" }, { role: "bot", text: "Staging is the test copy of the database." }] });
   });
 
-  it("carries a follow-up's earlier turns, at the anchor the conversation started from", async () => {
+  it("carries a follow-up's earlier turns and what the chat did since", async () => {
     const claude = engine("claude", "claudeAgent");
     const path = [...rows];
     const routes = deps("claude", sideJobs([claude.instance]), { messages: () => path });
@@ -83,7 +84,7 @@ describe("POST /api/side-question", () => {
     expect(followUp.sent.status).toBe(200);
     expect((followUp.sent.body as { sideId: string }).sideId).toBe((first.sent.body as { sideId: string }).sideId);
     expect(claude.calls[1]!.prompt).toContain("<side-conversation>\n<person>\nWhat is staging?");
-    expect(claude.calls[1]!.prompt).not.toContain("LATER-MAIN-REPLY");
+    expect(claude.calls[1]!.prompt).toContain("LATER-MAIN-REPLY");
   });
 
   it("uses the background one-off call on an engine that has only that one, and is never queued", async () => {

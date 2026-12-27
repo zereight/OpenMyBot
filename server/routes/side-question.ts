@@ -21,6 +21,8 @@ export interface SideQuestionDeps {
   actor(auth: RequestAuth): string;
   /** The conversation's messages on its active branch. */
   messages(threadId: string): readonly SideContextRow[];
+  /** The turn working in the conversation now. */
+  liveTurnId(threadId: string): string | undefined;
   /** A tool-free one-off call on this conversation's own engine, or null when it has none. */
   writer(botId: string, threadId: string): { generateText(prompt: string, options?: { signal?: AbortSignal; timeoutMs?: number; maxOutputTokens?: number }): Promise<string> } | null;
   /** Why this bot may not answer now, the same as for a chat turn: held or paused, past a spending cap, a model the workspace does not allow. */
@@ -66,7 +68,8 @@ export function createSideQuestionRoutes(deps: SideQuestionDeps): RouteHandler {
     // Checked before the call, so a full conversation never pays for an answer it cannot keep.
     if (side && sideConversationFull(side)) return json(res, 409, userError("serverError.sideQuestion.full"));
     if (side && answering.has(side.id)) return json(res, 409, userError("serverError.sideQuestion.busy"));
-    const context = sideContext(deps.messages(threadId), side?.anchorId);
+    const liveTurnId = deps.liveTurnId(threadId);
+    const context = sideContext(deps.messages(threadId), { anchorId: side?.anchorId, liveTurnId });
     if (!context) return json(res, side ? 404 : 409, userError(side ? "serverError.sideQuestion.ended" : "serverError.sideQuestion.noText"));
     const refused = deps.refusal(botId, threadId);
     if (refused) return json(res, 409, { error: refused });
@@ -79,7 +82,7 @@ export function createSideQuestionRoutes(deps: SideQuestionDeps): RouteHandler {
     let answer: string;
     try {
       answer = clippedAnswer(await writer.generateText(
-        sideQuestionPrompt({ botName, context: context.rows, earlier: side?.turns ?? [], question: text }),
+        sideQuestionPrompt({ botName, context: context.rows, working: liveTurnId !== undefined, earlier: side?.turns ?? [], question: text }),
         { signal: AbortSignal.any([stop.signal, AbortSignal.timeout(SIDE_QUESTION_TIMEOUT_MS)]), timeoutMs: SIDE_QUESTION_TIMEOUT_MS, maxOutputTokens: SIDE_ANSWER_MAX_TOKENS },
       ));
     } catch (error) {
