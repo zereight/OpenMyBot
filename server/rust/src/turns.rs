@@ -99,6 +99,11 @@ impl Turns {
         self.state().running.contains_key(thread)
     }
 
+    pub(crate) fn live(&self, thread: &str) -> Option<String> {
+        let state = self.state();
+        Some(state.running.get(thread)?.turn.clone())
+    }
+
     /// `None` when nothing answers there; without a way in where the answer has none, or is being stopped.
     fn steering(&self, thread: &str) -> Option<Option<Steering>> {
         let state = self.state();
