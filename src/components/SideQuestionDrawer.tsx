@@ -104,7 +104,8 @@ export function SideConversation({ target }: { target: SideQuestionTarget }) {
   }, [focus]);
   useLayoutEffect(() => {
     const log = logRef.current;
-    if (log) log.scrollTop = log.scrollHeight;
+    const asked = [...log?.querySelectorAll("[data-side-asked]") ?? []].at(-1);
+    if (log && asked) log.scrollTop += asked.getBoundingClientRect().top - log.getBoundingClientRect().top;
   }, [turns, shown?.status, shown?.error]);
 
   const busy = shown !== null && shown.status !== "idle";
@@ -119,7 +120,7 @@ export function SideConversation({ target }: { target: SideQuestionTarget }) {
       <div ref={logRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-3 pb-2">
         {turns === 0 && !busy && <p className="text-[13px] leading-[18px] text-ink-secondary">{t("sideQuestion.empty")}</p>}
         {shown?.turns.map((turn, index) => turn.role === "user"
-          ? <p key={index} dir="auto" className="whitespace-pre-wrap text-[13px] font-medium leading-[18px] text-ink">{turn.text}</p>
+          ? <p key={index} dir="auto" data-side-asked="" className="whitespace-pre-wrap text-[13px] font-medium leading-[18px] text-ink">{turn.text}</p>
           : <div key={index} dir="auto" className="text-[13px] leading-[18px] text-ink"><ChatMarkdown text={turn.text} /></div>)}
         {shown?.status === "asking" && <p role="status" className="text-[13px] leading-[18px] text-ink-tertiary">{t("sideQuestion.thinking")}</p>}
         {shown?.error && (
@@ -137,7 +138,7 @@ export function SideConversation({ target }: { target: SideQuestionTarget }) {
       <div className="flex shrink-0 items-end gap-2 border-t border-hairline px-3 py-2">
         <textarea ref={fieldRef} dir="auto" rows={1} value={draft} aria-label={turns ? t("sideQuestion.followUp") : t("sideQuestion.field")}
           placeholder={turns ? t("sideQuestion.followUp") : t("sideQuestion.field")}
-          className="max-h-24 min-h-7 min-w-0 flex-1 resize-none bg-transparent py-1 text-[13px] leading-[18px] text-ink outline-none placeholder:text-ink-tertiary"
+          className="max-h-24 min-h-7 min-w-0 flex-1 resize-none bg-transparent py-1 [field-sizing:content] text-[13px] leading-[18px] text-ink outline-none placeholder:text-ink-tertiary"
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
             if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;

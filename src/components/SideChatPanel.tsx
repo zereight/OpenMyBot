@@ -72,18 +72,19 @@ export function SideChatPanel({ bot: profile }: { bot: Bot }) {
 function Progress({ target, mark, working }: { target: SideQuestionTarget; mark: string; working: boolean }) {
   const note = useSideProgress(target, mark, working);
   const [openedAt] = useState(() => note?.at);
-  if (!note || (!note.text && !note.asking && !note.failed)) return null;
+  // An AI with no small model answers with no note: nothing to wait for the next time either.
+  if (!note || (!note.text && !note.failed && (!note.asking || note.at > 0))) return null;
   return (
-    <section aria-label={t("sideChat.progress")} data-side-progress="" className="mx-3 mb-3 max-h-[45%] shrink-0 overflow-y-auto rounded-xl bg-card px-3 py-2.5">
-      <div className="mb-1 flex items-baseline gap-2">
+    <section aria-label={t("sideChat.progress")} data-side-progress="" className="mx-3 mb-3 flex h-46 max-h-[45%] shrink-0 flex-col rounded-xl bg-card px-3 py-2.5">
+      <div className="mb-1 flex shrink-0 items-baseline gap-2">
         <h3 className="min-w-0 flex-1 truncate text-[13px] font-medium leading-[18px] text-ink">{t("sideChat.progress")}</h3>
         {note.text && <span className="shrink-0 text-[12px] leading-4 text-ink-tertiary">{t("sideChat.updated", { time: formatTime(note.at) })}</span>}
       </div>
-      <div dir="auto" aria-live={openedAt === note.at ? undefined : "polite"} className="text-[13px] leading-[18px] text-ink-secondary">
+      <div dir="auto" aria-live={openedAt === note.at ? undefined : "polite"} className="settings-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain text-[13px] leading-[18px] text-ink-secondary">
         {note.text ? <ChatMarkdown text={note.text} /> : note.asking ? t("sideChat.reading") : null}
       </div>
       {note.failed && (
-        <div role="alert" className="mt-1 flex items-center gap-2 text-[13px] leading-[18px] text-ink-secondary">
+        <div role="alert" className="mt-1 flex shrink-0 items-center gap-2 text-[13px] leading-[18px] text-ink-secondary">
           <span className="min-w-0 flex-1">{t("sideChat.progressFailed")}</span>
           <button type="button" className="ui-button ui-button-sm shrink-0" onClick={() => void askProgress(target, note.mark)}>{t("chat.retry")}</button>
         </div>
