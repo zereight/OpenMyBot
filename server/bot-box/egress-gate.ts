@@ -9,7 +9,7 @@ import { createServer, request as httpRequest, type ClientRequest, type Incoming
 import type { Socket } from "node:net";
 import { duplexPair, type Duplex } from "node:stream";
 
-import type { LinkOpened, LinkStream } from "../device-links.ts";
+import type { LinkOpened, LinkStream } from "../../electron/device-link-protocol.mjs";
 import { connectChecked, resolveTarget, type ResolvedAddress } from "../browser/egress/gate.ts";
 import { refusalFor, type EgressRules } from "../browser/egress/policy.ts";
 import { guardedHandler } from "./broker-headers.ts";

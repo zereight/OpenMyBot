@@ -2,11 +2,11 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { BaseSequencer, type TestSpecification } from "vitest/node";
 
-import { E2E, hostE2eOnly, isPortableE2e } from "./host-e2e.ts";
+const E2E = /\.e2e\.test\.[cm]?[jt]s$/;
 
 // Vitest's --shard cuts equal-count slices; this balances them by recorded
 // seconds instead (slowest first, each to the shard with the least time so
-// far), and `--shard=n/8` on the same OS with the same OMB_VITEST_E2E picks
+// far), and `--shard=n/8` on the same OS picks
 // the same files as that CI shard.
 export const SHARD_WEIGHTS_FILE = "scripts/testing/vitest-shard-weights.json";
 
@@ -48,7 +48,7 @@ function unlistedE2eSeconds(weights: ShardWeights): number {
 }
 
 // Shard 1 of a platform's run also runs the node:test suites after vitest
-// (ci.yml's matrix.node_tests). These are measured on each platform's runners.
+// (ci.yml). These are measured on each platform's runners.
 export const NODE_TESTS_SECONDS: Readonly<Partial<Record<NodeJS.Platform, number>>> = { darwin: 120, linux: 90, win32: 105 };
 
 // Longest-processing-time first: sort by seconds (ties by key, so the result
@@ -77,21 +77,19 @@ export class DurationSequencer extends BaseSequencer {
     if (!shard) return files;
     const weights = loadShardWeights(root);
     const keys = files.map((spec) => weightKey(root, spec.moduleId) ?? spec.moduleId);
-    const nodeTests = process.env.OMB_VITEST_SUBSET ? 0 : NODE_TESTS_SECONDS[process.platform] ?? 0;
+    const nodeTests = NODE_TESTS_SECONDS[process.platform] ?? 0;
     const { shardOf, loads } = planShards(keys, weights, shard.count, nodeTests);
     const mine = files.filter((_, i) => shardOf[i] === shard.index - 1);
     // One line per run, so a CI log shows the weights were applied. If most
     // weighted files go unmatched (a path-key mismatch on some platform), the
     // shards fall back toward equal file counts: annotate, but run the tests.
-    const hostOnly = hostE2eOnly();
-    const listed = Object.keys(weights).filter((key) => !(hostOnly && isPortableE2e(key))).length;
+    const listed = Object.keys(weights).length;
     const found = keys.filter((key) => Object.hasOwn(weights, key)).length;
     this.ctx.logger.log(
       `duration-sequencer: shard ${shard.index}/${shard.count} runs ${mine.length} of ${files.length} files, ` +
       `~${Math.round(loads[shard.index - 1])}s recorded; ${found} of ${listed} weighted files found`,
     );
-    // A run of a chosen few files (OMB_VITEST_SUBSET: ci.yml's locale and docs tests) finds few by design.
-    if (process.env.GITHUB_ACTIONS === "true" && !process.env.OMB_VITEST_SUBSET && found < listed * 0.9) {
+    if (process.env.GITHUB_ACTIONS === "true" && found < listed * 0.9) {
       this.ctx.logger.log(
         `::warning title=duration-sequencer::Only ${found} of ${listed} weighted test files were found, so shards fall ` +
         `back to about equal file counts. Check ${SHARD_WEIGHTS_FILE} against the test file paths.`,

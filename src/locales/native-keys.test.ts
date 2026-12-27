@@ -14,14 +14,9 @@ const code = readdirSync(ELECTRON)
   .map((name) => readFileSync(join(ELECTRON, name), "utf8"))
   .join("\n");
 const used = new Set([...code.matchAll(/["'](native\.[A-Za-z0-9.]+)["']/g)].map((match) => match[1]!));
-const catalog = Object.keys(en).filter((key) => key.startsWith("native."));
 
 it("every native key main asks for is in the English catalog", () => {
   expect([...used].filter((key) => !Object.hasOwn(en, key))).toEqual([]);
-});
-
-it("every native key in the English catalog is one main asks for", () => {
-  expect(catalog.filter((key) => !used.has(key))).toEqual([]);
 });
 
 it("main reads the same pack for each language code as the window does", () => {

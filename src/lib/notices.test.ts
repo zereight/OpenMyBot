@@ -1,9 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { EMPTY_ONBOARDING, type OnboardingStatus } from "@/lib/onboarding";
 import { withTourReset } from "@/lib/guided-tour";
-import { DESKTOP_NOTICES } from "../../electron/desktop-prefs.mjs";
-import { ANNOUNCEMENT_NOTICE, CLOUD_INTRO, CLOUD_OFFER_NOTICE, CLOUD_NOTICE, CLOUD_TRIAL_NOTICE, dismissNotice, dismissNotices, EARLIER_WHATS_NEW_NOTICE, FOLLOWERS, GROK_MOVE_NOTICE, introShown, introStage, launchNotice, localDay, markLaunchNotice, MODELGO_OFFER_NOTICE, MUST_ACT, OLDER_WHATS_NEW_NOTICE, PREVIOUS_WHATS_NEW_NOTICE,
-  nextNotice, noticeSeen, NOTICES, OLD_PRO_DISMISSALS, PHONE_UPDATE_NOTICE, phoneUpdateHint, PRODUCT_HUNT_NOTICE, SIMPLE_MODE_NOTICE, STAR_NOTICE, TEAMS_NOTICE, TOGETHER_NOTICE, TWO_PLACES_NOTICE, UPDATES_CONSENT_NOTICE, usedBefore, WHATS_NEW_NOTICE, type NoticeFacts,
+import { ANNOUNCEMENT_NOTICE, CLOUD_INTRO, CLOUD_OFFER_NOTICE, CLOUD_NOTICE, CLOUD_TRIAL_NOTICE, dismissNotice, dismissNotices, FOLLOWERS, GROK_MOVE_NOTICE, introShown, introStage, launchNotice, localDay, markLaunchNotice, MODELGO_OFFER_NOTICE, MUST_ACT,   nextNotice, noticeSeen, NOTICES, OLD_PRO_DISMISSALS, PHONE_UPDATE_NOTICE, phoneUpdateHint, PRODUCT_HUNT_NOTICE, SIMPLE_MODE_NOTICE, STAR_NOTICE, TEAMS_NOTICE, TOGETHER_NOTICE, TWO_PLACES_NOTICE, UPDATES_CONSENT_NOTICE, usedBefore, WHATS_NEW_NOTICE, type NoticeFacts,
   type NoticeId, TEAM_NEWS_NOTICE } from "./notices";
 
 let storage: Map<string, string>, session: Map<string, string>;
@@ -63,11 +61,6 @@ it("is one queue: What's new first, then the Simple mode popup, the product-upda
   expect(nextNotice(facts(false, false, false, false), none)).toBeNull();
 });
 
-it("the Grok Bot move is one the desktop keeps for its every page, as What's new is; a retired card's id stays for Clouds on an older version", () => {
-  expect(DESKTOP_NOTICES).toEqual([EARLIER_WHATS_NEW_NOTICE, "boat-credit-2026-11", GROK_MOVE_NOTICE, MODELGO_OFFER_NOTICE, TEAMS_NOTICE, OLDER_WHATS_NEW_NOTICE, PREVIOUS_WHATS_NEW_NOTICE, "modelgo-offer-2026-12",
-    CLOUD_OFFER_NOTICE, WHATS_NEW_NOTICE]);
-});
-
 it("the MausBot Cloud popup comes after the notices to act on, ahead of What's new and every offer, and holds the queue while it waits", () => {
   const only = (more: Partial<NoticeFacts>): NoticeFacts => ({ ...facts(true, false, false, true, true, true, true, true), [CLOUD_OFFER_NOTICE]: true, ...more });
   expect(CLOUD_OFFER_NOTICE).toBe("cloud-offer-2026-12");
@@ -77,7 +70,6 @@ it("the MausBot Cloud popup comes after the notices to act on, ahead of What's n
   expect(nextNotice(only({}), id => id === CLOUD_OFFER_NOTICE), "seen: never again").toBe(WHATS_NEW_NOTICE);
   expect(nextNotice(only({}), none, WHATS_NEW_NOTICE), "not in a launch another notice took").toBe(WHATS_NEW_NOTICE);
   expect(nextNotice(only({}), id => id === CLOUD_OFFER_NOTICE, CLOUD_OFFER_NOTICE, true), "closed: nothing but a follower in its launch").toBe(UPDATES_CONSENT_NOTICE);
-  expect(DESKTOP_NOTICES, "kept by the desktop for its every page").toContain(CLOUD_OFFER_NOTICE);
 });
 
 it("the Teams What's new goes ahead of every notice, holds the queue while it waits, and the rest keep their order after it", () => {

@@ -16,11 +16,11 @@ import { stepContext } from "./browser-steps.ts";
 import { BrowserUploadRefusal, uploadableFiles } from "./browser-upload.ts";
 import { DATA_DIR, loadConfig } from "./config.ts";
 import { createBrowserHost } from "./host/browser.ts";
+import type { BrowserBot } from "./host/browser-bots.ts";
 import { browserResource, createBrowserSeats } from "./host/browser-seats.ts";
 import { createBrowserViewerRoutes } from "./routes/browser-viewers.ts";
 import { PASS } from "./routes/pass.ts";
 import { createUpgrades } from "./routes/upgrades.ts";
-import type { BotRecord } from "./store.ts";
 import { TurnResources, type TurnOwner } from "./turn-resources.ts";
 
 export const DESK_SECRET_HEADER = "x-omb-desk";
@@ -30,9 +30,8 @@ const CALL_WAIT_MS = 30_000;
 const ACT_WITHIN_MS = 5_000;
 const UNUSED_MS = 60_000;
 
-type DeskBot = Pick<BotRecord, "id" | "name" | "browserProfile" | "recordBrowserSteps">;
 interface DeskCall {
-  bot: DeskBot;
+  bot: BrowserBot;
   turn: TurnOwner;
   roots: string[];
   names: Record<string, string>;
@@ -44,7 +43,7 @@ const refusal = (text: string) => ({ isError: true, content: [{ type: "text", te
 export function createBrowserDesk(secret: string) {
   const stored = loadConfig();
   const cfg = { ...stored, browserEngine: { ...stored.browserEngine, engine: "chrome" as const, surface: "stream" as const } };
-  const bots = new Map<string, DeskBot>();
+  const bots = new Map<string, BrowserBot>();
   const turns = new Map<string, string>();
   const over = new Set<string>();
   const resources = new TurnResources();
@@ -52,8 +51,8 @@ export function createBrowserDesk(secret: string) {
   const host = createBrowserHost({
     cfg, language: () => cfg.language, turnResources: resources, activeInternalGenerationByThread: turns,
     store: () => ({
-      get bots() { return [...bots.values()] as BotRecord[]; },
-      bot: (id) => (bots.get(id) ?? null) as BotRecord | null,
+      get bots() { return [...bots.values()]; },
+      bot: (id) => bots.get(id) ?? null,
       botByThread: () => null,
     }),
     mintInternalCapability: () => { throw new Error("a turn reaches this program through the Rust server only"); },
@@ -151,7 +150,7 @@ export function createBrowserDesk(secret: string) {
       return json(res, 200, {});
     }
     if (method === "POST" && path === "/desk/changed") {
-      const bot = await readBody(req) as DeskBot;
+      const bot = await readBody(req) as BrowserBot;
       bots.set(bot.id, bot);
       host.browserLive.closeForBot(bot.id);
       if (bot.browserProfile !== "guest") await host.forgetTemporaryBrowser(bot.id);
@@ -170,7 +169,7 @@ export function createBrowserDesk(secret: string) {
       const update = host.chromeUpdater.startUpdate();
       return !update.started && update.conflict ? json(res, 409, { ...update.status, error: update.conflict }) : json(res, 202, update.status);
     }
-    const bot = JSON.parse(decodeURIComponent(String(req.headers[DESK_BOT_HEADER] ?? "null"))) as DeskBot | null;
+    const bot = JSON.parse(decodeURIComponent(String(req.headers[DESK_BOT_HEADER] ?? "null"))) as BrowserBot | null;
     if (bot) {
       bots.set(bot.id, bot);
       if (await viewers({ req, res, url, path, method, auth: { kind: "loopback" }, json, readBody } as Parameters<typeof viewers>[0]) !== PASS) return undefined;

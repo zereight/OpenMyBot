@@ -2,11 +2,19 @@
 // index.ts. index.ts provides the one sign-in at start-up; until then, and where there is none, every answer is null.
 // Security: the token is for the server's own calls only. Never log it, put it in a route's answer, or put it in a bot's
 // environment or arguments.
-import type { GithubSignIn } from "./sign-in.ts";
 
-let current: Pick<GithubSignIn, "token" | "reportAuthFailure" | "signedIn"> | null = null;
+export interface GithubSignIn {
+  /** The token for server-side git and GitHub calls, or null. Never logged, never a route's answer, never a bot's env. */
+  token(audience?: string | null): Promise<string | null>;
+  /** A git or GitHub call with this audience's token was refused: the next status asks GitHub again. */
+  reportAuthFailure(audience?: string | null): void;
+  /** Whether `audience` has a sign-in to ask token() for, answered from disk without running gh or asking GitHub. */
+  signedIn(audience?: string | null): boolean;
+}
 
-export function provideGithubSignIn(signIn: Pick<GithubSignIn, "token" | "reportAuthFailure" | "signedIn"> | null): void {
+let current: GithubSignIn | null = null;
+
+export function provideGithubSignIn(signIn: GithubSignIn | null): void {
   current = signIn;
 }
 

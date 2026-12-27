@@ -37,7 +37,6 @@ import { AudienceBrowsers, audienceBrowserSuffix } from "../browser/audience.ts"
 import type { BrowserSitesTarget } from "../browser-sites.ts";
 import { namedUploadPaths } from "../browser-upload.ts";
 import { createBrowserDaemons } from "./browser-daemons.ts";
-import type { BrowserSitesRef } from "../routes/browser-sites.ts";
 import { chromeLauncher } from "../browser/chrome/launcher.ts";
 import { ChromeUpdater } from "../browser/chrome/updater.ts";
 import { LAUNCHER_SECCOMP_FD, browserLanguage, type LauncherBox } from "../browser/chrome/wrapper.ts";
@@ -45,7 +44,7 @@ import type { HostKind } from "../browser/chrome/flags.ts";
 import { browserEngineKind, browserPaneWanted, cloudDisplayWanted, type BrowserEngineKind } from "../browser/config.ts";
 import { parseSocks5Proxy } from "../browser/egress/policy.ts";
 import { ChromeEngine, chromeTarget, LiveRouter, profileKey, RuntimeRouter } from "../browser/engines.ts";
-import { agentBrowserLoginFrames } from "../browser/login-frames.ts";
+import { agentBrowserLoginFrames, type LoginBrowserInput } from "../browser/login-frames.ts";
 import { ceilingLines, createBrowserCeiling, killChrome, startCeilingLoop, statmBytes } from "../browser/memory-ceiling.ts";
 import { BROWSER_CGROUP_ENV, browserCgroupDir, containInGroup, groupOomKills } from "../browser/memory-cgroup.ts";
 import { browserProcessTree } from "../browser-processes.ts";
@@ -58,9 +57,9 @@ import { cookieRequests } from "../browser/cookies/requests.ts";
 import { keyStoreFor, systemFiles } from "../browser/cookies/sources.ts";
 import { sweep as sweepCookieCopies } from "../browser/cookies/snapshot.ts";
 import { passkeyAnnotation } from "../browser/passkey-notice.ts";
-import { LentChromeDoors, lentChromeGuidance, type ChromeLender } from "../browser/lent-chrome.ts";
-import type { ChromeRoute } from "../device-links.ts";
+import { LentChromeDoors, lentChromeGuidance, type ChromeLender, type ChromeRoute } from "../browser/lent-chrome.ts";
 import type { EngineBrowsers } from "../engine-memory.ts";
+import type { BrowserBots } from "./browser-bots.ts";
 import { createBrowserReclaim, reclaimable } from "./browser-reclaim.ts";
 import { createCloudBrowser, type HomeReason } from "../cloud-browser/index.ts";
 import { providerOps } from "../cloud-browser/remote.ts";
@@ -75,9 +74,7 @@ import { BROWSER_TASKS, processBudget } from "../process-room.ts";
 import { idleAfter } from "../drivers/session-idle.ts";
 import { augmentedPath } from "../env-path.ts";
 import { harnessMcpTokenEnv } from "../harness-mcp-token.ts";
-import type { LoginBrowserInput } from "../login-fill.ts";
 import { AGENTS_NODE_FLAG, SPAWNED_PROXIES } from "../proxy-paths.ts";
-import type { Store } from "../store.ts";
 import type { TurnOwner, TurnResources } from "../turn-resources.ts";
 
 export interface BrowserHostDeps {
@@ -85,7 +82,7 @@ export interface BrowserHostDeps {
   /** Current application language for every built-in browser launch. */
   language?(): string | undefined;
   /** The store is built after this host, so it is read when used. */
-  store(): Pick<Store, "bots" | "bot" | "botByThread">;
+  store(): BrowserBots;
   turnResources: Pick<TurnResources, "free" | "holder" | "onClaim">;
   activeInternalGenerationByThread: ReadonlyMap<string, string>;
   mintInternalCapability(capability: {
@@ -152,7 +149,7 @@ export function createBrowserHost(deps: BrowserHostDeps) {
   const preferDownloaded = () => cfg.browserEngine?.preferChromeForTesting === true;
   chromeLauncher.setLanguageProvider(deps.language);
   chromeLauncher.setPreferDownloadedProvider(preferDownloaded);
-  const store: Pick<Store, "bots" | "bot" | "botByThread"> = { get bots() { return deps.store().bots; }, bot: (id: string) => deps.store().bot(id),
+  const store: BrowserBots = { get bots() { return deps.store().bots; }, bot: (id: string) => deps.store().bot(id),
     botByThread: (threadId: string) => deps.store().botByThread(threadId) };
 
   // Where turns wait for room (a self-hosted server under its pids limit), a new browser also waits for room for its
@@ -951,7 +948,7 @@ export function createBrowserHost(deps: BrowserHostDeps) {
     return namedUploadPaths(files, folder, Date.now(), { everyFile: boxed || Boolean(chrome) });
   }
   /** The saved sign-ins of a bot's or a shared profile's browser, for one audience. */
-  async function signedInSitesTarget(which: BrowserSitesRef, audience: Audience = "team"): Promise<BrowserSitesTarget | { status: number; error: string }> {
+  async function signedInSitesTarget(which: { profile: string } | { bot: string }, audience: Audience = "team"): Promise<BrowserSitesTarget | { status: number; error: string }> {
     const engine = browserEngineStatus();
     if (engine.kind !== "ready") return { status: 409, error: engine.reason };
     let session: string;

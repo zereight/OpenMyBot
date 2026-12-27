@@ -1,45 +1,37 @@
 # omb-shell
 
-A desktop shell for OpenMyBot in Rust: one window on the system web view (WKWebView through `wry`) around the same
-server and the same built UI. The Electron shell is still what ships.
-Apple silicon Macs only.
+The macOS app around OpenMyBot's server (`server/rust`) and its UI: one window on the system web view (WKWebView through
+`wry`). Apple silicon Macs only.
 
 ```sh
-pnpm build && pnpm build:server
-cargo run --release --manifest-path shell/rust/Cargo.toml -- --server dist-server/index.js --ui dist
+pnpm package
+```
+
+builds everything into `release/rust-shell/OpenMyBot Rust.app`, which needs [`pi`](https://github.com/earendil-works/pi)
+installed. `--identity "<code-signing identity>"` signs it so macOS keeps what you allowed the app. The app is not
+notarized, so it is for the Mac that built it. What it and its server print goes to
+`~/Library/Logs/OpenMyBot Rust/server.log`, and when it cannot start it says why in a dialog.
+
+From source, without the app bundle:
+
+```sh
+cargo run --release --manifest-path shell/rust/Cargo.toml -- --rust-server server/rust/target/release/omb-server \
+  --pi-extension dist-server/drivers/pi-mcp-extension.ts --browser dist-server/browser-desk.js --ui dist
 ```
 
 | Option | Meaning |
 | --- | --- |
-| `--server <file>` | The server's entry point, run with `node`. Required. |
-| `--ui <dir>` | The built UI the server serves. Required. |
-| `--port <n>` | The server's port. Default 8799, the app's own: stop the app first, or pass another. |
-| `--node <path>` | The Node to run the server with. Default `node` from `PATH`. |
-| `--user-data <dir>` | The desktop app's own folder, where its saved keys are. Default `~/Library/Application Support/openmausbot`. |
+| `--rust-server <file>` | The server. |
+| `--pi-extension <file>` | What Pi loads for each turn. |
+| `--browser <file>` | What drives the bots' browsers. Without it bots have none. |
+| `--ui <dir>` | The built UI the server serves. |
+| `--port <n>` | The server's port. Default 8799. |
+| `--user-data <dir>` | Where the saved keys are. Default `~/Library/Application Support/openmausbot`. |
 
-`--rust-server <omb-server> --pi-extension <file> [--browser <dist-server/browser-desk.js>]` runs the Rust server
-(`server/rust`) in the Node server's place, for an app that runs Pi alone. It is a trial: most writes answer 501, approvals, phones and saved keys are not handed to it,
-and every program on this computer is let in, where the Node server under this shell lets in only its window.
+The server's data folder is `OMB_DATA_DIR`, or `~/.openmausbot`.
 
-`node scripts/package-rust-shell.mjs --rust-server --out <folder>` packages such an app: the Rust server, Pi's
-extension and what drives the bots' browsers in place of Node, the Node server and the tools
-only they use. It needs `pi` installed, and a data folder the
-Node server has opened before.
-
-The server reads its data folder from `OMB_DATA_DIR` as always, so the shell opens the same data the app does.
-
-## As an app
-
-```sh
-node scripts/local-release.mjs build --rust --no-pull   # this checkout as it is, into release/local-stage/
-node scripts/local-release.mjs install --rust           # from Terminal, with the app quit
-```
-
-`release/rust-shell/OpenMyBot Rust.app` opens from Finder. Its program is the shell; in `Contents/Resources` are the
-server, the built UI and what `electron-builder.yml` ships beside them, and the Node that packaged it, which runs the
-server. It needs no options there, and it shares the desktop app's data folder and saved keys, so only one of the two
-can be open. What it and its server print goes to `~/Library/Logs/OpenMyBot Rust/server.log`, and when it cannot start
-it says why in a dialog. The app is not notarized, so it is for the Mac that built it.
+The shell can still start a Node server (`--server`), which this repository no longer has: what is said below about the
+private channel, phones and the MausBot sign-in was written for that server and does not run with `omb-server`.
 
 - Closing the window hides it and bots keep working (a full-screen one first leaves full screen); a click on its Dock icon brings the window back. Cmd+Q stops
   the server and the bots with it.
@@ -65,7 +57,7 @@ it says why in a dialog. The app is not notarized, so it is for the Mac that bui
 - The first start brings over what the desktop app's page kept for itself: the sidebar's order, sizes, unsent drafts.
   Its files are read from a copy. What you change afterwards here stays here.
 - Check for updates (Settings) looks for commits on `main` that this build does not have, builds them in the checkout the
-  app was built from with `node scripts/local-release.mjs build --rust`, and swaps the new app in when you restart it.
+  app was built from with `node scripts/local-release.mjs build`, and swaps the new app in when you restart it.
   The checkout must be on `main` with nothing uncommitted. Nothing is looked for or built until you ask.
 - Saved apps open in windows of their own, and as launchers in `~/Applications/MausBot Apps`. A live desktop has a window
   whose cookies go with it; up to two Local VM desktops lie over the page, looked at until one is taken over.
@@ -106,24 +98,6 @@ end of the connection.
 - A program on this computer that sends the same headers is refused: the connection is its own.
 - When WebKit replaces the process, the shell asks for the new one at the next connection.
 - `_networkProcessIdentifier` is not a public API. On a macOS without it the shell says so and does not start.
-
-## Trying it on your own data
-
-```sh
-node scripts/try-rust-shell.mjs --dry-run   # what would run
-node scripts/try-rust-shell.mjs             # quit the desktop app first
-```
-
-The script runs this checkout's builds on your data folder (`OMB_DATA_DIR`, or `~/.openmausbot`). It refuses while
-another OpenMyBot has the folder open or the port is taken, and names the build command for whatever is not built.
-Before the shell starts, the folder's top-level `.json` files are copied to `backups/try-rust-shell-<time>` inside it.
-Quitting the shell (Cmd+Q), or stopping the script, stops the shell and its server; open the desktop app again to go back.
-
-- The server is this checkout's, not the installed app's: starting it is the same step as updating the app.
-  Routines due at start run, and idle threads are archived, as at any start.
-- The app's bundled tools (`OMB_RESOURCES_PATH`: browser engine, DuckDB, Android tools) are not handed over; the
-  server falls back as it does when run from source.
-- Everything under "What it does not do yet" applies to your own data too.
 
 ## Saved keys
 

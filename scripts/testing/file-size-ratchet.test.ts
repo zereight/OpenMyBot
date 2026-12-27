@@ -2,10 +2,8 @@
 // a count may only go down: a PR that grows one of these files, or adds a new
 // file over 1,000 lines, fails here. A PR that shrinks a file leaves its number
 // alone: scripts/tighten-ratchets.mjs lowers the numbers (and drops files under
-// 1,000 lines) at each release, so two such PRs never conflict here. The split program
-// (server/host/README.md) moves server/index.ts into modules of under 1,500
-// lines; nothing new may exceed HARD_CAP, and the files listed above the cap
-// are the ones that program takes apart. Tests, fixtures, goldens and
+// 1,000 lines) at each release, so two such PRs never conflict here. Nothing new
+// may exceed HARD_CAP. Tests, fixtures, goldens and
 // vendored code are not counted.
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -16,35 +14,18 @@ const HARD_CAP = 2000;
 const LISTED_FROM = 1000;
 
 const LINES: Record<string, number> = {
-  "server/index.ts": 15150,
-  "src/state/store.tsx": 3251,
-  "electron/main.mjs": 3117,
-  "server/store.ts": 2246,
-  "src/components/Sidebar.tsx": 1639,
-  "server/drivers/claude.ts": 1800,
-  "server/drivers/acp/core.ts": 1514,
-  "server/drivers/codex.ts": 1570,
-  "server/routines.ts": 1527,
+  "src/state/store.tsx": 3236,
+  "src/components/Sidebar.tsx": 1612,
   "src/components/ComputerPanel.tsx": 1771,
   "src/components/RoutineCalendarPage.tsx": 1445,
-  "server/config.ts": 1191,
+  "server/config.ts": 1189,
   "src/components/ChatView.tsx": 1178,
-  "server/routine-requests.ts": 1445,
   "src/components/LocalComputerSection.tsx": 1433,
   "src/components/CursorAvatar.tsx": 1047,
-  "server/skills.ts": 1336,
-  "server/vps-computer.ts": 1280,
-  "scripts/mcp-server.ts": 1295,
   "server/boat.ts": 1242,
-  "server/container-computer.ts": 1148,
   "src/components/PhoneSetupFlow.tsx": 1085,
-  "server/cli.ts": 1052,
-  "server/meetings/meetbot.ts": 1047,
-  "server/workspace-backup.ts": 1018,
   "server/host/browser.ts": 1032, // upstream fills it to 1000; the fork adds the built-in Chrome updater wiring (ChromeUpdater) on top
-  "src/components/Composer.tsx": 1006,
-  "src/components/ChatMarkdown.tsx": 1005,
-  "packages/phone-protocol/src/wire.ts": 1004,
+  "src/components/ChatMarkdown.tsx": 1001,
   "electron/data-dir-lease.node-test.mjs": 846, // the data-folder lease's own tests: many platform cases (Windows probes in data-dir-lease-windows.node-test.mjs)
 };
 
@@ -72,6 +53,6 @@ describe("source files stay a readable size", () => {
           : `${file} is ${lines} lines: a new file over ${LISTED_FROM} lines needs a line here and a reason in the PR`);
       }
     }
-    expect(problems, "See server/host/README.md").toEqual([]);
+    expect(problems, "Split the file").toEqual([]);
   });
 });

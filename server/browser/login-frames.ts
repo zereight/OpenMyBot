@@ -1,4 +1,3 @@
-import type { FillLoginDeps, LoginFrame } from "../login-fill.ts";
 import { clickAt, type PointerContext } from "./cdp/actions.ts";
 import { CdpConnection, type CdpSession, type Params } from "./cdp/connection.ts";
 import { Dialogs } from "./cdp/dialogs.ts";
@@ -8,6 +7,27 @@ import { Mouse } from "./cdp/input.ts";
 import { Keyboard } from "./cdp/keyboard.ts";
 import { resolveFrameCss } from "./cdp/selectors.ts";
 import { webSocketTransport } from "./cdp/transport.ts";
+
+/** An embedded document evaluated through the driver's private, isolated world. */
+export interface LoginFrame {
+  id: string;
+  parentId: string | null;
+  url: string;
+  evaluate(script: string, topOrigin: string): Promise<unknown>;
+  click(selector: string, topOrigin: string): Promise<void>;
+  gone(topOrigin: string): Promise<boolean>;
+}
+
+export interface LoginBrowserInput {
+  engine(args: string[]): Promise<Record<string, unknown> | null>;
+  frames?(): Promise<LoginFrame[]>;
+  closeFrames?(): Promise<void>;
+  insertText(text: string): Promise<void>;
+  /** A key pressed at the focused element, as real input. */
+  press(key: string): Promise<void>;
+  /** A real click on the element a CSS selector names. */
+  click(selector: string): Promise<void>;
+}
 
 const MAX_LOGIN_FRAMES = 32;
 const ATTACH_TIMEOUT_MS = 3_000;
@@ -109,7 +129,7 @@ async function attachFrames(connection: CdpConnection, targetId: string): Promis
 }
 
 /** agent-browser 0.39's frame command changes selector lookup, but eval still runs in the main document. */
-export function agentBrowserLoginFrames(engine: FillLoginDeps["engine"]): Pick<FillLoginDeps, "frames" | "closeFrames"> {
+export function agentBrowserLoginFrames(engine: LoginBrowserInput["engine"]): Pick<LoginBrowserInput, "frames" | "closeFrames"> {
   let targetId: string | undefined;
   let attaching: Promise<{ connection: CdpConnection; pointer: PointerContext }> | undefined;
   async function connect() {

@@ -1,7 +1,6 @@
 // A bot's browser has one page and one set of refs, so one conversation drives it at a time. Another conversation's call
 // waits for it in plain sight instead of being refused, and a holder that has stopped browsing gives it up to a waiter.
 import { settledWithin } from "../auto-vm-claims.ts";
-import type { ComputerHolder } from "../computer-wait.ts";
 import { serverLine } from "../server-lines.ts";
 import type { TurnOwner, TurnResources } from "../turn-resources.ts";
 
@@ -21,6 +20,11 @@ export const BROWSER_WAITED =
 export const BROWSER_HANDED_OVER =
   "Another conversation used this browser while this turn was not using it, so this call was NOT performed and the page may have changed. "
   + "Open the page you need again, take a fresh snapshot, then continue.";
+
+export interface ComputerHolder {
+  name: string;
+  task?: string;
+}
 
 export interface BrowserSeatDeps {
   resources: Pick<TurnResources, "blocker" | "owns" | "releaseOne" | "startWaiting" | "stopWaiting">;

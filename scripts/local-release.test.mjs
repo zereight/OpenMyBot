@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { appOutDir, installApp, rustSteps } from "./local-release.mjs";
+import { installApp } from "./local-release.mjs";
 
 const cleanups = [];
 
@@ -82,20 +82,5 @@ describe.skipIf(process.platform !== "darwin")("local-release install", () => {
 
     expect(marker(target)).toBe("old");
     expect(marker(staged)).toBe("new");
-  });
-});
-
-describe("local-release output folder", () => {
-  it("matches electron-builder's per-architecture folder names", () => {
-    expect(appOutDir("arm64")).toBe("mac-arm64");
-    expect(appOutDir("x64")).toBe("mac");
-  });
-});
-
-describe("local-release --rust", () => {
-  it("packages the Rust shell's app beside the installed one, signed as asked", () => {
-    const [, [, unsigned]] = rustSteps(null), [, [, signed]] = rustSteps("Apple Development: Someone (ABC)");
-    expect(unsigned).toEqual(["scripts/package-rust-shell.mjs", "--out", path.join("release", "local-stage", "rust-shell")]);
-    expect(signed).toEqual([...unsigned, "--identity", "Apple Development: Someone (ABC)"]);
   });
 });

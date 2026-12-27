@@ -1,6 +1,6 @@
 // Where the box's gate sends a site a Team Cloud's network connector reaches. Only types and a setter, so the box and
 // the helpers bundled with it never load the connector's WebSocket server (a CommonJS package an ESM bundle can't load).
-import type { LinkOpened } from "./device-links.ts";
+import type { LinkOpened } from "../electron/device-link-protocol.mjs";
 
 export interface NetworkRoute { name: string; open(target: { host: string; port: number }): Promise<LinkOpened> }
 interface NetworkRouter { route(target: { host: string; port: number }): NetworkRoute | null }

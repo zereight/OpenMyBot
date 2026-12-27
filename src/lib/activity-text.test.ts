@@ -4,11 +4,11 @@ import { activityText, routineLineText } from "./activity-text";
 import { formatServerText } from "../../shared/server-text";
 import { redactParams } from "../../shared/redact";
 import en from "@/locales/en.json";
+import ptBr from "@/locales/pt-br.json";
 import { botLineText } from "./transcript-derivations";
 import { routineRunText } from "./routine-display";
 import type { RoutineRun } from "./routines";
 import { serverLine } from "../../server/server-lines";
-import "../../server/server-line-packs";
 import { setLocale } from "./i18n";
 
 afterEach(() => setLocale("en"));
@@ -19,7 +19,7 @@ describe("a delegating bot's resumed line", () => {
     expect(english).toBe("Resumed with a question from Scout, Ada after a restart, reviewing");
     expect(activityText({}, english)).toBe(english);
     setLocale("pt-br");
-    const portuguese = serverLine("pt-br", "server.teammates.resumedQuestionRestart", { who: "Scout, Ada" });
+    const portuguese = ptBr["server.teammates.resumedQuestionRestart"].replace("{who}", "Scout, Ada");
     expect(activityText({}, portuguese)).toBe("Após uma reinicialização, retomou o trabalho com uma pergunta de Scout, Ada e está revisando");
     expect(activityText({}, english)).toBe(english);
   });

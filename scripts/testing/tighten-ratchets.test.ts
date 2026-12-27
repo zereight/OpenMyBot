@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { storeReadsIn, tightenRoutes, tightenSizes, tightenStoreReads } from "../tighten-ratchets.mjs";
+import { storeReadsIn, tightenSizes, tightenStoreReads } from "../tighten-ratchets.mjs";
 
 const SIZES = `const LINES: Record<string, number> = {
   "server/index.ts": 16200,
@@ -20,19 +20,6 @@ describe("tighten-ratchets", () => {
 };
 `);
     expect(changes).toEqual(["server/index.ts: 16200 → 16150", "src/b.ts: removed (900 lines)", "src/gone.ts: removed (gone)"]);
-  });
-
-  it("lowers a route needle's number, whichever quotes it is written in, and never raises one", () => {
-    const routes = `const EXACT: Record<string, number> = {
-  // a comment stays
-  'path === "/': 92,
-  "path.match(": 26,
-};
-`;
-    const times: Record<string, number> = { 'path === "/': 90, "path.match(": 30 };
-    const { text, changes } = tightenRoutes(routes, (needle: string) => times[needle]!);
-    expect(text).toContain(`  // a comment stays\n  'path === "/': 90,\n  "path.match(": 26,`);
-    expect(changes).toEqual(['path === "/: 92 → 90']);
   });
 
   it("counts useStore() calls but not its definition, and lowers or drops a file's number, never raising one", () => {

@@ -16,7 +16,7 @@ import { REPLY_STYLES } from "../shared/reply-style.ts";
 import { BOT_BODY_IDS, botBodySchema } from "../shared/bot-body.ts";
 import { VOICE_PLAYBACK_RATES, type VoicePlaybackRate } from "../shared/voice-playback.ts";
 
-import type { BotRecord } from "./store.ts";
+import type { WireBot } from "../shared/wire.ts";
 
 export { fitsOnOneLine } from "../shared/bot-profile.ts";
 
@@ -90,7 +90,7 @@ export type BotProfilePatchInput = z.input<typeof profilePatchSchema>;
 
 export type BotProfilePatch = Partial<
   Pick<
-    BotRecord,
+    WireBot,
     | "name"
     | "title"
     | "description"
