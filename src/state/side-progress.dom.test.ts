@@ -4,16 +4,20 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => vi.fn());
-vi.mock("./api", () => ({ api }));
+vi.mock("./api", async (original) => ({ ...await original<typeof import("./api")>(), api }));
 
+import { ApiError } from "./api";
 import { PROGRESS_EVERY_MS, PROGRESS_SETTLE_MS, resetSideProgress, useSideProgress } from "./side-progress";
 
 let root: Root;
 let shown: string | null | undefined;
+let failed: boolean | undefined;
 let page: DocumentVisibilityState;
 
 function Panel({ threadId, mark, working }: { threadId: string; mark: string; working: boolean }) {
-  shown = useSideProgress({ botId: "bot", threadId }, mark, working)?.text;
+  const note = useSideProgress({ botId: "bot", threadId }, mark, working);
+  shown = note?.text;
+  failed = note?.failed;
   return null;
 }
 const draw = (threadId: string, mark: string, working: boolean) => act(async () => root.render(h(Panel, { threadId, mark, working })));
@@ -101,4 +105,15 @@ it("keeps the last note when one fails, and waits for the chat to move on", asyn
   await pass(PROGRESS_EVERY_MS);
   expect(shown).toBe("note 1");
   expect(api).toHaveBeenCalledTimes(2);
+});
+
+it("fails only where a note could have been written, not on a server without them", async () => {
+  api.mockRejectedValueOnce(new ApiError("no such route", 405));
+  await draw("a", "1", false);
+  await pass(PROGRESS_SETTLE_MS);
+  expect([shown, failed]).toEqual([null, false]);
+  api.mockRejectedValueOnce(new ApiError("no answer", 502));
+  await draw("a", "2", false);
+  await pass(PROGRESS_SETTLE_MS);
+  expect([shown, failed]).toEqual([null, true]);
 });

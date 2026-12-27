@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { api } from "./api";
+import { api, ApiError } from "./api";
 import type { SideQuestionTarget } from "./side-question";
 
 export interface SideProgress {
@@ -39,8 +39,10 @@ export async function askProgress(target: SideQuestionTarget, mark: string): Pro
     const { text, busy } = await api<{ text: string | null; busy?: boolean }>("/api/side-question/progress", { method: "POST", body: JSON.stringify(target) });
     // Another window has one being written: this conversation is still unread here, so it is asked for again.
     set(target.threadId, { text, mark: busy ? "" : mark, at: Date.now(), asking: false, failed: false });
-  } catch {
-    set(target.threadId, { text: before?.text ?? null, mark, at: Date.now(), asking: false, failed: true });
+  } catch (error) {
+    // The desktop app's Node server has no such route: there is no note to try again for.
+    const none = error instanceof ApiError && (error.status === 404 || error.status === 405);
+    set(target.threadId, { text: before?.text ?? null, mark, at: Date.now(), asking: false, failed: !none });
   }
 }
 
