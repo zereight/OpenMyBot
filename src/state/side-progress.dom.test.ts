@@ -4,116 +4,59 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => vi.fn());
-vi.mock("./api", async (original) => ({ ...await original<typeof import("./api")>(), api }));
+vi.mock("./api", () => ({ api }));
 
-import { ApiError } from "./api";
-import { PROGRESS_EVERY_MS, PROGRESS_SETTLE_MS, resetSideProgress, useSideProgress } from "./side-progress";
+import { drawProgress, resetSideProgress, useSideProgress, type ProgressMap, type SideProgress } from "./side-progress";
 
+const about = (goal: string): ProgressMap => ({ goal, steps: [{ state: "now", text: "step" }] });
+const chat = (threadId: string) => ({ botId: "bot", threadId });
 let root: Root;
-let shown: string | null | undefined;
-let failed: boolean | undefined;
-let page: DocumentVisibilityState;
+let shown: SideProgress | undefined;
 
-function Panel({ threadId, mark, working }: { threadId: string; mark: string; working: boolean }) {
-  const note = useSideProgress({ botId: "bot", threadId }, mark, working);
-  shown = note?.text;
-  failed = note?.failed;
+function Panel({ threadId }: { threadId: string }) {
+  shown = useSideProgress(threadId);
   return null;
 }
-const draw = (threadId: string, mark: string, working: boolean) => act(async () => root.render(h(Panel, { threadId, mark, working })));
-const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+const open = (threadId: string) => act(async () => root.render(h(Panel, { threadId })));
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.useFakeTimers();
-  page = "visible";
-  vi.spyOn(document, "visibilityState", "get").mockImplementation(() => page);
   api.mockReset();
-  api.mockImplementation(async () => ({ text: `note ${api.mock.calls.length}` }));
   resetSideProgress();
   root = createRoot(document.createElement("div"));
 });
 afterEach(async () => {
   await act(async () => root.unmount());
-  vi.useRealTimers();
   vi.unstubAllGlobals();
-  vi.restoreAllMocks();
 });
 
-it("tells once on opening, at most every 30 seconds while work goes on, and soon after it ends", async () => {
-  await draw("a", "1", true);
-  await pass(PROGRESS_SETTLE_MS);
-  expect(shown).toBe("note 1");
-  await pass(PROGRESS_EVERY_MS * 3);
-  expect(api).toHaveBeenCalledTimes(1);
-  for (let step = 2; step < 12; step++) { await draw("a", String(step), true); await pass(1_000); }
-  expect(api).toHaveBeenCalledTimes(2);
-  await draw("a", "13", true);
-  await pass(PROGRESS_EVERY_MS / 3);
-  expect(api).toHaveBeenCalledTimes(2);
-  await draw("a", "13", false);
-  await pass(PROGRESS_SETTLE_MS);
-  expect(shown).toBe("note 3");
-  await pass(PROGRESS_EVERY_MS * 3);
-  expect(api).toHaveBeenCalledTimes(3);
-});
-
-it("asks nothing while the window is hidden", async () => {
-  page = "hidden";
-  await draw("a", "1", true);
-  await pass(PROGRESS_EVERY_MS * 2);
+it("asks for nothing on opening a chat, and once for two presses", async () => {
+  await open("a");
+  await open("b");
   expect(api).not.toHaveBeenCalled();
-  page = "visible";
-  await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
-  await pass(PROGRESS_SETTLE_MS);
-  expect(shown).toBe("note 1");
-});
-
-it("keeps a late answer with the chat it is about, and clicking through chats costs nothing", async () => {
-  let answer!: (value: { text: string }) => void;
-  api.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
-  await draw("a", "1", false);
-  await pass(PROGRESS_SETTLE_MS);
-  await draw("b", "1", false);
-  await act(async () => answer({ text: "about a" }));
-  expect(shown).toBeUndefined();
-  await draw("a", "1", false);
-  expect(shown).toBe("about a");
-  await pass(PROGRESS_EVERY_MS);
+  api.mockResolvedValue(about("b"));
+  await act(async () => { await Promise.all([drawProgress(chat("b"), "1"), drawProgress(chat("b"), "1")]); });
   expect(api).toHaveBeenCalledTimes(1);
+  expect(shown).toMatchObject({ map: about("b"), mark: "1", asking: false });
 });
 
-it("tells the end when the work ended while a note was being written, here or in another window", async () => {
-  let answer!: (value: { text: string }) => void;
+it("keeps a late answer with the chat it is about", async () => {
+  let answer!: (map: ProgressMap) => void;
   api.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
-  await draw("a", "1", true);
-  await pass(PROGRESS_SETTLE_MS);
-  await draw("a", "2", false);
-  await act(async () => answer({ text: "working" }));
-  api.mockResolvedValueOnce({ text: "working", busy: true });
-  await pass(PROGRESS_SETTLE_MS);
-  expect(shown).toBe("working");
-  await pass(PROGRESS_SETTLE_MS);
-  expect(shown).toBe("note 3");
+  const pressed = drawProgress(chat("a"), "1");
+  await open("b");
+  await act(async () => { answer(about("a")); await pressed; });
+  expect(shown).toBeUndefined();
+  await open("a");
+  expect(shown?.map).toEqual(about("a"));
 });
 
-it("keeps the last note when one fails, and waits for the chat to move on", async () => {
-  await draw("a", "1", false);
-  await pass(PROGRESS_SETTLE_MS);
+it("keeps the last drawing and its time when the next one fails", async () => {
+  await open("a");
+  api.mockResolvedValueOnce(about("a"));
+  await act(() => drawProgress(chat("a"), "1"));
+  const at = shown!.at;
   api.mockRejectedValueOnce(new Error("down"));
-  await draw("a", "2", false);
-  await pass(PROGRESS_EVERY_MS);
-  expect(shown).toBe("note 1");
-  expect(api).toHaveBeenCalledTimes(2);
-});
-
-it("fails only where a note could have been written, not on a server without them", async () => {
-  api.mockRejectedValueOnce(new ApiError("no such route", 405));
-  await draw("a", "1", false);
-  await pass(PROGRESS_SETTLE_MS);
-  expect([shown, failed]).toEqual([null, false]);
-  api.mockRejectedValueOnce(new ApiError("no answer", 502));
-  await draw("a", "2", false);
-  await pass(PROGRESS_SETTLE_MS);
-  expect([shown, failed]).toEqual([null, true]);
+  await act(() => drawProgress(chat("a"), "2"));
+  expect(shown).toEqual({ map: about("a"), mark: "1", at, asking: false, failed: true });
 });

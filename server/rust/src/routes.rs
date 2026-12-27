@@ -40,7 +40,6 @@ use crate::new_bot;
 use crate::notifications;
 use crate::pages::Pages;
 use crate::pi_app;
-use crate::progress::Notes;
 use crate::reactions;
 use crate::reply::{self, Reply};
 use crate::roster::{Bot, ModelPick, Roster, Selection, ThreadEdit, UNTITLED};
@@ -85,7 +84,6 @@ pub struct Server {
     pub webhooks: Webhooks,
     pub goals: Goals,
     pub sides: Sides,
-    pub progress: Notes,
     pub media: Links,
     pub memory: Memory,
     pub board: Board,
