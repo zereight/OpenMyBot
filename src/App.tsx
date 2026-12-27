@@ -38,6 +38,8 @@ import {
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { closeRoomPanel, useRoomPanelShown } from "@/lib/room-panel";
 import { closeAppPreview, useAppPreview } from "@/lib/app-preview";
+import { useSideChatOpen } from "@/lib/side-chat";
+import { SideChatPanel } from "@/components/SideChatPanel";
 import { closeFilePreview, previewHoldsChatSide, useFilePreview } from "@/lib/file-preview";
 import { WorkspaceBackupRecovery } from "@/components/WorkspaceBackupRecovery";
 import { NotificationRail, NotificationsPanel } from "@/components/NotificationsPanel";
@@ -229,11 +231,12 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   const roomPanelOpen = useRoomPanelShown({ group, state: { selectedId, activeView, settingsOpen }, simple: !advanced && !remoteClient });
   const appPreview = useAppPreview();
   const filePreview = useFilePreview();
+  const sideChatBot = useSideChatOpen() && sidebarInline && activeView === "chat" && !remoteClient && bot && !isPlaceId(bot.id) ? shownChat ?? bot : undefined;
   const previewBeside = previewHoldsChatSide(activeView, appPreview, filePreview);
   const sidePanels: OpenSidePanels = {
     simple: !advanced, remoteClient, bot: Boolean(bot) && settingsOpen, room: roomPanelOpen, inbox: inboxShown, inboxWide: inboxPanel.wide === true,
     notifications: notificationFeed && notificationsOpen,
-    wide: (Boolean(bot) && (computerOpen || inspectorOpen || activityOpen)) || Boolean(forkPanel) || previewBeside,
+    wide: (Boolean(bot) && (computerOpen || inspectorOpen || activityOpen)) || Boolean(forkPanel) || Boolean(sideChatBot) || previewBeside,
   };
   const panelOpen = anySidePanel(sidePanels);
   // On a phone, back closes the open list or side panel, and from a chat picked in the list goes back to the list.
@@ -573,6 +576,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
           />
         )
       )}
+      {sideChatBot && <SideChatPanel bot={sideChatBot} />}
       <AppPreviewPanel />
       <FilePreviewPanel threadId={group?.threadId ?? bot?.threadId} />
       {forkPanel && sidebarInline && !feedThreadFull && <ForkPanel />}

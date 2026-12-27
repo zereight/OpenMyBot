@@ -1,5 +1,5 @@
 import { useMemo, useState, type JSX } from "react";
-import { Bug, Copy, Cpu, Download, Gauge, GraduationCap, ListChecks, MessagesSquare, Monitor, MoreHorizontal, RotateCcw, Search, SquarePen, Star, UserPlus, UserRound, Users } from "lucide-react";
+import { Bug, Copy, Cpu, Download, Gauge, GraduationCap, ListChecks, MessageCircleQuestion, MessagesSquare, Monitor, MoreHorizontal, RotateCcw, Search, SquarePen, Star, UserPlus, UserRound, Users } from "lucide-react";
 import { currentTaskBot, openBotThread, visibleMessages, type Bot } from "@/state/store";
 import { skillReviewEnabled } from "@/lib/feature-flags";
 import { useAdvancedMode } from "@/lib/interface-mode";
@@ -31,6 +31,10 @@ import { openConversationDialog, shareChoices } from "./conversation-share/conve
 import { PUBLISH_ITEM, usePublishItem } from "./publish-template";
 import { api } from "@/state/api";
 import { isPlaceId } from "@/lib/place-chat";
+import { showSideChat } from "@/lib/page-open";
+import { isNewChatThread } from "@/state/new-chat";
+import { setSideChatOpen, useSideChatOpen } from "@/lib/side-chat";
+import { openSideQuestion } from "@/state/side-question";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
 
 /** One item list for the chat's ⋯ menu wherever it sits; it lists the threads whenever the sidebar hides them. The
@@ -41,7 +45,7 @@ export function useChatMoreItems(profile: Bot, phoneHeader = false): { items: Si
   const state = useStoreSelector((s) => ({ activityOpen: s.activityOpen, computerOpen: s.computerOpen, inspectorOpen: s.inspectorOpen, instances: s.instances }), sameFields), dispatch = useStoreDispatch();
   const advanced = useAdvancedMode();
   const showThreads = useShowThreads();
-  const findOpen = useChatFindOpen(bot.threadId);
+  const findOpen = useChatFindOpen(bot.threadId), sideChatOpen = useSideChatOpen();
   const [copyStatus, setCopyStatus] = useState<"copied" | "failed" | null>(null);
   const reviewOn = useStoreSelector((s) => skillReviewEnabled(s.config));
   const [review, setReview] = useState<{ state: "running" | "applied" | "nothing" | "queued" | "failed"; count?: number } | null>(null);
@@ -116,6 +120,17 @@ export function useChatMoreItems(profile: Bot, phoneHeader = false): { items: Si
       trailing: <ShortcutHint id="find-conversation" />,
       onSelect: () => requestChatFind(bot.threadId),
     },
+    ...(remoteClient || placed || phoneHeader || isNewChatThread(bot.threadId) ? [] : [{
+      key: "side-chat",
+      label: t("sideChat.title"),
+      icon: <MessageCircleQuestion size={16} />,
+      active: sideChatOpen,
+      onSelect: () => {
+        if (sideChatOpen) return setSideChatOpen(false);
+        showSideChat(dispatch);
+        openSideQuestion({ botId: profile.id, threadId: bot.threadId });
+      },
+    } satisfies SidebarMenuItem]),
     ...phoneScreen,
     ...(showThreads || side === "team" ? [] : [{
       key: "new-thread",
@@ -301,7 +316,7 @@ export function ChatHeaderMenu({ bot }: { bot: Bot }): JSX.Element {
   );
 }
 
-const PANEL_THREAD_ITEMS = ["find", "start-fresh", "set-main", "share-team", "share-person", "usage", "activity", "inspector"];
+const PANEL_THREAD_ITEMS = ["find", "side-chat", "start-fresh", "set-main", "share-team", "share-person", "usage", "activity", "inspector"];
 
 const startsGroup = (items: SidebarMenuItem[]) => items.map((item, index) => ({ ...item, heading: undefined, separatorBefore: index === 0 }));
 

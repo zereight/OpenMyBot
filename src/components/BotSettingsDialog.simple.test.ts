@@ -931,7 +931,7 @@ describe("the Details tab", () => {
   it("leaves this thread's actions to the panel's ⋯ menu, Find first and before Publish, Copy and Download, with Bot settings left to the gear", () => {
     const rendered = draw(capture(() => PanelMoreMenu({ bot: makeBot(), className: "" })).nodes[0]!);
     const items = rendered.nodes[0]!.props.items as Array<{ key: string; label: string; separatorBefore?: boolean; onSelect: () => void }>;
-    expect(items.map((item) => item.key)).toEqual(["find", "start-fresh", "activity", "inspector", "publish", "copy", "download"]);
+    expect(items.map((item) => item.key)).toEqual(["find", "side-chat", "start-fresh", "activity", "inspector", "publish", "copy", "download"]);
     expect(items.filter((item) => item.separatorBefore).map((item) => item.key)).toEqual(["publish"]);
     const run = (key: string) => items.find((item) => item.key === key)!.onSelect();
     run("activity");
