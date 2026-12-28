@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { AppWindow, Archive, AudioLines, Bell, CircleCheck, ExternalLink, FileText, LockKeyhole, Monitor, Plug, ShieldCheck, Slack, Sparkles, Trash2, Workflow } from "lucide-react";
+import { AppWindow, Archive, AudioLines, Bell, CircleCheck, ExternalLink, FileText, LockKeyhole, Monitor, Plug, ShieldCheck, Slack, Sparkles, Trash2 } from "lucide-react";
 
 import { cn } from "@/lib/cn";
 import { simpleApprovalName } from "@/lib/approval-mode-options";
@@ -23,7 +23,7 @@ import { useDesktopCapabilities } from "../DesktopCapabilities";
 import { DefaultBotHideNavRow } from "../DefaultBotControls";
 import { Layer } from "../Layer";
 import { offersReasoning } from "../model-picker-reasoning";
-import { BotWay } from "../BotWay";
+import { BotWayRow } from "../BotWay";
 import { SoulField } from "../SoulField";
 import { BotApiCard } from "../bot-settings/BotApiCard";
 import { CheckWorkSetting } from "../bot-settings/CheckWorkSetting";
@@ -183,8 +183,6 @@ export function SettingsPage({ bot, derived, renderPage, popup = null, onPopup }
             </div>
           </>,
         };
-      case "way":
-        return { title: t("botWay.title"), body: <BotWay bot={bot} /> };
       case "model":
         return {
           title: t("model.simple.model"),
@@ -294,7 +292,7 @@ export function SettingsPage({ bot, derived, renderPage, popup = null, onPopup }
           hint={bot.soulDrift ? <span data-panel-soul-drift className="text-warning">{t("botIdentity.soul.externalEdit")}</span> : undefined}
           onClick={() => open("instructions")}
         />
-        {!placed && <NavRow data-panel-row="way" icon={Workflow} title={t("botWay.title")} onClick={() => open("way")} />}
+        {!placed && <BotWayRow bot={bot} />}
         <NavRow data-panel-row="model" icon={Sparkles} title={t("model.simple.model")} value={modelLabel(instance, selection.model)} onClick={() => open("model")} />
         <NavRow data-panel-row="voice" icon={AudioLines} title={t("botPanel.page.voice")} value={placed ? replyOptions.find((option) => option.value === replyStyle)?.label : callOptions.find((option) => option.value === callMode)?.label} onClick={() => open("voice")} />
       </SettingsGroup>

@@ -242,9 +242,10 @@ element's job and never a pixel value:
   drawer over the composer instead, without Progress; on a phone-width window
   it is not offered.
 - **A bot's way of working is drawn beside its instructions.** Way of working,
-  in the bot panel under Instructions (Advanced: in the same section), draws
-  who the bot is, the steps it works in with the jumps between them, its rules,
-  and where this chat is in the steps. Only its Draw button asks an AI. Every
+  in the bot panel under Instructions (Advanced: in the same section), opens a
+  pop-up that draws who the bot is, the steps it works in with the jumps between
+  them, its rules, and where this chat is in the steps. Only its Draw button
+  asks an AI, and what is above the drawing holds still when it comes. Every
   step and rule opens the line of the instructions it comes from; one with no
   such line is not drawn, and instructions with no order show their rules
   alone. It is a picture to read: changes are made in the instructions.

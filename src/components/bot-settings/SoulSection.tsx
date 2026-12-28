@@ -1,6 +1,7 @@
 import type { Bot } from "@/state/store";
 import { isPlaceId } from "@/lib/place-chat";
-import { BotWay } from "../BotWay";
+import { BotWayRow } from "../BotWay";
+import { Card } from "../bot-panel/rows";
 import { SoulField } from "../SoulField";
 import { useBotEditor } from "./BotEditorContext";
 import { ProposalStatus } from "./ProposalStatus";
@@ -18,10 +19,7 @@ export function SoulSection({ bot, patch }: { bot: Bot; patch: (patch: BotPatch)
       <ProposalStatus bot={bot} kind="chief" />
       <SoulField bot={bot} onPatch={patch} />
       {!draft && !isPlaceId(bot.id) && (
-        <section className="flex flex-col gap-3">
-          <h3 className="text-[13px] font-medium text-ink">{t("botWay.title")}</h3>
-          <BotWay bot={bot} />
-        </section>
+        <div className="[&_[data-card-spacer]]:hidden"><Card><BotWayRow bot={bot} /></Card></div>
       )}
       <ReplyStyleField bot={bot} patch={patch} />
     </div>

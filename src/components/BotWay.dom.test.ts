@@ -55,7 +55,7 @@ it("opens the instructions' own line under what comes from it", async () => {
   await show(bot());
   await press("Draw");
   await press("Push to main");
-  expect(host.querySelector("blockquote")?.textContent).toBe("- never push to main");
+  expect(host.querySelector("blockquote:not([hidden])")?.textContent).toBe("- never push to main");
 });
 
 it("says when the instructions changed, and keeps the drawing when the next one fails", async () => {
@@ -64,7 +64,7 @@ it("says when the instructions changed, and keeps the drawing when the next one 
   await show(bot({ soul: "something else" }));
   expect(host.textContent).toContain("instructions changed since");
   api.mockRejectedValueOnce(new Error("down"));
-  await press("Draw again");
+  await press("Draw");
   expect(host.textContent).toContain("Couldn't draw it");
   expect(host.textContent).toContain("Reproduce");
 });

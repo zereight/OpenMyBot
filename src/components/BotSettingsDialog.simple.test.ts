@@ -962,7 +962,7 @@ describe("the Bot settings page", () => {
       .map((marker) => rendered.html.indexOf(marker));
     expect(order.every((index) => index > -1)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    expect(rendered.nodes.filter((node) => node.type === NavRow || node.type === AdvancedSettingsRow || node.type === DefaultBotHideNavRow)).toHaveLength(11);
+    expect(rendered.nodes.filter((node) => node.type === NavRow || node.type === AdvancedSettingsRow || node.type === DefaultBotHideNavRow)).toHaveLength(10);
     expect(keeps(makeBot()).nodes.filter((node) => node.type === NavRow)).toHaveLength(3);
     expect(switches(rendered.html)).toBe(0);
     expect(popupOf(rendered)).toBeUndefined();
