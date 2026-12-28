@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
-import { Quote, X } from "lucide-react";
+import { MessageCircleQuestion, Quote, X } from "lucide-react";
 import {
   CITATION_MAX_COMMENT_LENGTH,
   CITATION_MAX_QUOTE_LENGTH,
@@ -125,11 +125,13 @@ function CitationEditor({
 export function CitationSelectionToolbar({
   viewportRef,
   onAdd,
+  onAsk,
 }: {
+  onAsk?: (quote: string) => void;
   viewportRef: RefObject<HTMLElement | null>;
   onAdd: (citation: CitationAttachment, send: boolean) => void;
 }) {
-  const buttonRef = useRef<HTMLButtonElement>(null);
+  const buttonRef = useRef<HTMLDivElement>(null);
   const tabShortcut = useRef(citationTabShortcut()).current;
   const isMac = useRef(isMacPlatform()).current;
   const [captured, setCaptured] = useState<{
@@ -180,7 +182,7 @@ export function CitationSelectionToolbar({
         setEditing(true);
         return;
       }
-      tabShortcut.handle(event, buttonRef.current);
+      tabShortcut.handle(event, buttonRef.current?.querySelector("button") ?? null);
     };
     document.addEventListener("keydown", focusAction, true);
     return () => {
@@ -221,38 +223,55 @@ export function CitationSelectionToolbar({
     tooLong={captured.citation.quote.length > CITATION_MAX_QUOTE_LENGTH}
     shortcut={{ hint: citationShortcutHint(isMac), keys: isMac ? "Meta+L" : "Control+L" }}
     onCite={() => setEditing(true)}
+    onAsk={onAsk && (() => {
+      onAsk(captured.citation.quote);
+      window.getSelection()?.removeAllRanges();
+      setCaptured(null);
+    })}
     onDismiss={() => setCaptured(null)}
   />;
 }
 
-function CiteButton({ buttonRef, point, tooLong, shortcut, onCite, onDismiss }: {
-  buttonRef: RefObject<HTMLButtonElement | null>;
+const SELECTION_ACTION = "flex items-center gap-1.5 rounded-full px-2.5 py-1 hover:bg-ink/[0.06] disabled:text-danger";
+
+function CiteButton({ buttonRef, point, tooLong, shortcut, onCite, onAsk, onDismiss }: {
+  buttonRef: RefObject<HTMLDivElement | null>;
   point: Point;
   tooLong: boolean;
   shortcut?: { hint: string; keys: string };
   onCite: () => void;
+  onAsk?: () => void;
   onDismiss: () => void;
 }) {
   const hint = !tooLong && shortcut;
   return createPortal(
-    <button
+    <div
       ref={buttonRef}
-      type="button"
-      disabled={tooLong}
-      aria-label={t(tooLong ? "chat.citation.tooLongLabel" : "chat.citation.citeLabel")}
-      aria-keyshortcuts={hint ? hint.keys : undefined}
-      title={tooLong ? undefined : hint ? `${t("chat.citation.citeLabel")} (${hint.hint})` : t("chat.citation.citeLabel")}
       onPointerDown={(event) => event.preventDefault()}
-      onClick={onCite}
       onKeyDown={(event) => {
         if (event.key === "Escape") { event.preventDefault(); onDismiss(); }
       }}
-      className="fixed z-[60] flex items-center gap-1.5 rounded-full border border-hairline/50 bg-panel px-3 py-1.5 text-[12px] font-medium text-ink shadow-lg disabled:text-danger"
+      className="fixed z-[60] flex items-center rounded-full border border-hairline/50 bg-panel p-0.5 text-[12px] font-medium text-ink shadow-lg"
       style={point}
     >
-      <Quote size={13} aria-hidden="true" /> {t(tooLong ? "chat.citation.shorten" : "chat.citation.cite")}
-      {hint && <kbd aria-hidden="true" className="font-sans text-[11px] font-normal text-ink-secondary">{hint.hint}</kbd>}
-    </button>,
+      <button
+        type="button"
+        disabled={tooLong}
+        aria-label={t(tooLong ? "chat.citation.tooLongLabel" : "chat.citation.citeLabel")}
+        aria-keyshortcuts={hint ? hint.keys : undefined}
+        title={tooLong ? undefined : hint ? `${t("chat.citation.citeLabel")} (${hint.hint})` : t("chat.citation.citeLabel")}
+        onClick={onCite}
+        className={SELECTION_ACTION}
+      >
+        <Quote size={13} aria-hidden="true" /> {t(tooLong ? "chat.citation.shorten" : "chat.citation.cite")}
+        {hint && <kbd aria-hidden="true" className="font-sans text-[11px] font-normal text-ink-secondary">{hint.hint}</kbd>}
+      </button>
+      {onAsk && !tooLong && (
+        <button type="button" onClick={onAsk} className={SELECTION_ACTION}>
+          <MessageCircleQuestion size={13} aria-hidden="true" /> {t("sideChat.askAbout")}
+        </button>
+      )}
+    </div>,
     document.body,
   );
 }
@@ -265,7 +284,7 @@ export function PageCitationButton({ selection, source, onAdd, onDismiss }: {
   onAdd: (citation: CitationAttachment, send: boolean) => void;
   onDismiss: () => void;
 }) {
-  const buttonRef = useRef<HTMLButtonElement>(null);
+  const buttonRef = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState<{ citation: CitationAttachment; point: Point } | null>(null);
   const point = editing ? null : selection?.point;
   useLayoutEffect(() => {

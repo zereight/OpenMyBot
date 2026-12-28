@@ -2,6 +2,7 @@
 // asking beside another chat ends the one before.
 import { useSyncExternalStore } from "react";
 import type { SideQuestionAnswer, SideTurn } from "../../shared/side-question";
+import { t } from "@/lib/i18n";
 import { api } from "./api";
 import type { Action, BotAnnouncement } from "./store";
 
@@ -10,11 +11,18 @@ export interface SideQuestionTarget {
   threadId: string;
 }
 
+/** What was asked keeps the words it was asked about apart, to show them as a quote. */
+export interface SideQuestionTurn extends SideTurn {
+  quote?: string;
+}
+
 export interface SideQuestionState extends SideQuestionTarget {
   /** This drawer's conversation: a new one after closing, or beside another chat. */
   session: number;
   sideId?: string;
-  turns: SideTurn[];
+  turns: SideQuestionTurn[];
+  /** Words picked in the chat, for the next question. */
+  quote?: string;
   status: "idle" | "asking" | "forking";
   /** What failed, and the question to ask again when it was an ask. */
   error?: { message: string; retry?: string };
@@ -55,11 +63,24 @@ function forget(state: SideQuestionState) {
 }
 
 /** Opens the drawer beside this chat, with its field focused, keeping a conversation already there. */
-export function openSideQuestion(target: SideQuestionTarget): void {
+export function openSideQuestion(target: SideQuestionTarget, quote?: string): void {
   const state = get();
-  if (sideQuestionFor(state, target)) return set({ ...state, focus: state.focus + 1 });
+  if (sideQuestionFor(state, target)) return set({ ...state, quote: quote ?? state.quote, focus: state.focus + 1 });
   if (state) forget(state);
-  set({ ...target, session: ++sessions, turns: [], status: "idle", focus: 1 });
+  set({ ...target, session: ++sessions, turns: [], quote, status: "idle", focus: 1 });
+}
+
+export function dropSideQuote(): void {
+  const state = get();
+  if (state) set({ ...state, quote: undefined });
+}
+
+const quoted = (quote: string) => quote.split("\n").map((line) => `> ${line}`).join("\n");
+
+/** One answer with what it answers, as text to hand to the chat. */
+export function sideExchangeText(turns: readonly SideQuestionTurn[], answerIndex: number): string {
+  const asked = turns[answerIndex - 1]!;
+  return [t("sideChat.broughtBack"), ...(asked.quote ? [quoted(asked.quote)] : []), `${t("sideChat.question")} ${asked.text}`, `${t("sideChat.answer")} ${turns[answerIndex]!.text}`].join("\n\n");
 }
 
 export async function askSideQuestion(target: SideQuestionTarget, question: string): Promise<void> {
@@ -70,10 +91,12 @@ export async function askSideQuestion(target: SideQuestionTarget, question: stri
   const kept = sideQuestionFor(before, target) ? before : null;
   // A question that failed and was not asked again is replaced by the new one, so the drawer shows what the server kept.
   const failed = kept?.error?.retry !== undefined && kept.turns.at(-1)?.role === "user";
-  const retrying = failed && kept?.error?.retry === text;
+  const last = kept?.turns.at(-1);
+  const retrying = failed && kept?.error?.retry === text && (kept.quote === undefined || kept.quote === last?.quote);
+  const quote = retrying ? last?.quote : kept?.quote;
   const asking: SideQuestionState = {
     ...target, session: kept?.session ?? ++sessions, sideId: kept?.sideId, focus: kept?.focus ?? 0, status: "asking", error: undefined,
-    turns: retrying ? kept!.turns : [...(failed ? kept!.turns.slice(0, -1) : kept?.turns ?? []), { role: "user", text }],
+    turns: retrying ? kept!.turns : [...(failed ? kept!.turns.slice(0, -1) : kept?.turns ?? []), { role: "user", text, ...(quote ? { quote } : {}) }],
   };
   set(asking);
   const controller = new AbortController();
@@ -82,7 +105,8 @@ export async function askSideQuestion(target: SideQuestionTarget, question: stri
     const answer = await api<SideQuestionAnswer>("/api/side-question", {
       method: "POST",
       signal: controller.signal,
-      body: JSON.stringify({ ...target, text, ...(asking.sideId ? { sideId: asking.sideId } : {}) }),
+      // The question leads: an earlier turn is clipped from its end.
+      body: JSON.stringify({ ...target, text: quote ? `${text}\n\n${quoted(quote)}` : text, ...(asking.sideId ? { sideId: asking.sideId } : {}) }),
     });
     const now = get();
     if (now?.session !== asking.session) {

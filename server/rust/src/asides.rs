@@ -19,7 +19,7 @@ use crate::routes::{Refused, Server, missing};
 use crate::routines::text;
 use crate::turns::row;
 
-const ASKED_MAX: usize = 4_000;
+const ASKED_MAX: usize = 20_000;
 const EXCHANGES: usize = 20;
 pub(crate) const READ_LINES: usize = 10;
 const READ_CHARS: usize = 2_000;

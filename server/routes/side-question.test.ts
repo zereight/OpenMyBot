@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { describe, expect, it } from "vitest";
 
-import { SIDE_ANSWER_MAX_TOKENS, SIDE_QUESTION_MAX_EXCHANGES, type SideContextRow } from "../../shared/side-question.ts";
+import { SIDE_ANSWER_MAX_TOKENS, SIDE_QUESTION_MAX_CHARS, SIDE_QUESTION_MAX_EXCHANGES, type SideContextRow } from "../../shared/side-question.ts";
 import type { TextGenerationOptions } from "../contracts.ts";
 import type { RequestAuth } from "../request-auth.ts";
 import { createSideConversations, type SideConversation } from "../side-conversations.ts";
@@ -131,7 +131,7 @@ describe("POST /api/side-question", () => {
   it("refuses bad input, and an empty chat", async () => {
     const claude = engine("claude", "claudeAgent");
     const route = createSideQuestionRoutes(deps("claude", sideJobs([claude.instance]), { messages: () => [] }));
-    for (const body of [{}, { ...ask("   ") }, { ...ask("x".repeat(4_001)) }, { ...ask("ok"), extra: 1 }, { ...ask("ok"), sideId: "../x" }]) {
+    for (const body of [{}, { ...ask("   ") }, { ...ask("x".repeat(SIDE_QUESTION_MAX_CHARS + 1)) }, { ...ask("ok"), extra: 1 }, { ...ask("ok"), sideId: "../x" }]) {
       const { context, sent } = request(body);
       await route(context);
       expect(sent.status).toBe(400);

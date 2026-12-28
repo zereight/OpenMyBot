@@ -226,6 +226,10 @@ describe("the / menu in the composer", () => {
     expect(drawer.getAttribute("aria-label")).toBe("Side question");
     expect(drawer.textContent).toContain("what is staging?");
     expect(drawer.querySelector("strong")?.textContent).toBe("test");
+    flushSync(() => [...drawer.querySelectorAll("button")].find((button) => button.textContent === "Bring to chat")!.click());
+    expect(document.activeElement).toBe(input);
+    expect(getDraftAttachments(localStorage, draftId)).toMatchObject([{ kind: "paste", text: expect.stringContaining("Question: what is staging?\n\nAnswer: A **test** copy of the site.") }]);
+    expect(dispatch.mock.calls.map(([action]) => action.type)).not.toContain("send");
     flushSync(() => drawer.querySelector<HTMLButtonElement>('[aria-label="Close side question"]')!.click());
     expect(container.querySelector("[data-side-question]")).toBeNull();
     expect(sideApi).toHaveBeenLastCalledWith("/api/side-question/side-1", expect.objectContaining({ method: "DELETE" }));
