@@ -31,7 +31,8 @@ export interface SideContextLine {
   text: string;
 }
 
-export const SIDE_QUESTION_MAX_CHARS = 4_000;
+/** Room for a question and the longest quote a person can select for it. */
+export const SIDE_QUESTION_MAX_CHARS = 20_000;
 /** Question and answer pairs one side conversation holds. */
 export const SIDE_QUESTION_MAX_EXCHANGES = 20;
 export const SIDE_CONTEXT_MESSAGES = 10;

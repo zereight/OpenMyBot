@@ -1,15 +1,18 @@
-import { ArrowUp, GitFork, MessageCircleQuestion, X } from "lucide-react";
+import { ArrowUp, CornerUpLeft, GitFork, MessageCircleQuestion, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { sideQuestionFromComposer } from "@/lib/composer-commands";
+import { pasteAttachment } from "@/lib/composer-attachments";
+import { appendDraftAttachments } from "@/lib/drafts";
 import { t } from "@/lib/i18n";
 import {
-  askSideQuestion, currentSideQuestion, dismissSideQuestion, forkSideQuestion, openSideQuestion, sideQuestionFor, useSideQuestion,
+  askSideQuestion, currentSideQuestion, dismissSideQuestion, dropSideQuote, forkSideQuestion, openSideQuestion, sideExchangeText, sideQuestionFor, useSideQuestion,
   type SideQuestionTarget,
 } from "@/state/side-question";
 import { showSideChat } from "@/lib/page-open";
 import { isPlaceId } from "@/lib/place-chat";
-import { SIDEBAR_INLINE, useMediaQuery } from "@/lib/use-media-query";
+import { isNewChatThread } from "@/state/new-chat";
+import { PHONE_LAYOUT, SIDEBAR_INLINE, useMediaQuery } from "@/lib/use-media-query";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { ELEVATED_CARD } from "./elevated";
@@ -48,12 +51,23 @@ function useBesideChat(target: SideQuestionTarget | undefined): boolean {
   return wide && main && !isPlaceId(target?.botId ?? "") && window.ogb?.remoteClient?.active !== true;
 }
 
+/** Takes words picked in this chat to a side question; undefined where the chat has none. */
+export function useAskAbout(target: SideQuestionTarget): ((quote: string) => void) | undefined {
+  const dispatch = useStoreDispatch();
+  const beside = useBesideChat(target);
+  if (useMediaQuery(PHONE_LAYOUT) || isNewChatThread(target.threadId)) return undefined;
+  return (quote) => {
+    if (beside) showSideChat(dispatch);
+    openSideQuestion(target, quote);
+  };
+}
+
 /** `onClosed`: where focus goes once the drawer closes. */
 export function SideQuestionDrawer({ target, onClosed }: { target: SideQuestionTarget; onClosed: () => void }) {
   const state = useSideQuestion();
   if (useBesideChat(target) || !sideQuestionFor(state, target)) return null;
   return (
-    <section aria-label={t("sideQuestion.title")} data-side-question=""
+    <section aria-label={t("sideQuestion.title")} data-side-question="" data-side-drawer=""
       className={cn("mb-2 flex max-h-[min(50vh,440px)] flex-col overflow-hidden rounded-xl", ELEVATED_CARD)}>
       <header className="flex shrink-0 items-center gap-2 py-2 ps-3 pe-2">
         <MessageCircleQuestion size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
@@ -120,8 +134,20 @@ export function SideConversation({ target }: { target: SideQuestionTarget }) {
       <div ref={logRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-3 pb-2">
         {turns === 0 && !busy && <p className="text-[13px] leading-[18px] text-ink-secondary">{t("sideQuestion.empty")}</p>}
         {shown?.turns.map((turn, index) => turn.role === "user"
-          ? <p key={index} dir="auto" data-side-asked="" className="whitespace-pre-wrap text-[13px] font-medium leading-[18px] text-ink">{turn.text}</p>
-          : <div key={index} dir="auto" className="text-[13px] leading-[18px] text-ink"><ChatMarkdown text={turn.text} /></div>)}
+          ? <div key={index} data-side-asked="" className="space-y-1 text-[13px] leading-[18px]">
+            {turn.quote && <SideQuote text={turn.quote} />}
+            <p dir="auto" className="whitespace-pre-wrap font-medium text-ink [overflow-wrap:anywhere]">{turn.text}</p>
+          </div>
+          : <div key={index} className="text-[13px] leading-[18px] text-ink">
+            <div dir="auto"><ChatMarkdown text={turn.text} /></div>
+            <button type="button" className="ui-button ui-button-sm mt-1.5"
+              onClick={(event) => {
+                appendDraftAttachments(`bot:${target.botId}:${target.threadId}`, [pasteAttachment(sideExchangeText(shown.turns, index))]);
+                (event.currentTarget.closest("[data-side-drawer]")?.parentElement ?? document.querySelector("main"))?.querySelector<HTMLTextAreaElement>('[data-tour="composer"] textarea')?.focus();
+              }}>
+              <CornerUpLeft size={14} aria-hidden="true" />{t("sideChat.bringBack")}
+            </button>
+          </div>)}
         {shown?.status === "asking" && <p role="status" className="text-[13px] leading-[18px] text-ink-tertiary">{t("sideQuestion.thinking")}</p>}
         {shown?.error && (
           <div role="alert" className="flex items-center gap-2 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-[13px] text-danger">
@@ -135,7 +161,14 @@ export function SideConversation({ target }: { target: SideQuestionTarget }) {
           </div>
         )}
       </div>
-      <div className="flex shrink-0 items-end gap-2 border-t border-hairline px-3 py-2">
+      {shown?.quote && (
+        <div data-side-quote="" className="flex shrink-0 items-start gap-2 border-t border-hairline px-3 pt-2 text-[13px] leading-[18px]">
+          <SideQuote text={shown.quote} />
+          <button type="button" className="ui-icon-button -my-1 ms-auto shrink-0" aria-label={t("sideChat.removeQuote")} title={t("sideChat.removeQuote")}
+            onClick={() => { dropSideQuote(); fieldRef.current?.focus(); }}><X size={14} aria-hidden="true" /></button>
+        </div>
+      )}
+      <div className={cn("flex shrink-0 items-end gap-2 px-3 py-2", !shown?.quote && "border-t border-hairline")}>
         <textarea ref={fieldRef} dir="auto" rows={1} value={draft} aria-label={turns ? t("sideQuestion.followUp") : t("sideQuestion.field")}
           placeholder={turns ? t("sideQuestion.followUp") : t("sideQuestion.field")}
           className="max-h-24 min-h-7 min-w-0 flex-1 resize-none bg-transparent py-1 [field-sizing:content] text-[13px] leading-[18px] text-ink outline-none placeholder:text-ink-tertiary"
@@ -152,4 +185,8 @@ export function SideConversation({ target }: { target: SideQuestionTarget }) {
       </div>
     </>
   );
+}
+
+function SideQuote({ text }: { text: string }) {
+  return <blockquote dir="auto" title={text.slice(0, 2_000)} className="line-clamp-3 min-w-0 whitespace-pre-wrap border-s-2 border-hairline ps-2 text-ink-secondary [overflow-wrap:anywhere]">{text.replace(/\n{2,}/g, "\n")}</blockquote>;
 }
