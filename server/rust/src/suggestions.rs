@@ -125,7 +125,7 @@ fn cleaned(raw: &str) -> Option<String> {
 }
 
 /// A small model of the same provider, as its list calls it.
-fn small(list: &Value, provider: &str) -> Option<String> {
+pub(crate) fn small(list: &Value, provider: &str) -> Option<String> {
     let ids = list["options"]
         .as_array()?
         .iter()

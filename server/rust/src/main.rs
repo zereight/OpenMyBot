@@ -43,6 +43,7 @@ mod passed_files;
 mod peer;
 mod pi_app;
 mod programs;
+mod progress;
 mod prompt;
 mod questions;
 mod reactions;

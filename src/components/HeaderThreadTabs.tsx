@@ -1,3 +1,4 @@
+import { useSideChatOpen } from "@/lib/side-chat";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type WheelEvent as ReactWheelEvent } from "react";
 import { Pin, Plus, X } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -58,7 +59,8 @@ const Strip = memo(function Strip({ bot, tabs, active }: StripProps) {
   useActiveLocale();
   const dispatch = useStoreDispatch();
   const panelOpen = useStoreSelector((state) => state.settingsOpen);
-  const panelBeside = useStoreSelector((state) => state.settingsOpen || state.computerOpen || state.inspectorOpen);
+  const sideChatOpen = useSideChatOpen();
+  const panelBeside = useStoreSelector((state) => state.settingsOpen || state.computerOpen || state.inspectorOpen) || sideChatOpen;
   const scroller = useRef<HTMLDivElement>(null);
   const { shown, entering } = useTabMotion(tabs, scroller);
   const indicator = useSlidingIndicator(scroller, active);

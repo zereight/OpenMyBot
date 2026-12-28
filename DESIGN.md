@@ -229,6 +229,15 @@ element's job and never a pixel value:
 - **The sidebar stays open beside a side panel** while the chat keeps 440px:
   from 1040px with a 320px panel (a room, Simple's inbox, Notifications), from
   1280px with a wider one. Narrower, it folds to its avatars.
+- **The side chat sits beside the chat it is about.** `/btw`, or Side chat in
+  the chat's ⋯, opens it in place of any other panel there, and it stays open
+  across chats and restarts until closed. On top, Progress draws the goal and
+  the steps of the work (done, failed, now, needs you, next) as one flow. Only
+  its Sync button draws it: opening a chat never asks an AI. What was drawn
+  stays, with its time, and says when the chat has moved on since. Below it
+  are questions that stay out of the chat. In a bot's thread opened beside
+  another chat, `/btw` is a drawer over the composer instead, without
+  Progress; on a phone-width window it is not offered.
 - **Simple's bot panel never moves the sidebar.** Opening or closing it leaves
   the sidebar's width and its pinned bots exactly as they were. The chat makes
   the room; under 970px, where the chat would get less than 320px beside the
