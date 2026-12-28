@@ -12,13 +12,18 @@
 // Composer dictation omits this flag and keeps its existing press-to-stop
 // behavior, while call mode opts into silence endpointing.
 //
+// Built with -D TINYASR it recognizes with tinyasr instead of Apple's
+// recognizer, and `--hear-file audio.wav` transcribes a file through it.
+//
 // `--finish-on-release control,option` finishes recognition once any of the
 // listed modifiers (control, option, shift, command) is no longer held.
 import AVFoundation
 import CoreGraphics
 import Darwin
 import Foundation
-import Speech
+#if !TINYASR
+  import Speech
+#endif
 
 func emit(_ obj: [String: Any]) {
   if let data = try? JSONSerialization.data(withJSONObject: obj),
@@ -82,6 +87,23 @@ if let index = CommandLine.arguments.firstIndex(of: "--release-check") {
   emit(["released": released(required, CGEventFlags(rawValue: raw))])
   exit(0)
 }
+
+#if TINYASR
+if let index = CommandLine.arguments.firstIndex(of: "--hear-file") {
+  let args = CommandLine.arguments
+  guard index + 1 < args.count, let file = try? AVAudioFile(forReading: URL(fileURLWithPath: args[index + 1])),
+    let recognizer = Recognizer(heard: { emit(["partial": true, "text": $0]) })
+  else { fail("recognizer-unavailable") }
+  while let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 1024),
+    (try? file.read(into: buffer)) != nil, buffer.frameLength > 0
+  { recognizer.append(buffer) }
+  recognizer.finish { text in
+    emit(["partial": false, "text": text])
+    exit(0)
+  }
+  RunLoop.main.run()
+}
+#endif
 
 let finishOnRelease: CGEventFlags? = {
   let args = CommandLine.arguments
@@ -200,6 +222,173 @@ final class SilenceEndpointer {
   }
 }
 
+#if TINYASR
+struct HeardWord: Decodable {
+  let text: String
+  let join: Bool?
+}
+
+struct HeardEvent: Decodable {
+  let type: String
+  let words: [HeardWord]?
+  let open: [HeardWord]?
+  let tail: [HeardWord]?
+}
+
+func written(_ words: [HeardWord]) -> String {
+  words.reduce(into: "") { text, word in
+    if !text.isEmpty && word.join != true { text += " " }
+    text += word.text
+  }
+}
+
+/// tinyasr hears one language per session: the first preferred language with a model in this bundle, else English.
+/// A model file is named by its languages ("en-es-it-pt.tzf").
+final class Recognizer {
+  private let queue = DispatchQueue(label: "com.openmausbot.speech.recognizer", qos: .userInteractive)
+  private let session: OpaquePointer
+  private let heard: (String) -> Void
+  private let output = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!
+  private var converter: AVAudioConverter?
+  private var peaks: [Float] = []
+  private var committed: [HeardWord] = []
+  private var open: [HeardWord] = []
+
+  init?(heard: @escaping (String) -> Void) {
+    let files = Bundle.main.urls(forResourcesWithExtension: "tzf", subdirectory: nil) ?? []
+    let preferred = Locale.preferredLanguages.compactMap { Locale(identifier: $0).languageCode } + ["en"]
+    let choices = preferred.lazy.compactMap { language in
+      files.first { $0.deletingPathExtension().lastPathComponent.split(separator: "-").contains(Substring(language)) }
+        .map { (language, $0) }
+    }
+    guard let (language, model) = choices.first,
+      let vad = Bundle.main.url(forResource: "silero_vad", withExtension: "onnx")
+    else { return nil }
+    var reason = [CChar](repeating: 0, count: 512)
+    guard let models = tinyasr_load_file(model.path, vad.path, &reason, reason.count) else {
+      FileHandle.standardError.write(Data((String(cString: reason) + "\n").utf8))
+      return nil
+    }
+    var cores: Int32 = 1
+    var size = MemoryLayout<Int32>.size
+    sysctlbyname("hw.perflevel0.physicalcpu", &cores, &size, nil, 0)
+    tinyasr_set_threads(models, UInt32(min(4, max(1, cores))))
+    guard let session = tinyasr_session_new(models, language, nil, 0, 0, &reason, reason.count) else {
+      FileHandle.standardError.write(Data((String(cString: reason) + "\n").utf8))
+      return nil
+    }
+    self.session = session
+    self.heard = heard
+  }
+
+  func append(_ buffer: AVAudioPCMBuffer) {
+    guard let mono = loudestChannel(of: buffer), let samples = resampled(mono), !samples.isEmpty else { return }
+    queue.async { [self] in
+      if read(tinyasr_session_push(session, samples, samples.count)) { heard(written(committed + open)) }
+    }
+  }
+
+  func finish(_ done: @escaping (String) -> Void) {
+    queue.async { [self] in
+      _ = read(tinyasr_session_finish(session))
+      done(written(committed + open))
+    }
+  }
+
+  private func read(_ json: UnsafePointer<CChar>?) -> Bool {
+    guard let json, let events = try? JSONDecoder().decode([HeardEvent].self, from: Data(String(cString: json).utf8))
+    else { fail("recognition-error") }
+    for event in events {
+      switch event.type {
+      case "commit":
+        committed += event.words ?? []
+        open = []
+      case "partial":
+        open = (event.open ?? []) + (event.tail ?? [])
+      default: break
+      }
+    }
+    return events.contains { $0.type == "commit" || $0.type == "partial" }
+  }
+
+  /// Audio interfaces can present many input channels (a UA Apollo shows 16) with the mic on only one of them. The
+  /// peak decays slowly so the choice doesn't hop between channels mid-sentence.
+  private func loudestChannel(of buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+    let channels = Int(buffer.format.channelCount)
+    let frames = Int(buffer.frameLength)
+    guard let source = buffer.floatChannelData,
+      let format = AVAudioFormat(
+        commonFormat: .pcmFormatFloat32, sampleRate: buffer.format.sampleRate, channels: 1, interleaved: false),
+      let mono = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: buffer.frameLength),
+      let target = mono.floatChannelData
+    else { return nil }
+    if peaks.count != channels { peaks = [Float](repeating: 0, count: channels) }
+    var loudest = 0
+    for channel in 0..<channels {
+      var peak: Float = 0
+      for frame in 0..<frames { peak = max(peak, abs(source[channel][frame])) }
+      peaks[channel] = max(peaks[channel] * 0.999, peak)
+      if peaks[channel] > peaks[loudest] { loudest = channel }
+    }
+    mono.frameLength = buffer.frameLength
+    target[0].update(from: source[loudest], count: frames)
+    return mono
+  }
+
+  private func resampled(_ mono: AVAudioPCMBuffer) -> [Float]? {
+    if converter?.inputFormat != mono.format { converter = AVAudioConverter(from: mono.format, to: output) }
+    let capacity = AVAudioFrameCount(Double(mono.frameLength) * output.sampleRate / mono.format.sampleRate) + 64
+    guard let converter, let buffer = AVAudioPCMBuffer(pcmFormat: output, frameCapacity: capacity) else { return nil }
+    var given = false
+    let status = converter.convert(to: buffer, error: nil) { _, state in
+      state.pointee = given ? .noDataNow : .haveData
+      defer { given = true }
+      return given ? nil : mono
+    }
+    guard status != .error, let samples = buffer.floatChannelData else { return nil }
+    return Array(UnsafeBufferPointer(start: samples[0], count: Int(buffer.frameLength)))
+  }
+}
+
+AVCaptureDevice.requestAccess(for: .audio) { granted in
+  guard granted else { fail("speech-not-authorized") }
+  var endpointer: SilenceEndpointer?
+  guard
+    let recognizer = Recognizer(heard: { text in
+      endpointer?.saw(text)
+      emit(["partial": true, "text": text])
+    })
+  else { fail("recognizer-unavailable") }
+
+  let engine = AVAudioEngine()
+  let node = engine.inputNode
+  var audioFinished = false
+  let finishAudio = {
+    DispatchQueue.main.async {
+      guard !audioFinished else { return }
+      audioFinished = true
+      engine.stop()
+      node.removeTap(onBus: 0)
+      recognizer.finish { text in
+        emit(["partial": false, "text": text])
+        exit(0)
+      }
+    }
+  }
+  if endpointMs > 0 {
+    endpointer = SilenceEndpointer(gapMs: endpointMs, finish: finishAudio)
+    endpointer?.start()
+  }
+  node.installTap(onBus: 0, bufferSize: 1024, format: node.outputFormat(forBus: 0)) { buffer, _ in
+    recognizer.append(buffer)
+  }
+  do {
+    engine.prepare()
+    try engine.start()
+  } catch { fail("mic-failed") }
+  finishHandler = finishAudio
+}
+#else
 SFSpeechRecognizer.requestAuthorization { status in
   guard status == .authorized else { fail("speech-not-authorized") }
   // Recognize in the user's language: a hardcoded en-US recognizer
@@ -302,5 +491,6 @@ SFSpeechRecognizer.requestAuthorization { status in
     }
   }
 }
+#endif
 
 RunLoop.main.run()

@@ -5,7 +5,7 @@ import { cacheDesktopCapabilities, initialDesktopCapabilities } from "./desktop"
 import { createEndpointer, fishSpeech } from "./fish-speech";
 import { t } from "./i18n";
 import { CALL_PAUSE_MS_DEFAULT } from "../../shared/live-call";
-import { callSpeechEndFix, callSpeechEndNote, listenKeyId, fishListeningReady, listensHere, missingListenKey, recordsClips, scribeChosen, speechBridge } from "./speech";
+import { callSpeechEndFix, callSpeechEndNote, finishesAtStop, listenKeyId, fishListeningReady, listensHere, missingListenKey, recordsClips, scribeChosen, speechBridge } from "./speech";
 
 const withDictation = (dictation: DesktopCapabilities["dictation"]): DesktopCapabilities =>
   ({ ...initialDesktopCapabilities(), dictation });
@@ -31,6 +31,16 @@ describe("speechBridge", () => {
     vi.stubGlobal("window", { ogb });
     cacheDesktopCapabilities(withDictation(APPLE));
     expect(speechBridge(null)).toBe(ogb);
+  });
+
+  it("finishes at a mic stop only where the helper hears with tinyasr", () => {
+    const ogb = { speechStart: vi.fn() };
+    vi.stubGlobal("window", { ogb });
+    cacheDesktopCapabilities(withDictation(APPLE));
+    expect(finishesAtStop(speechBridge(null))).toBe(false);
+    cacheDesktopCapabilities(withDictation({ ...APPLE, engine: "tinyasr" }));
+    expect(speechBridge(null)).toBe(ogb);
+    expect(finishesAtStop(speechBridge(null))).toBe(true);
   });
 
   it("is nothing in a browser", () => {
