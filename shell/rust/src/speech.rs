@@ -53,6 +53,16 @@ impl Speech {
         })
     }
 
+    /// The recognizer the helper was built with, as the page knows it: tinyasr brings its voice detector along.
+    pub fn engine(&self) -> &'static str {
+        let detector = self.helper.join("Contents/Resources/silero_vad.onnx");
+        if detector.is_file() {
+            "tinyasr"
+        } else {
+            "apple-speech"
+        }
+    }
+
     pub fn start(&self, options: &Value, heard: impl Fn(Heard) + Send + 'static) {
         self.stop();
         let id = self.sessions.fetch_add(1, Ordering::Relaxed) + 1;
