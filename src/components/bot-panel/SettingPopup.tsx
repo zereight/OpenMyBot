@@ -34,7 +34,7 @@ function SettingPopupCard({ title, onClose, children, grows = false, ...rest }: 
             <X size={18} aria-hidden="true" />
           </button>
         </div>
-        <div className={cn("flex min-h-0 flex-col gap-3 overflow-y-auto px-6 pb-6 pt-1 [&_[data-card-spacer]]:hidden", grows && "[scrollbar-gutter:stable]")}>{children}</div>
+        <div className={cn("flex min-h-0 flex-col gap-3 px-6 pb-6 pt-1 [&_[data-card-spacer]]:hidden", grows ? "overflow-y-scroll" : "overflow-y-auto")}>{children}</div>
       </div>
     </div>
   );
