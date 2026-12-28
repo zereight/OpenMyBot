@@ -10,6 +10,7 @@ mod automations;
 mod board;
 mod bot_edit;
 mod browser;
+mod changes;
 mod cjk;
 mod commands;
 mod context;

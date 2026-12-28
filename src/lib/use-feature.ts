@@ -5,7 +5,7 @@ import { useStoreSelector } from "@/state/store-select";
 /** Switches on Settings → Features, kept in the place's config.json (`features.<name>`), so its server reads them too. */
 export type Feature = "skillBurger" | "threadTabs" | "suggestedReplies" | "skillsLibrary" | "promotions";
 
-const FEATURES: Record<Feature | ServedPage, (config: ConfigStatus | null | undefined) => boolean> = {
+const FEATURES: Record<Feature | ServedPage | "changes", (config: ConfigStatus | null | undefined) => boolean> = {
   skillBurger: skillBurgerEnabled,
   threadTabs: threadTabsEnabled,
   suggestedReplies: suggestedRepliesEnabled,
@@ -13,10 +13,11 @@ const FEATURES: Record<Feature | ServedPage, (config: ConfigStatus | null | unde
   promotions: promotionsEnabled,
   workflows: (config) => pageServed(config, "workflows"),
   skillFinder: (config) => pageServed(config, "skillFinder"),
+  changes: (config) => config?.features?.changes === true,
   teamMap: (config) => pageServed(config, "teamMap"),
 };
 
 /** Whether a switch on Settings → Features is on, or this place's server can serve a page. */
-export function useFeature(name: Feature | ServedPage): boolean {
+export function useFeature(name: Feature | ServedPage | "changes"): boolean {
   return useStoreSelector((state) => FEATURES[name](state.config));
 }

@@ -38,7 +38,7 @@ vi.mock("@/state/api", async (importOriginal) => {
 });
 
 import { Composer } from "./Composer";
-import { SIDE_CHAT_OPEN_KEY, setSideChatOpen } from "@/lib/side-chat";
+import { BESIDE_PANEL_KEY, setBesidePanel } from "@/lib/beside-panel";
 import { currentSideQuestion, resetSideQuestion } from "@/state/side-question";
 
 const bot: Bot = {
@@ -202,13 +202,13 @@ describe("the / menu in the composer", () => {
   });
 
   it("opens the side chat panel on /btw where it fits, with no drawer", async () => {
-    setSideChatOpen(false);
+    setBesidePanel(null);
     sideApi.mockResolvedValueOnce({ sideId: "side-1", text: "Yes." });
     press(fill("/btw is this safe?"), "Enter");
-    expect(localStorage.getItem(SIDE_CHAT_OPEN_KEY)).toBe("1");
+    expect(localStorage.getItem(BESIDE_PANEL_KEY)).toBe("chat");
     await vi.waitFor(() => expect(currentSideQuestion()?.status).toBe("idle"));
     expect(container.querySelector("[data-side-question]")).toBeNull();
-    setSideChatOpen(false);
+    setBesidePanel(null);
   });
 
   it("asks a /btw question over the composer in a narrow window, even while the bot works", async () => {

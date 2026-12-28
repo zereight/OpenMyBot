@@ -5,7 +5,7 @@ import { useCaptionChrome } from "@/components/DesktopCapabilities";
 import { openExternalLink } from "@/lib/app-links";
 import { closeAppPreview, useAppPreview } from "@/lib/app-preview";
 import { t } from "@/lib/i18n";
-import { useSideChatOpen } from "@/lib/side-chat";
+import { useBesidePanel } from "@/lib/beside-panel";
 import { sameFields, useStoreSelector } from "@/state/store-select";
 import { PANEL_MIN_WIDTH, useComputerPanelResize } from "../computer-panel-resize";
 import { SiteFrame } from "../lazy-views";
@@ -14,12 +14,12 @@ import { SiteFrame } from "../lazy-views";
  * sits. One panel has that side at a time: it gives way when another one opens. */
 export function AppPreviewPanel() {
   const preview = useAppPreview();
-  const sideChatOpen = useSideChatOpen();
+  const besideOpen = useBesidePanel() !== null;
   const { otherOpen, activeView } = useStoreSelector((s) => ({
     otherOpen: s.computerOpen || s.settingsOpen || s.inspectorOpen || s.activityOpen,
     activeView: s.activeView,
   }), sameFields);
-  const otherPanel = otherOpen || sideChatOpen;
+  const otherPanel = otherOpen || besideOpen;
   const hadOtherPanel = useRef(otherPanel);
   useEffect(() => {
     if (otherPanel && !hadOtherPanel.current) closeAppPreview();

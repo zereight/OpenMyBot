@@ -261,6 +261,15 @@ fn folder_of(bot: &Value, task: &Value, private: &Path) -> Result<(PathBuf, bool
     Ok((cwd, moved))
 }
 
+/// Where the conversation's next turn would run.
+pub fn working_folder(data: &Path, bot: &Value, thread: &str) -> Result<PathBuf, String> {
+    let id = bot["id"].as_str().unwrap_or_default();
+    let mut tasks = bot["tasks"].as_array().into_iter().flatten();
+    let task = tasks.find(|task| task["threadId"] == *thread);
+    let private = data.join("task-workspaces").join(id).join(thread);
+    folder_of(bot, task.unwrap_or(&Value::Null), &private).map(|(folder, _)| folder)
+}
+
 fn sandboxed(env: impl Fn(&str) -> Option<String>) -> bool {
     let is = |name: &str, values: &[&str]| env(name).is_some_and(|set| values.contains(&&*set));
     env("OMB_BOT_BOX").is_some()

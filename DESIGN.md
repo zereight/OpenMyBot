@@ -241,6 +241,11 @@ element's job and never a pixel value:
   person sends it. In a bot's thread opened beside another chat, `/btw` is a
   drawer over the composer instead, without Progress; on a phone-width window
   it is not offered.
+- **Changed files sits where the side chat does.** Changed files in the chat's
+  ⋯ takes that side, one panel at a time. It lists what each Git checkout in
+  the chat's folder holds that its main branch does not, and names that
+  branch. A file opens its lines below it. It is read when it opens and when
+  Read again is pressed, never by itself, and asks no AI.
 - **Simple's bot panel never moves the sidebar.** Opening or closing it leaves
   the sidebar's width and its pinned bots exactly as they were. The chat makes
   the room; under 970px, where the chat would get less than 320px beside the
