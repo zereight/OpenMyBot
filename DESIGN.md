@@ -245,7 +245,9 @@ element's job and never a pixel value:
   ⋯ takes that side, one panel at a time. It lists what each Git checkout in
   the chat's folder holds that its main branch does not, and names that
   branch. A file opens its lines below it. It is read when it opens and when
-  Read again is pressed, never by itself, and asks no AI.
+  Read again is pressed, never by itself, and asks no AI. Ask for a pull
+  request writes the request in the message box and the person sends it: the
+  bot commits and pushes by its own rules, the app never does.
 - **Simple's bot panel never moves the sidebar.** Opening or closing it leaves
   the sidebar's width and its pinned bots exactly as they were. The chat makes
   the room; under 970px, where the chat would get less than 320px beside the
