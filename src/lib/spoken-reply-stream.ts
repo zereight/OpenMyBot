@@ -19,6 +19,7 @@ import { redactSecretsInText } from "../../shared/redact";
 import type { RuntimeEvent } from "../../shared/runtime-events";
 import { currentCall } from "@/lib/call";
 import { callVoice } from "@/lib/live-call-voice";
+import { localSystemVoiceActive } from "@/lib/local-voice";
 import { speaker, type SpeechStream } from "@/lib/tts";
 import type { LiveCallState } from "../../shared/wire";
 
@@ -34,10 +35,11 @@ export interface SpokenReplyOwner {
 interface SpeechGateState {
   bots: readonly { id: string; threadId: string; voice?: string; voicePlaybackRate?: number; speakReplies?: boolean; tasks?: readonly { threadId: string }[] }[];
   liveCall: LiveCallState | null;
+  config?: { tts?: { configured?: boolean } } | null;
 }
 
 /** The speak gates: a verbatim Live call this page holds in the thread speaks every reply there; otherwise the thread's
- * bot speaks its replies, and no call (in-app or live) holds the speaker. */
+ * bot speaks its replies, there is a voice to speak them with, and no call (in-app or live) holds the speaker. */
 export function speechOwner(state: SpeechGateState, threadId: string, playbackRate?: number): SpokenReplyOwner | null {
   const owner = state.bots.find((b) => b.threadId === threadId || b.tasks?.some((task) => task.threadId === threadId));
   const verbatim = callVoice.speaksFor(threadId);
@@ -46,7 +48,7 @@ export function speechOwner(state: SpeechGateState, threadId: string, playbackRa
     return { botId: verbatim.botId, voiceId: verbatim.voiceId ?? owner?.voice, ...(rate !== undefined ? { playbackRate: rate } : {}), call: true };
   }
   const live = state.liveCall;
-  if (!owner?.speakReplies || currentCall() !== null || (live && live.status !== "ended" && live.botId === owner.id)) return null;
+  if (!owner?.speakReplies || !(state.config?.tts?.configured || localSystemVoiceActive()) || currentCall() !== null || (live && live.status !== "ended" && live.botId === owner.id)) return null;
   const rate = owner.voicePlaybackRate ?? playbackRate;
   return { botId: owner.id, voiceId: owner.voice, ...(rate !== undefined ? { playbackRate: rate } : {}) };
 }

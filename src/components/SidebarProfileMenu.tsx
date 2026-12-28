@@ -303,7 +303,6 @@ export function toolMenuItems({ activeView, automationsNeedYou, onAutomations, o
   automationsNeedYou: boolean;
   onAutomations: () => void;
   onWorkflows?: () => void;
-  /** set only on a team */
   onTeamMap?: () => void;
   /** set only where someone with no team may start one */
   onCreateTeam?: () => void;
@@ -630,7 +629,7 @@ export function SidebarProfileMenu({ iconOnly = false, rail = false, circle = fa
   const dispatch = useStoreDispatch();
   const simple = account !== undefined;
   const [menuOpen, setMenuOpen] = useState(false);
-  const advancedMode = useAdvancedMode(), skillBurger = useFeature("skillBurger"), promotions = useFeature("promotions");
+  const advancedMode = useAdvancedMode(), skillBurger = useFeature("skillBurger"), workflows = useFeature("workflows"), teamMap = useFeature("teamMap"), promotions = useFeature("promotions");
   const teamRole = useTeamPeople()?.me?.role, invite = useTeamInviteLink();
   const automationsNeedYou = useAutomationsNeedYou();
   const phoneState = usePhonePlaceState(menuOpen);
@@ -689,9 +688,8 @@ export function SidebarProfileMenu({ iconOnly = false, rail = false, circle = fa
         activeView: activeView,
         automationsNeedYou: account?.automationsNeedYou ?? automationsNeedYou,
         onAutomations: () => dispatch({ type: "showRoutines", view: "list" }),
-        onWorkflows: () => dispatch({ type: "showWorkflows" }),
-        // Every place has its bots and departments to see on the map, with or without a team.
-        onTeamMap: () => dispatch({ type: "showTeamMap" }),
+        onWorkflows: workflows ? () => dispatch({ type: "showWorkflows" }) : undefined,
+        onTeamMap: teamMap ? () => dispatch({ type: "showTeamMap" }) : undefined,
         onCreateTeam: createTeam ? () => createTeam.inApp ? dispatch({ type: "openCloudAdd", source: WHATS_NEW_SOURCES.team }) : void openExternalLink(createTeam.url) : undefined,
         onFiles: filesReady ? () => dispatch({ type: "showFiles" }) : undefined,
         onPublishedApps: () => dispatch({ type: "showPublishedApps" }),

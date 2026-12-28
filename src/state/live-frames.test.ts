@@ -26,7 +26,7 @@ const bot: BotAnnouncement = {
 const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body)));
 const answers: Record<string, unknown> = {
   "/api/instances": { instances: [] },
-  "/api/config": {},
+  "/api/config": { tts: { configured: true } },
   "/api/routines": { routines: [], runs: [] },
   "/api/webhooks": { webhooks: [], attempts: [] },
 };

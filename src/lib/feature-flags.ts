@@ -1,7 +1,7 @@
 import { t } from "./i18n";
 
 export interface FeatureFlagConfig {
-  features?: { skillAuthoring?: boolean; skillReview?: boolean; skillReviewSteps?: number; showToolCalls?: boolean; browser?: boolean; sharedComputers?: boolean; claudeUserMcp?: boolean; claudeUserSkills?: boolean; continueAfterLimit?: boolean; skillsLibrary?: boolean; shareLearnedSkills?: "off" | "ask" | "auto"; roomMemoryCapture?: boolean; savedSteps?: boolean; savedStepsHere?: boolean; usbPhoneTakeover?: boolean; skillBurger?: boolean; threadTabs?: boolean; roomFeed?: boolean; roomFeedSince?: number; suggestedReplies?: boolean; promotions?: boolean };
+  features?: { skillAuthoring?: boolean; skillReview?: boolean; skillReviewSteps?: number; showToolCalls?: boolean; browser?: boolean; sharedComputers?: boolean; claudeUserMcp?: boolean; claudeUserSkills?: boolean; continueAfterLimit?: boolean; skillsLibrary?: boolean; shareLearnedSkills?: "off" | "ask" | "auto"; roomMemoryCapture?: boolean; savedSteps?: boolean; savedStepsHere?: boolean; usbPhoneTakeover?: boolean; skillBurger?: boolean; workflows?: boolean; skillFinder?: boolean; teamMap?: boolean; threadTabs?: boolean; roomFeed?: boolean; roomFeedSince?: number; suggestedReplies?: boolean; promotions?: boolean };
   browserEngine?: { kind: "engine" | "unavailable"; reason?: string; installable?: boolean; installing?: boolean; installError?: string };
 }
 
@@ -104,6 +104,13 @@ export function usbPhoneTakeoverEnabled(config: FeatureFlagConfig | null | undef
 
 export function skillBurgerEnabled(config: FeatureFlagConfig | null | undefined): boolean {
   return config?.features?.skillBurger !== false;
+}
+
+export type ServedPage = "workflows" | "skillFinder" | "teamMap";
+
+/** Whether this place's server can serve a page at all; one that says nothing about it can. */
+export function pageServed(config: FeatureFlagConfig | null | undefined, page: ServedPage): boolean {
+  return config?.features?.[page] !== false;
 }
 
 /** Cloud and Team offers and sponsored cards. On unless the place switched them off. */
