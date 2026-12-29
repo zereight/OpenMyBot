@@ -9,7 +9,7 @@ import {
   askSideQuestion, currentSideQuestion, dismissSideQuestion, dropSideQuote, forkSideQuestion, openSideQuestion, sideExchangeText, sideQuestionFor, useSideQuestion,
   type SideQuestionTarget,
 } from "@/state/side-question";
-import { showSideChat } from "@/lib/page-open";
+import { showBesidePanel } from "@/lib/page-open";
 import { isPlaceId } from "@/lib/place-chat";
 import { isNewChatThread } from "@/state/new-chat";
 import { PHONE_LAYOUT, SIDEBAR_INLINE, useMediaQuery } from "@/lib/use-media-query";
@@ -32,7 +32,7 @@ export function useComposerSideQuestion({ target, text, editText, stopDictation,
   function submit() {
     if (!target || question === null) return;
     stopDictation();
-    if (beside) showSideChat(dispatch);
+    if (beside) showBesidePanel("chat", dispatch);
     const open = currentSideQuestion();
     // One question at a time: a second one waits in the composer while the first is answered.
     if (question && sideQuestionFor(open, target) && open.status !== "idle") return openSideQuestion(target);
@@ -57,7 +57,7 @@ export function useAskAbout(target: SideQuestionTarget): ((quote: string) => voi
   const beside = useBesideChat(target);
   if (useMediaQuery(PHONE_LAYOUT) || isNewChatThread(target.threadId)) return undefined;
   return (quote) => {
-    if (beside) showSideChat(dispatch);
+    if (beside) showBesidePanel("chat", dispatch);
     openSideQuestion(target, quote);
   };
 }

@@ -8,7 +8,7 @@ import { cn } from "@/lib/cn";
 import { closeFilePreview, dockFilePreview, forgetFilePreviews, moveFilePreview, setBesideBlocked, setFilePreviewFull, undockFilePreview, useFilePreview, useMediaDockable, type FilePreview } from "@/lib/file-preview";
 import { t } from "@/lib/i18n";
 import { useRoomPanel } from "@/lib/room-panel";
-import { useSideChatOpen } from "@/lib/side-chat";
+import { useBesidePanel } from "@/lib/beside-panel";
 import { useInboxPanel } from "@/state/inbox";
 import { useOptionalStoreRef } from "@/state/store-ref";
 import { sameFields, useStoreSelector } from "@/state/store-select";
@@ -26,14 +26,14 @@ export function FilePreviewPanel({ threadId }: { threadId: string | undefined })
   const appPreview = useAppPreview();
   const roomPanel = useRoomPanel();
   const inboxOpen = useInboxPanel().open;
-  const sideChatOpen = useSideChatOpen();
+  const besideOpen = useBesidePanel() !== null;
   const { otherOpen, sideChat, activeView } = useStoreSelector((s) => ({
     otherOpen: s.computerOpen || s.settingsOpen || s.inspectorOpen || s.activityOpen || s.notificationsOpen,
     sideChat: Boolean(s.forkPanel),
     activeView: s.activeView,
   }), sameFields);
   // The same list closeSidePanels clears when this pane opens.
-  const otherPanel = otherOpen || sideChatOpen || inboxOpen || sideChat || appPreview !== null || roomPanel !== null;
+  const otherPanel = otherOpen || besideOpen || inboxOpen || sideChat || appPreview !== null || roomPanel !== null;
   useEffect(() => { setBesideBlocked(sideChat); return () => setBesideBlocked(false); }, [sideChat]);
   const hadOtherPanel = useRef(otherPanel);
   useEffect(() => {

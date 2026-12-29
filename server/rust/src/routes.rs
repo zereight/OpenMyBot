@@ -250,6 +250,7 @@ impl Server {
             }
             let own_files = match &route {
                 Route::Memory(_, look) => *look != Look::Capacity,
+                Route::Changes(_) | Route::ChangedFile(_) => true,
                 Route::Learned | Route::McpServers | Route::Prompt(_) => true,
                 _ => false,
             };
@@ -298,6 +299,10 @@ impl Server {
             Route::Bots => self.bots(&asked),
             Route::Bot(id) => self.bot(id, &asked),
             Route::Messages(thread) => self.thread_messages(thread, &asked),
+            Route::Changes(thread) => self.changes(thread),
+            Route::ChangedFile(thread) => {
+                self.changed_file(thread, asked.raw("repo"), asked.raw("path"))
+            }
             Route::Picture(thread, id) => self.picture(thread, id),
             Route::Output(thread, id) => self.output(thread, id),
             Route::Page(thread, id) => {
@@ -2202,6 +2207,9 @@ enum Route {
     Bots,
     Bot(String),
     Messages(String),
+    /// What the conversation's checkouts changed, and one file's patch.
+    Changes(String),
+    ChangedFile(String),
     Picture(String, String),
     Output(String, String),
     Notifications,
@@ -2353,6 +2361,8 @@ impl Route {
         match parts[..] {
             [thread, "job"] => word(thread).map(Self::Job),
             [thread, "messages"] => word(thread).map(Self::Messages),
+            [thread, "changes"] => word(thread).map(Self::Changes),
+            [thread, "changes", "file"] => word(thread).map(Self::ChangedFile),
             [thread, "messages", id, "image"] => Some(Self::Picture(word(thread)?, word(id)?)),
             [thread, "messages", id, "file"] => Some(Self::ShownPicture(word(thread)?, word(id)?)),
             [thread, "messages", id, "app"] => Some(Self::Page(word(thread)?, word(id)?)),

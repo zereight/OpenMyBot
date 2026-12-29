@@ -285,6 +285,7 @@
     "workflows": false,
     "skillFinder": false,
     "teamMap": false,
+    "changes": true,
     "threadTabs": false,
     "suggestedReplies": true,
     "promotions": true,
