@@ -4,7 +4,7 @@ import { withOpenSettings } from "@/components/OpenSystemSettings";
 import { useStoreSelector } from "@/state/store-select";
 import { useOnCall } from "./call";
 import { t } from "./i18n";
-import { listensHere, recordsClips, speechBridge } from "./speech";
+import { finishesAtStop, listensHere, speechBridge } from "./speech";
 
 export function useComposerDictation({ draftId, text, onText }: {
   draftId: string;
@@ -49,7 +49,7 @@ export function useComposerDictation({ draftId, text, onText }: {
       setRecording(false);
     };
     cancel.current = cancelSession;
-    finish.current = recordsClips(bridge) ? () => void bridge.speechFinish?.() : null;
+    finish.current = finishesAtStop(bridge) ? () => void bridge.speechFinish?.() : null;
     const offTranscript = bridge.onSpeechTranscript((line) => {
       if (!active || draft.current.id !== draftId) return;
       if (draft.current.text !== lastText) {

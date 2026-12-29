@@ -49,6 +49,10 @@ export function speechBridge(config: ConfigStatus | null | undefined): SpeechBri
 /** The page's recorder hears a clip only at its end, so stopping the mic must finish it. */
 export const recordsClips = (bridge: SpeechBridge | Window["ogb"]) => bridge === fishSpeech || bridge === deepseekSpeech;
 
+/** Whether stopping the mic finishes what was heard: tinyasr guesses ahead while a sentence is open and settles it at the end. */
+export const finishesAtStop = (bridge: SpeechBridge | Window["ogb"]) =>
+  recordsClips(bridge) || desktopCapabilitiesNow().dictation.engine === "tinyasr";
+
 /** Stops whichever bridge is listening, for a caller that cannot know which one started. */
 export function stopListening(): void {
   void fishSpeech.speechStop();

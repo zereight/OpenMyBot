@@ -166,7 +166,7 @@ impl Call {
     pub fn answer(&self, window: &Window, speech: Option<&Speech>) -> Option<String> {
         let text = |index: usize| self.args.get(index).and_then(Value::as_str);
         let (ok, value) = match self.name.as_str() {
-            "capabilities" => Ok(capabilities(speech.is_some())),
+            "capabilities" => Ok(capabilities(speech.map(Speech::engine))),
             "confirm" => Ok(json!(
                 text(0).is_some_and(|message| confirm(window, message))
             )),
@@ -278,12 +278,12 @@ fn badge(count: Option<&Value>) -> Option<String> {
         .map(|count| count.to_string())
 }
 
-fn capabilities(dictates: bool) -> Value {
+fn capabilities(engine: Option<&str>) -> Value {
     let computer = std::env::var_os("HOME").map(|home| computer::grant(Path::new(&home)));
     let has_computer = computer.is_some_and(|told| told["connection"]["mode"] == "standalone");
     let off = |reason: &str| json!({ "available": false, "reasonCode": reason });
-    let dictation = if dictates {
-        json!({ "available": true, "engine": "apple-speech", "onDevice": true })
+    let dictation = if let Some(engine) = engine {
+        json!({ "available": true, "engine": engine, "onDevice": true })
     } else {
         let mut dictation = off("unsupported-platform");
         dictation["engine"] = json!("none");
@@ -453,12 +453,14 @@ mod tests {
 
     #[test]
     fn says_what_this_shell_cannot_do() {
-        let told = capabilities(false);
+        let told = capabilities(None);
         assert_eq!(told["windowChrome"], "native");
         for part in ["screenPreview", "dictation"] {
             assert_eq!(told[part]["available"], false, "{part}");
         }
-        assert_eq!(capabilities(true)["dictation"]["available"], true);
+        let dictation = &capabilities(Some("tinyasr"))["dictation"];
+        assert_eq!(dictation["available"], true);
+        assert_eq!(dictation["engine"], "tinyasr");
     }
 
     #[test]
