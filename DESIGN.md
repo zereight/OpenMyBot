@@ -248,6 +248,14 @@ element's job and never a pixel value:
   Read again is pressed, never by itself, and asks no AI. Ask for a pull
   request writes the request in the message box and the person sends it: the
   bot commits and pushes by its own rules, the app never does.
+- **A bot's way of working is drawn beside its instructions.** Way of working,
+  in the bot panel under Instructions (Advanced: in the same section), opens a
+  pop-up that draws who the bot is, the steps it works in with the jumps between
+  them, its rules, and where this chat is in the steps. Only its Draw button
+  asks an AI, and what is above the drawing holds still when it comes. Every
+  step and rule opens the line of the instructions it comes from; one with no
+  such line is not drawn, and instructions with no order show their rules
+  alone. It is a picture to read: changes are made in the instructions.
 - **Simple's bot panel never moves the sidebar.** Opening or closing it leaves
   the sidebar's width and its pinned bots exactly as they were. The chat makes
   the room; under 970px, where the chat would get less than 320px beside the
