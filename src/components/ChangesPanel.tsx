@@ -1,7 +1,8 @@
-import { ChevronRight, GitBranch, RefreshCw } from "lucide-react";
+import { ChevronRight, GitBranch, GitPullRequest, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { cn } from "@/lib/cn";
 import { formatTime } from "@/lib/clock-time";
+import { leadComposerDraft } from "@/lib/drafts";
 import { t } from "@/lib/i18n";
 import { api } from "@/state/api";
 import { currentTaskBot, type Bot } from "@/state/store";
@@ -35,11 +36,11 @@ interface Changes {
 
 /** Beside a bot's chat: what its checkouts changed. Read when it opens and when asked, by git alone. */
 export function ChangesPanel({ bot: profile }: { bot: Bot }) {
-  const { threadId } = currentTaskBot(profile);
-  return <ThreadChanges key={threadId} threadId={threadId} />;
+  const { id, threadId } = currentTaskBot(profile);
+  return <ThreadChanges key={threadId} botId={id} threadId={threadId} />;
 }
 
-function ThreadChanges({ threadId }: { threadId: string }) {
+function ThreadChanges({ botId, threadId }: { botId: string; threadId: string }) {
   const fresh = isNewChatThread(threadId);
   const [read, setRead] = useState<{ changes: Changes; at: number } | null>(null);
   const [reading, setReading] = useState(!fresh);
@@ -71,13 +72,13 @@ function ThreadChanges({ threadId }: { threadId: string }) {
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 pb-3 text-[13px] leading-[18px]">
         {failed && <p role="alert" className="text-danger">{t("changedFiles.failed")}</p>}
         {repos.length === 0 && !(failed && !read) && <p role="status" className="text-ink-secondary">{t(empty)}</p>}
-        {read && repos.map((repo) => <Repo key={repo.path} threadId={threadId} repo={repo} at={read.at} />)}
+        {read && repos.map((repo) => <Repo key={repo.path} botId={botId} threadId={threadId} repo={repo} at={read.at} />)}
       </div>
     </BesidePanel>
   );
 }
 
-function Repo({ threadId, repo, at }: { threadId: string; repo: ChangedRepo; at: number }) {
+function Repo({ botId, threadId, repo, at }: { botId: string; threadId: string; repo: ChangedRepo; at: number }) {
   const count = repo.files.length + repo.more;
   return (
     <section aria-label={repo.name} data-changed-repo={repo.name}>
@@ -93,8 +94,24 @@ function Repo({ threadId, repo, at }: { threadId: string; repo: ChangedRepo; at:
         {repo.files.map((file) => <FileRow key={file.path} threadId={threadId} repo={repo.path} file={file} at={at} />)}
       </ul>
       {repo.more > 0 && <p className="pt-1.5 text-[12px] leading-4 text-ink-tertiary">{t("changedFiles.more", { count: repo.more })}</p>}
+      {repo.against && (
+        <button type="button" className="ui-button ui-button-sm mt-2"
+          onClick={() => {
+            leadComposerDraft(`bot:${botId}:${threadId}`, pullRequestAsk(repo.path, repo.branch, repo.against!));
+            document.querySelector<HTMLTextAreaElement>('main [data-tour="composer"] textarea')?.focus();
+          }}>
+          <GitPullRequest size={14} aria-hidden="true" />{t("changedFiles.ask")}
+        </button>
+      )}
     </section>
   );
+}
+
+/** What the person sends the bot, which commits by its own rules: the app itself changes nothing in a checkout. */
+function pullRequestAsk(path: string, branch: string | null, against: string): string {
+  return branch === null || `origin/${branch}` === against
+    ? t("changedFiles.askNewBranch", { path, against })
+    : t("changedFiles.askBranch", { path, branch, against });
 }
 
 function FileRow({ threadId, repo, file, at }: { threadId: string; repo: string; file: ChangedFile; at: number }) {

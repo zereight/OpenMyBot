@@ -245,7 +245,9 @@ element's job and never a pixel value:
   ⋯ takes that side, one panel at a time. It lists what each Git checkout in
   the chat's folder holds that its main branch does not, and names that
   branch. A file opens its lines below it. It is read when it opens and when
-  Read again is pressed, never by itself, and asks no AI.
+  Read again is pressed, never by itself, and asks no AI. Ask for a pull
+  request writes the request in the message box and the person sends it: the
+  bot commits and pushes by its own rules, the app never does.
 - **A bot's way of working is drawn beside its instructions.** Way of working,
   in the bot panel under Instructions (Advanced: in the same section), opens a
   pop-up that draws who the bot is, the steps it works in with the jumps between

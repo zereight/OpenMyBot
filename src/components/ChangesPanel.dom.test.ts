@@ -8,6 +8,7 @@ const api = vi.hoisted(() => vi.fn());
 vi.mock("@/state/api", () => ({ api }));
 vi.mock("./BesidePanel", () => ({ BesidePanel: ({ note, actions, children }: { note: string; actions: unknown; children: unknown }) => createElement("aside", null, note, actions as never, children as never) }));
 import { ChangesPanel, patchLines } from "./ChangesPanel";
+import { getDraft, setDraft } from "@/lib/drafts";
 import type { Bot } from "@/state/store";
 
 let host: HTMLDivElement;
@@ -43,6 +44,23 @@ it("reads the changes when it opens and when asked, and a file's lines when that
   press("Read again");
   await vi.waitFor(() => expect(host.querySelector('[role="alert"]')).not.toBeNull());
   expect(host.textContent).toContain("a.ts");
+});
+
+it("writes the request in the message box, once and before what is there, and sends nothing", async () => {
+  api.mockResolvedValue({ repos: [repo, { ...repo, path: "/w/two", branch: "main" }, { ...repo, path: "/w/three", against: null }], checkouts: 3 });
+  show("t3");
+  await vi.waitFor(() => expect(host.querySelectorAll("section")).toHaveLength(3));
+  const ask = (at: number) => [...host.querySelectorAll("section")[at]!.querySelectorAll("button")].find((button) => button.textContent!.includes("Ask for a pull request"));
+  const draft = () => getDraft(localStorage, "bot:bot:t3");
+  setDraft(localStorage, "bot:bot:t3", "mine");
+  ask(0)!.click();
+  ask(0)!.click();
+  expect(draft()).toMatch(/^In \/w\/app, commit the changes on the branch feat\/x and open a pull request into origin\/main\.[^\n]*\n\nmine$/);
+  setDraft(localStorage, "bot:bot:t3", "");
+  ask(1)!.click();
+  expect(draft()).toContain("In /w/two, move the changes to a new branch");
+  expect(ask(2)).toBeUndefined();
+  expect(api).toHaveBeenCalledTimes(1);
 });
 
 it("says why there is nothing to show", async () => {
