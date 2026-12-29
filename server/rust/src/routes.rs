@@ -482,6 +482,7 @@ impl Server {
             Change::Fork(..)
             | Change::SideQuestion
             | Change::Progress
+            | Change::Way(_)
             | Change::OrderBots
             | Change::OrderSections
                 if pinned =>
@@ -492,6 +493,7 @@ impl Server {
             Change::Fork(bot, thread) => return self.fork(bot, thread, body),
             Change::SideQuestion => return self.side_question(body),
             Change::Progress => return self.progress(body),
+            Change::Way(bot) => return self.way_of_working(bot, body),
             Change::SuggestReply => return self.suggest_reply(body),
             Change::DropSide(id) => return Ok(self.drop_side(id)),
             Change::Noted => return Ok(reply::json(StatusCode::OK, &json!({ "ok": true }))),
@@ -595,6 +597,7 @@ impl Server {
             | Change::Fork(..)
             | Change::SideQuestion
             | Change::Progress
+            | Change::Way(_)
             | Change::SuggestReply
             | Change::DropSide(_)
             | Change::Noted
@@ -1864,6 +1867,7 @@ enum Change {
     Fork(String, String),
     SideQuestion,
     Progress,
+    Way(String),
     SuggestReply,
     DropSide(String),
     OrderBots,
@@ -1912,6 +1916,7 @@ impl Change {
             ("POST", ["suggested-reply"]) => return Some(Self::SuggestReply),
             ("POST", ["side-question"]) => return Some(Self::SideQuestion),
             ("POST", ["side-question", "progress"]) => return Some(Self::Progress),
+            ("POST", ["bots", bot, "way-of-working"]) => return word(bot).map(Self::Way),
             ("DELETE", ["side-question", id]) => return word(id).map(Self::DropSide),
             ("PUT", ["bots", "order"]) => return Some(Self::OrderBots),
             ("PUT", ["sidebar-sections", "order"]) => return Some(Self::OrderSections),

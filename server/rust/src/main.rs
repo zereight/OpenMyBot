@@ -69,6 +69,7 @@ mod teammates;
 mod tool_text;
 mod turns;
 mod waits;
+mod way;
 mod webhooks;
 mod widget;
 mod widgets;

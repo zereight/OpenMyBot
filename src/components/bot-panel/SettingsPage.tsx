@@ -23,6 +23,7 @@ import { useDesktopCapabilities } from "../DesktopCapabilities";
 import { DefaultBotHideNavRow } from "../DefaultBotControls";
 import { Layer } from "../Layer";
 import { offersReasoning } from "../model-picker-reasoning";
+import { BotWayRow } from "../BotWay";
 import { SoulField } from "../SoulField";
 import { BotApiCard } from "../bot-settings/BotApiCard";
 import { CheckWorkSetting } from "../bot-settings/CheckWorkSetting";
@@ -291,6 +292,7 @@ export function SettingsPage({ bot, derived, renderPage, popup = null, onPopup }
           hint={bot.soulDrift ? <span data-panel-soul-drift className="text-warning">{t("botIdentity.soul.externalEdit")}</span> : undefined}
           onClick={() => open("instructions")}
         />
+        {!placed && <BotWayRow bot={bot} />}
         <NavRow data-panel-row="model" icon={Sparkles} title={t("model.simple.model")} value={modelLabel(instance, selection.model)} onClick={() => open("model")} />
         <NavRow data-panel-row="voice" icon={AudioLines} title={t("botPanel.page.voice")} value={placed ? replyOptions.find((option) => option.value === replyStyle)?.label : callOptions.find((option) => option.value === callMode)?.label} onClick={() => open("voice")} />
       </SettingsGroup>
