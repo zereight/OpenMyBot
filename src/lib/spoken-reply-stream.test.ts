@@ -70,10 +70,12 @@ describe("SpokenReplyStream", () => {
     const state = {
       bots: [{ id: "bot", threadId: "t", speakReplies: true, voicePlaybackRate: 1.75 }],
       liveCall: null,
+      config: { tts: { configured: true } },
     };
     const resolved = speechOwner(state, "t", 1.25)!;
     expect(resolved.playbackRate).toBe(1.75);
-    expect(speechOwner({ bots: [{ id: "bot", threadId: "t", speakReplies: true }], liveCall: null }, "t", 1.25)?.playbackRate).toBe(1.25);
+    expect(speechOwner({ ...state, bots: [{ id: "bot", threadId: "t", speakReplies: true }] }, "t", 1.25)?.playbackRate).toBe(1.25);
+    expect(speechOwner({ ...state, config: { tts: { configured: false } } }, "t", 1.25)).toBeNull();
 
     const { sink, handles } = fakeSpeech();
     new SpokenReplyStream(sink).onRuntimeEvent(delta("One two. Three "), resolved);

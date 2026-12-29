@@ -7,6 +7,7 @@ import { cn } from "@/lib/cn";
 import { useCloudFilesReady } from "@/lib/cloud-files";
 import { t } from "@/lib/i18n";
 import { useAdvancedMode } from "@/lib/interface-mode";
+import { useFeature } from "@/lib/use-feature";
 import { useWebPanels } from "@/lib/web-panel-preferences";
 import { useSidebarToolsLayout, type SidebarDensity } from "@/lib/sidebar-preferences";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
@@ -122,6 +123,7 @@ export function SidebarFooterNav({
   const dispatch = useStoreDispatch();
   const advanced = useAdvancedMode();
   const webPanels = useWebPanels();
+  const workflows = useFeature("workflows"), skillFinder = useFeature("skillFinder"), teamMap = useFeature("teamMap");
   const iconsOnly = density === "icons";
   const toolsLayout = useSidebarToolsLayout();
   const toolbar = advanced && !iconsOnly && toolsLayout === "toolbar";
@@ -164,24 +166,24 @@ export function SidebarFooterNav({
   const rows = (
     <>
       {automationsRow}
-      <NavRow
+      {workflows && <NavRow
         id="workflows"
         label={t("sidebar.nav.workflows")}
         iconsOnly={iconsOnly || toolbar}
         active={activeView === "workflows"}
         icon={(active) => <GitBranch size={iconSize} className={tone(active)} />}
         onClick={() => dispatch({ type: "showWorkflows" })}
-      />
-      <NavRow
+      />}
+      {skillFinder && <NavRow
         id="skills"
         label={t("sidebar.nav.skills")}
         iconsOnly={iconsOnly || toolbar}
         active={activeView === "skills"}
         icon={(active) => <Sparkles size={iconSize} className={tone(active)} />}
         onClick={() => dispatch({ type: "showSkills" })}
-      />
+      />}
       {appsRow}
-      {(advanced || iconsOnly) && (
+      {teamMap && (
         <NavRow
           id="team-map"
           label={t("sidebar.nav.teamMap")}

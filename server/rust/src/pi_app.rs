@@ -368,6 +368,12 @@ mod tests {
         let case: Value = serde_json::from_str(include_str!("pi_config.vectors.json"))
             .expect("the vectors are JSON");
         let ours = status(&case["config"], false, false);
+        for name in ["workflows", "skillFinder", "teamMap"] {
+            assert_eq!(
+                ours["features"][name], false,
+                "{name} has no routes here, so no menu may open it"
+            );
+        }
         for name in [
             "language",
             "computerName",

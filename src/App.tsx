@@ -225,7 +225,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
     view: activeView, pluginsOpen, settingsOpen });
   const closeDrawer = useCallback(() => { hideDrawer(); menuButtonRef.current?.focus(); }, [hideDrawer]);
   const notificationFeed = useNotificationFeed() && !remoteClient;
-  const advanced = useAdvancedMode(), skillBurger = useFeature("skillBurger"), roomFeed = useRoomFeed(group);
+  const advanced = useAdvancedMode(), skillBurger = useFeature("skillBurger"), workflows = useFeature("workflows"), skillFinder = useFeature("skillFinder"), teamMap = useFeature("teamMap"), roomFeed = useRoomFeed(group);
   // A thread opened from a room's feed sits beside it while both fit, and takes the feed's place when they don't.
   const feedThreadFull = useFeedThreadFull(group && roomFeed && sidebarInline && forkPanel?.kind === "group" && forkPanel.ownerId === group.id ? forkPanel.threadId : null);
   const roomPanelOpen = useRoomPanelShown({ group, state: { selectedId, activeView, settingsOpen }, simple: !advanced && !remoteClient });
@@ -502,7 +502,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
         data-look={framed ? "window" : undefined} className={framed ? "relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-t-[12px] rounded-bl-[12px] bg-app" : "contents"}>
       {framed && strips}
       <div className={framed ? "relative flex min-h-0 flex-1 overflow-x-clip" : "contents"}>
-      {activeView === "team-map" ? (
+      {activeView === "team-map" && teamMap ? (
         <TeamMapPage />
       ) : activeView === "files" ? (
         <FilesView />
@@ -510,7 +510,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
         <WebPanelPage />
       ) : activeView === "skill-burgers" && skillBurger ? (
         <SkillBurgersPage />
-      ) : activeView === "skills" ? (
+      ) : activeView === "skills" && skillFinder ? (
         <SkillsFinderPage initialBotId={skillsFocusBotId} />
       ) : activeView === "published-apps" ? (
         <PublishedAppsPage />
@@ -520,7 +520,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
         <TeamFilesPage />
       ) : activeView === "routines" ? (
         <TriggersPage onBack={closeCalendar} onOpenRoom={openCalendarRoom} />
-      ) : activeView === "workflows" ? (
+      ) : activeView === "workflows" && workflows ? (
         <WorkflowsPage />
       ) : !remoteClient && localVmWorkspaceBotId ? (
         <LocalVmWorkspace

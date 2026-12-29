@@ -9,6 +9,7 @@ import { useStoreRef } from "@/state/store-ref";
 import { useActiveLocale } from "@/lib/use-active-locale";
 import { rankByName } from "@/lib/palette-rank";
 import { useShowThreads } from "@/lib/thread-preferences";
+import { useFeature } from "@/lib/use-feature";
 import { cn } from "@/lib/cn";
 import type { SearchHit } from "@/lib/search-hit";
 import { landOnSearchHit } from "@/lib/focus-message";
@@ -37,6 +38,7 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
   const [query, setQuery] = useState("");
   const [messageHits, setMessageHits] = useState<SearchHit[]>([]);
   const [cursor, setCursor] = useState(0);
+  const skillFinder = useFeature("skillFinder");
   const selectedRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -96,7 +98,7 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
 
   const bots = rankByName(allBots.filter((b) => !b.hidden), q);
   const rooms = rankByName(groups.map((group) => ({ ...group, name: groupDisplayName(group) })), q);
-  const skillsCommand = t("sidebar.nav.skills").toLowerCase().includes(q) || "skills".includes(q);
+  const skillsCommand = skillFinder && (t("sidebar.nav.skills").toLowerCase().includes(q) || "skills".includes(q));
   const themeCommand = t("palette.toggleTheme").toLowerCase().includes(q);
   const entries: PaletteEntry[] = [
     ...bots.map((bot): PaletteEntry => ({ kind: "bot", bot })),
