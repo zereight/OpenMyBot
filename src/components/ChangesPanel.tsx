@@ -29,6 +29,8 @@ interface ChangedRepo {
   files: ChangedFile[];
   /** Files past the ones listed. */
   more: number;
+  /** New files left out: in hidden folders git tracks nothing of. */
+  hidden: number;
 }
 
 interface Changes {
@@ -96,6 +98,7 @@ function Repo({ botId, threadId, repo, at }: { botId: string; threadId: string; 
         {repo.files.map((file) => <FileRow key={file.path} threadId={threadId} repo={repo.path} file={file} at={at} />)}
       </ul>
       {repo.more > 0 && <p className="pt-1.5 text-[12px] leading-4 text-ink-tertiary">{t("changedFiles.more", { count: repo.more })}</p>}
+      {repo.hidden > 0 && <p className="pt-1.5 text-[12px] leading-4 text-ink-tertiary">{t("changedFiles.hidden", { count: repo.hidden })}</p>}
       {repo.against && !repo.merged && (
         <button type="button" className="ui-button ui-button-sm mt-2"
           onClick={() => {
