@@ -52,6 +52,7 @@ use crate::startup;
 use crate::stored::Text;
 use crate::turns::Turns;
 use crate::waits::Waits;
+use crate::way::Ways;
 use crate::webhooks::{Webhook, Webhooks};
 
 const DEFAULT_PAGE: usize = 50;
@@ -84,6 +85,7 @@ pub struct Server {
     pub webhooks: Webhooks,
     pub goals: Goals,
     pub sides: Sides,
+    pub ways: Ways,
     pub media: Links,
     pub memory: Memory,
     pub board: Board,
@@ -250,7 +252,7 @@ impl Server {
             }
             let own_files = match &route {
                 Route::Memory(_, look) => *look != Look::Capacity,
-                Route::Changes(_) | Route::ChangedFile(_) => true,
+                Route::Changes(_) | Route::ChangedFile(_) | Route::Way(_) => true,
                 Route::Learned | Route::McpServers | Route::Prompt(_) => true,
                 _ => false,
             };
@@ -300,6 +302,7 @@ impl Server {
             Route::Bot(id) => self.bot(id, &asked),
             Route::Messages(thread) => self.thread_messages(thread, &asked),
             Route::Changes(thread) => self.changes(thread),
+            Route::Way(bot) => self.way_of_working(bot),
             Route::ChangedFile(thread) => {
                 self.changed_file(thread, asked.raw("repo"), asked.raw("path"))
             }
@@ -502,7 +505,7 @@ impl Server {
             Change::Fork(bot, thread) => return self.fork(bot, thread, body),
             Change::SideQuestion => return self.side_question(body),
             Change::Progress => return self.progress(body),
-            Change::Way(bot) => return self.way_of_working(bot, body),
+            Change::Way(bot) => return self.draw_way(bot, body),
             Change::SuggestReply => return self.suggest_reply(body),
             Change::RefreshModels(id) => {
                 if !pi_app::is_pi(&self.data, id) {
@@ -2229,6 +2232,7 @@ enum Route {
     Messages(String),
     /// What the conversation's checkouts changed, and one file's patch.
     Changes(String),
+    Way(String),
     ChangedFile(String),
     Picture(String, String),
     Output(String, String),
@@ -2354,6 +2358,9 @@ impl Route {
             }
             if let Some(id) = id.strip_suffix("/frequent-skills") {
                 return word(id).map(Self::FrequentSkills);
+            }
+            if let Some(id) = id.strip_suffix("/way-of-working") {
+                return word(id).map(Self::Way);
             }
             if let Some((id, rest)) = id.split_once("/memory") {
                 let look = match rest {

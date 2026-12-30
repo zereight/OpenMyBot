@@ -39,6 +39,7 @@ import { useAdvancedMode } from "@/lib/interface-mode";
 import { closeRoomPanel, useRoomPanelShown } from "@/lib/room-panel";
 import { closeAppPreview, useAppPreview } from "@/lib/app-preview";
 import { useBesidePanel } from "@/lib/beside-panel";
+import { BotWayPanel } from "@/components/BotWay";
 import { ChangesPanel } from "@/components/ChangesPanel";
 import { SideChatPanel } from "@/components/SideChatPanel";
 import { closeFilePreview, previewHoldsChatSide, useFilePreview } from "@/lib/file-preview";
@@ -578,7 +579,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
           />
         )
       )}
-      {besideBot && (beside === "chat" ? <SideChatPanel bot={besideBot} /> : <ChangesPanel bot={besideBot} />)}
+      {besideBot && (beside === "chat" ? <SideChatPanel bot={besideBot} /> : beside === "way" ? <BotWayPanel bot={besideBot} /> : <ChangesPanel bot={besideBot} />)}
       <AppPreviewPanel />
       <FilePreviewPanel threadId={group?.threadId ?? bot?.threadId} />
       {forkPanel && sidebarInline && !feedThreadFull && <ForkPanel />}
