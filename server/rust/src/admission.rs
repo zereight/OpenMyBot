@@ -4,11 +4,11 @@
 use std::path::{Path, PathBuf};
 
 use omb_gate::json::is_js_space;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::engine::{self, Launch};
 use crate::held::Held;
-use crate::{history, limits, prompt, sessions, skill_tools, skills, stored, team};
+use crate::{history, limits, pi_app, prompt, sessions, skill_tools, skills, team};
 
 const CONFIG: [&str; 3] = ["instances", "language", "profile"];
 /// Settings of other engines, of tools this server mounts none of, and of the app around a turn. None of them limits
@@ -185,12 +185,6 @@ fn only<'a>(
     }
 }
 
-fn json(data: &Path, name: &str) -> Result<Value, String> {
-    let text = stored::read(data, name).map_err(|error| format!("{name}: {error}"))?;
-    let text = text.ok_or_else(|| format!("{name} is missing"))?;
-    serde_json::from_str(&text).map_err(|error| format!("{name}: {error}"))
-}
-
 /// The level the conversation runs at, as `threadApproval` and `approvalModeFor` in
 /// packages/phone-protocol/src/approval-mode.ts read it on a computer of one's own.
 fn full_access(bot: &Value, task: &Value) -> bool {
@@ -328,7 +322,7 @@ pub fn plan(
         .and_then(|model| model.split_once('/'))
         .ok_or("the bot's model names no provider")?;
 
-    let config = json(data, "config.json")?;
+    let config = pi_app::config_file(data).map_err(|why| format!("config.json: {why}"))?;
     only(&known(&config), &CONFIG, "config.json")?;
     if let Some(held) = HELD.iter().find(|name| data.join(name).exists()) {
         return Err(format!(
@@ -338,7 +332,11 @@ pub fn plan(
     if std::env::var_os("OMB_BOAT_SIGN_IN").is_some() {
         return Err("a Boat sign-in is held, which omb-server does not mask yet".into());
     }
-    let entry = &config["instances"][instance];
+    let unnamed = json!({ "driver": "piAgent" });
+    let entry = match config["instances"].get(instance) {
+        None if instance == "pi" => &unnamed,
+        entry => entry.unwrap_or(&Value::Null),
+    };
     only(entry, &INSTANCE, "the engine")?;
     if entry["driver"] != "piAgent" {
         return Err("only a Pi engine runs on omb-server".into());
@@ -478,8 +476,6 @@ pub fn plan(
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
     fn folder(config: &Value) -> PathBuf {
@@ -538,6 +534,7 @@ mod tests {
     #[test]
     fn a_plain_pi_bot_runs() {
         assert_eq!(refusal(&config(), &bot(), false), None);
+        assert_eq!(refusal(&json!({}), &bot(), false), None);
     }
 
     #[test]

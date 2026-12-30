@@ -23,8 +23,7 @@ and every program on this computer is let in, where the Node server under this s
 
 `node scripts/package-rust-shell.mjs --rust-server --out <folder>` packages such an app: the Rust server, Pi's
 extension and what drives the bots' browsers in place of Node, the Node server and the tools
-only they use. It needs `pi` installed, and a data folder the
-Node server has opened before.
+only they use. It needs `pi` installed.
 
 The server reads its data folder from `OMB_DATA_DIR` as always, so the shell opens the same data the app does.
 
