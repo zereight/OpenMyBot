@@ -242,12 +242,13 @@ element's job and never a pixel value:
   drawer over the composer instead, without Progress; on a phone-width window
   it is not offered.
 - **Changed files sits where the side chat does.** Changed files in the chat's
-  ⋯ takes that side, one panel at a time. It lists what each Git checkout in
-  the chat's folder holds that its main branch does not, and names that
-  branch. Once a merge commit has brought all of it there, it lists what the
-  branch brought and says it is merged. A file opens its lines below it. It is
-  read when it opens and when Read again is pressed, never by itself, and asks
-  no AI. Ask for a pull request writes the request in the message box and the
+  ⋯ takes that side, one panel at a time. It lists each Git checkout in the
+  chat's folder and each worktree its tool calls name, with what it holds that
+  the main or release branch it came from does not, and names that branch.
+  Once a merge commit has brought all of it there, it lists what the branch
+  brought and says it is merged. A file opens its lines below it. It is read
+  when it opens and when Read again is pressed, never by itself, and asks no
+  AI. Ask for a pull request writes the request in the message box and the
   person sends it: the bot commits and pushes by its own rules, the app never
   does.
 - **A bot's way of working is drawn beside its instructions.** Way of working,

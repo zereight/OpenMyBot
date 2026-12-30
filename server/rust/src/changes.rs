@@ -1,8 +1,9 @@
-//! What a conversation's checkouts hold that their main branch does not: the files, and one file's patch. Security: a
+//! What a conversation's checkouts hold that the branch they came from does not: the files, and one file's patch. Security: a
 //! repository names programs git runs while it only reads (`filter.*`, `core.fsmonitor`, diff drivers), and a bot can
 //! write that configuration, so none a repository itself names is run here.
 
-use std::collections::BTreeSet;
+use std::cmp::Reverse;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -23,6 +24,7 @@ const WAIT: Duration = Duration::from_secs(20);
 const DEPTH: usize = 2;
 const FOLDERS_MAX: usize = 2_000;
 const REPOS_MAX: usize = 12;
+const RELEASES_MAX: &str = "--count=8";
 const FILES_MAX: usize = 300;
 const LIST_BYTES: u64 = 4 * 1024 * 1024;
 const PATCH_BYTES: u64 = 100 * 1024;
@@ -80,6 +82,69 @@ fn checkouts(folder: &Path, stops: &[&Path]) -> Vec<PathBuf> {
         found.extend(above.find(|above| is_checkout(above)).map(Path::to_owned));
     }
     found
+}
+
+/// A folder that is a worktree with a branch out. One without is a build or a review, not work of its own.
+fn is_branch_worktree(folder: &Path) -> bool {
+    let Ok(git) = fs::read_to_string(folder.join(".git")) else {
+        return false;
+    };
+    let git = folder.join(git.trim().trim_start_matches("gitdir: "));
+    let of_worktree = git.parent().is_some_and(|of| of.ends_with("worktrees"));
+    let head = fs::read_to_string(git.join("HEAD"));
+    of_worktree && head.is_ok_and(|head| head.starts_with("ref: "))
+}
+
+/// The full paths a tool call's input names.
+fn paths_in(input: &str, home: &Path) -> Vec<PathBuf> {
+    let ends = |c: char| c.is_whitespace() || "'\"\\;:,)(|&<>`$*{}".contains(c);
+    let mut paths = Vec::new();
+    let mut last = 0;
+    for (at, _) in input.match_indices('/') {
+        if at < last {
+            continue;
+        }
+        let (before, path) = input.split_at(at);
+        last = at + path.find(ends).unwrap_or(path.len());
+        let path = &input[at + 1..last];
+        let under_home = ["~", "$HOME", "${HOME}"].iter();
+        let under_home = under_home.copied().find(|home| before.ends_with(home));
+        let before = &before[..at - under_home.map_or(0, str::len)];
+        let starts = |c: char| ends(c) || c == '=';
+        if before.is_empty() || before.ends_with(starts) {
+            let root = under_home.map_or(Path::new("/"), |_| home);
+            paths.push(root.join(path.trim_start_matches('/')));
+        }
+    }
+    paths
+}
+
+/// The worktrees the conversation's tool calls name, the most named first: a bot may keep them all in one folder, so
+/// only the calls tell which are this conversation's. Main checkouts are left out, for every conversation visits them,
+/// and so are other conversations' own folders (`others`).
+fn named_worktrees(messages: &[Value], home: &Path, others: &Path) -> Vec<PathBuf> {
+    let mut known: HashMap<PathBuf, Option<PathBuf>> = HashMap::new();
+    let mut named: Vec<(PathBuf, usize)> = Vec::new();
+    let inputs = messages.iter();
+    for input in inputs.filter_map(|message| message["tool"]["input"].as_str()) {
+        let mut here = BTreeSet::new();
+        for path in paths_in(input, home) {
+            let worktree = known.entry(path).or_insert_with_key(|path| {
+                let checkout = path.ancestors().find(|above| is_checkout(above))?;
+                let checkout = checkout.canonicalize().ok()?;
+                (is_branch_worktree(&checkout) && !checkout.starts_with(others)).then_some(checkout)
+            });
+            here.extend(worktree.clone());
+        }
+        for worktree in here {
+            match named.iter_mut().find(|known| known.0 == worktree) {
+                Some(known) => known.1 += 1,
+                None => named.push((worktree, 1)),
+            }
+        }
+    }
+    named.sort_by_key(|named| Reverse(named.1));
+    named.into_iter().map(|named| named.0).collect()
 }
 
 struct Git<'a> {
@@ -182,32 +247,67 @@ impl<'a> Git<'a> {
 
     fn base(&self) -> Result<Base, String> {
         let head = ["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"];
-        let now = self.line(&["rev-parse", "-q", "--verify", "HEAD"]);
-        let named = self.line(&head).into_iter();
-        for name in named.chain(["origin/main".into(), "origin/master".into()]) {
-            if let Some(left) = self.line(&["merge-base", &name, "HEAD"]) {
-                let all_there = now.as_ref() == Some(&left) && self.untouched()?;
-                let before = all_there.then(|| self.before_merge(&name)).flatten();
+        let mains = self.line(&head).into_iter();
+        let main = mains
+            .chain(["origin/main".into(), "origin/master".into()])
+            .find(|name| self.line(&["merge-base", name, "HEAD"]).is_some());
+        let releases = [
+            "for-each-ref",
+            "--sort=-committerdate",
+            RELEASES_MAX,
+            "--format=%(refname:short)",
+            "refs/remotes/origin/release/",
+        ];
+        let releases = self.line(&releases).unwrap_or_default();
+        let names = main.into_iter().chain(releases.lines().map(str::to_owned));
+        let names: Vec<(usize, String)> = names
+            .filter_map(|name| Some((self.count(&name)?, name)))
+            .collect();
+        let Some((own, name)) = names.iter().min_by_key(|(own, _)| own) else {
+            return self
+                .line(&["rev-parse", "-q", "--verify", "HEAD"])
+                .or_else(|| self.line(&["hash-object", "-t", "tree", "/dev/null"]))
+                .map(|commit| Base {
+                    commit,
+                    against: None,
+                    merged: false,
+                })
+                .ok_or_else(|| "git found nothing to compare with".into());
+        };
+        if *own == 0 && self.untouched()? {
+            let into = names.iter().filter(|(own, _)| *own == 0);
+            let into = into.filter_map(|(_, name)| {
+                let left = self.before_merge(name)?;
+                Some((self.count(&left)?, left, name))
+            });
+            if let Some((_, commit, name)) = into.min_by_key(|(brought, ..)| *brought) {
                 return Ok(Base {
-                    merged: before.is_some(),
-                    commit: before.unwrap_or(left),
-                    against: Some(name),
+                    commit,
+                    against: Some(name.clone()),
+                    merged: true,
                 });
             }
         }
-        now.or_else(|| self.line(&["hash-object", "-t", "tree", "/dev/null"]))
-            .map(|commit| Base {
-                commit,
-                against: None,
-                merged: false,
-            })
-            .ok_or_else(|| "git found nothing to compare with".into())
+        let left = self.line(&["merge-base", name, "HEAD"]);
+        Ok(Base {
+            commit: left.ok_or("git found nothing to compare with")?,
+            against: Some(name.clone()),
+            merged: false,
+        })
+    }
+
+    /// How many commits the checkout has that `than` does not.
+    fn count(&self, than: &str) -> Option<usize> {
+        let than = format!("^{than}");
+        self.line(&["rev-list", "--count", "HEAD", &than])?
+            .parse()
+            .ok()
     }
 
     fn untouched(&self) -> Result<bool, String> {
         let asked = [&DIFF[..], &["--name-only", "HEAD", "--"]].concat();
         let (said, _) = self.run(&asked, LIST_BYTES, &[0])?;
-        Ok(said.is_empty() && self.untracked(None)?.is_empty())
+        Ok(said.is_empty() && self.new_files()?.0.is_empty())
     }
 
     /// Where the branch had left `main` when a merge commit brought it in; none for a branch that brought nothing.
@@ -240,6 +340,30 @@ impl<'a> Git<'a> {
         Ok(paths)
     }
 
+    /// The new files, and how many more are in hidden folders git tracks nothing of: agents' tools keep their own there,
+    /// hundreds in every worktree.
+    fn new_files(&self) -> Result<(Vec<String>, usize), String> {
+        let folders = [
+            "ls-files",
+            "--others",
+            "--exclude-standard",
+            "--directory",
+            "-z",
+        ];
+        let (said, _) = self.run(&folders, LIST_BYTES, &[0])?;
+        let said = String::from_utf8_lossy(&said).into_owned();
+        let hidden = |folder: &&str| {
+            let name = folder.strip_suffix('/');
+            name.is_some_and(|name| name.starts_with('.') && !name.contains('/'))
+        };
+        let hidden: Vec<&str> = said.split('\0').filter(hidden).collect();
+        let mut new = self.untracked(None)?;
+        let all = new.len();
+        new.retain(|path| !hidden.iter().any(|folder| path.starts_with(folder)));
+        let left_out = all - new.len();
+        Ok((new, left_out))
+    }
+
     fn told(&self, name: String) -> Result<Value, String> {
         let base = self.base()?;
         let asked = [&DIFF[..], &["--raw", "--numstat", "-z", &base.commit, "--"]].concat();
@@ -249,13 +373,17 @@ impl<'a> Git<'a> {
         }
         let mut files = tracked(&String::from_utf8_lossy(&said));
         let known: BTreeSet<String> = files.iter().map(|file| file.path.clone()).collect();
-        let new = self.untracked(None)?.into_iter();
-        files.extend(new.filter(|path| !known.contains(path)).map(|path| File {
-            path,
-            state: "added",
-            lines: None,
-            untracked: true,
-        }));
+        let (new, hidden) = self.new_files()?;
+        files.extend(
+            new.into_iter()
+                .filter(|path| !known.contains(path))
+                .map(|path| File {
+                    path,
+                    state: "added",
+                    lines: None,
+                    untracked: true,
+                }),
+        );
         files.sort_by(|a, b| a.path.cmp(&b.path));
         let more = files.len().saturating_sub(FILES_MAX);
         files.truncate(FILES_MAX);
@@ -271,7 +399,7 @@ impl<'a> Git<'a> {
             })
             .collect();
         Ok(json!({
-            "path": self.repo, "name": name, "against": base.against, "merged": base.merged, "files": files, "more": more,
+            "path": self.repo, "name": name, "against": base.against, "merged": base.merged, "files": files, "more": more, "hidden": hidden,
             "branch": self.line(&["symbolic-ref", "--short", "-q", "HEAD"]),
         }))
     }
@@ -290,7 +418,8 @@ impl<'a> Git<'a> {
     }
 }
 
-/// What a checkout is compared with: where it left the remote's main branch, else its last commit, else nothing at all.
+/// What a checkout is compared with: where it left the remote's main branch, or the release branch it is nearer to, else
+/// its last commit, else nothing at all.
 struct Base {
     commit: String,
     against: Option<String>,
@@ -363,29 +492,43 @@ impl Server {
         let folder = admission::working_folder(&self.data, &bot, thread)
             .map_err(|why| Refused::Asked(StatusCode::NOT_IMPLEMENTED, why))?;
         let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
-        let found = checkouts(&folder, &[&home, &self.data]);
+        let mut found = checkouts(&folder, &[&home, &self.data]);
+        let others = self.data.join("task-workspaces");
+        let others = others.canonicalize().unwrap_or(others);
+        for worktree in named_worktrees(&self.earlier(thread)?.messages, &home, &others) {
+            if found.len() < REPOS_MAX && !found.contains(&worktree) {
+                found.push(worktree);
+            }
+        }
         Ok((folder, found))
     }
 
     pub(crate) fn changes(&self, thread: &str) -> Result<Reply, Refused> {
         let (folder, found) = self.checkouts_of(thread)?;
         let until = Instant::now() + WAIT;
-        let mut repos = Vec::new();
-        for repo in &found {
-            let inside = repo.strip_prefix(&folder).unwrap_or(Path::new(""));
-            let name = match inside.as_os_str().is_empty() {
-                true => repo.file_name().unwrap_or_default().to_string_lossy(),
-                false => inside.to_string_lossy(),
-            };
-            let told = Git::open(repo, until).and_then(|git| git.told(name.into_owned()));
-            let told = told.map_err(unread)?;
-            if told["files"]
+        let told = thread::scope(|scope| {
+            let reads: Vec<_> = found
+                .iter()
+                .map(|repo| {
+                    let inside = repo.strip_prefix(&folder).unwrap_or(Path::new(""));
+                    let name = match inside.as_os_str().is_empty() {
+                        true => repo.file_name().unwrap_or_default().to_string_lossy(),
+                        false => inside.to_string_lossy(),
+                    };
+                    let read = move || Git::open(repo, until)?.told(name.into_owned());
+                    scope.spawn(read)
+                })
+                .collect();
+            let told = reads.into_iter().map(|read| read.join());
+            told.map(|told| told.expect("reading a checkout does not panic"))
+                .collect::<Result<Vec<Value>, String>>()
+        });
+        let mut repos = told.map_err(unread)?;
+        repos.retain(|told| {
+            told["files"]
                 .as_array()
                 .is_some_and(|files| !files.is_empty())
-            {
-                repos.push(told);
-            }
-        }
+        });
         let body = json!({ "repos": repos, "checkouts": found.len() });
         Ok(reply::json(StatusCode::OK, &body))
     }
@@ -525,10 +668,58 @@ mod tests {
         assert_eq!(told["files"], json!([file("a.txt", "changed", 1, 0)]));
         let (patch, _) = repo.open().patch("a.txt").unwrap();
         assert!(patch.ends_with(" one\n+two\n"), "{patch}");
+        repo.write(".tool/shots/one.txt", "n\n");
+        let told = repo.told();
+        assert_eq!(
+            (&told["merged"], &told["hidden"]),
+            (&json!(true), &json!(1))
+        );
         repo.write("new.txt", "n\n");
         let told = repo.told();
         assert_eq!(told["merged"], false);
         assert_eq!(told["files"], json!([file("new.txt", "added", 1, 0)]));
+    }
+
+    #[test]
+    fn a_branch_is_compared_with_the_release_it_came_from() {
+        let repo = Folder::new("release");
+        repo.git(&["init", "-q", "-b", "main"]);
+        repo.git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+        repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        repo.write("release.txt", "r\n");
+        repo.git(&["add", "."]);
+        repo.git(&["commit", "-qm", "only in the release"]);
+        repo.git(&["update-ref", "refs/remotes/origin/release/1", "HEAD"]);
+        repo.write("fix.txt", "f\n");
+        repo.git(&["add", "."]);
+        repo.git(&["commit", "-qm", "fix"]);
+        let told = repo.told();
+        assert_eq!(told["against"], "origin/release/1");
+        assert_eq!(told["files"], json!([file("fix.txt", "added", 1, 0)]));
+    }
+
+    #[test]
+    fn a_conversations_worktrees_are_the_ones_its_tool_calls_name() {
+        let around = Folder::new("named");
+        let repo = Folder(around.0.join("app"));
+        fs::create_dir(&repo.0).unwrap();
+        repo.git(&["init", "-q", "-b", "main"]);
+        repo.git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+        for name in ["wt/one", "wt/two", "wt/unnamed", "others/three"] {
+            let (path, branch) = (format!("../{name}"), name.replace('/', "-"));
+            repo.git(&["worktree", "add", "-q", "-b", &branch, &path]);
+        }
+        repo.git(&["worktree", "add", "-q", "--detach", "../wt/build"]);
+        let at = around.0.display();
+        let calls = [
+            format!(r#"{{"command":"cd {at}/app && git status; ls {at}/others/three"}}"#),
+            format!(r#"{{"path":"{at}/wt/one/src/new.ts"}}"#),
+            format!(r#"{{"command":"W={at}/wt/two\\ncd \\"$W\\"; ls {at}/wt/build"}}"#),
+            r#"{"command":"cat ~/wt/two/a; x=$HOME/wt/two; curl https://a.b/wt/one"}"#.into(),
+        ];
+        let calls = calls.map(|input| json!({ "tool": { "input": input } }));
+        let found = named_worktrees(&calls, &around.0, &around.0.join("others"));
+        assert_eq!(found, [around.0.join("wt/two"), around.0.join("wt/one")]);
     }
 
     #[test]

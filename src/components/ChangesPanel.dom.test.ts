@@ -15,7 +15,7 @@ let host: HTMLDivElement;
 let root: Root;
 const show = (threadId: string) => flushSync(() => root.render(createElement(ChangesPanel, { bot: { id: "bot", threadId, messages: [] } as unknown as Bot })));
 const press = (name: string) => flushSync(() => [...host.querySelectorAll("button")].find((button) => (button.getAttribute("aria-label") ?? button.textContent)!.includes(name))!.click());
-const repo = { path: "/w/app", name: "app", branch: "feat/x", against: "origin/main", merged: false, more: 2, files: [{ path: "src/a.ts", state: "changed", added: 3, removed: 1 }, { path: "b.png", state: "added", added: null, removed: null }] };
+const repo = { path: "/w/app", name: "app", branch: "feat/x", against: "origin/main", merged: false, more: 2, hidden: 741, files: [{ path: "src/a.ts", state: "changed", added: 3, removed: 1 }, { path: "b.png", state: "added", added: null, removed: null }] };
 
 beforeEach(() => {
   api.mockReset();
@@ -33,6 +33,7 @@ it("reads the changes when it opens and when asked, and a file's lines when that
   await vi.waitFor(() => expect(host.textContent).toContain("a.ts"));
   expect(host.textContent).toContain("Files different from origin/main: 4");
   expect(host.textContent).toContain("+3 −1");
+  expect(host.textContent).toContain("New files in hidden folders, left out: 741");
   expect(api).toHaveBeenCalledTimes(1);
   api.mockResolvedValueOnce({ patch: "diff --git a/x b/x\n@@ -1,2 +7,2 @@ fn\n same\n-old\n+new\n", whole: false });
   press("a.ts");
@@ -68,7 +69,7 @@ it("writes the request in the message box, once and before what is there, and se
 it("says why there is nothing to show", async () => {
   api.mockResolvedValueOnce({ repos: [], checkouts: 0 });
   show("t1");
-  await vi.waitFor(() => expect(host.textContent).toContain("No Git repository"));
+  await vi.waitFor(() => expect(host.textContent).toContain("has not worked in a Git repository"));
   api.mockResolvedValueOnce({ repos: [], checkouts: 2 });
   show("t2");
   await vi.waitFor(() => expect(host.textContent).toContain("Nothing has changed"));
