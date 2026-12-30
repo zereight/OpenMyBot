@@ -252,12 +252,14 @@ impl Server {
         }
         plan.launch.thinking = Some("off");
         let instance = plan.instance.clone();
-        let sources = self.way_sources(&record, &instance)?;
+        let mut sources = self.way_sources(&record, &instance)?;
+        let read = sources.digest();
+        sources.redact(&plan.held);
         let question = question(&record, &sources, &context, live.is_some());
         let mut shown = json!({
             "threadId": Some(asked).filter(|asked| !asked.is_empty()),
             "instance": instance,
-            "read": sources.digest(),
+            "read": read,
         });
 
         let before = self.ways.all().insert(bot.to_owned(), State::Drawing);

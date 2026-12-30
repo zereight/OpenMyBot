@@ -1,5 +1,5 @@
 //! What a bot's way of working is drawn from: its instructions, the skills they name, and the notes (.md) these name by
-//! path. Security: a note is read only from the bot's own workspace or the folder of the skill that names it.
+//! path. Security: a note is read only from the bot's own workspace, the folder it works in, or the folder of the file that names it.
 
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -9,6 +9,7 @@ use regress::Regex;
 use serde_json::Value;
 
 use crate::engine::digest;
+use crate::held::Held;
 use crate::skills;
 
 const FILES: usize = 8;
@@ -36,9 +37,10 @@ pub struct Sources(pub Vec<Source>);
 impl Sources {
     pub fn read(data: &Path, bot: &Value, library: bool, home: Option<&Path>) -> Self {
         let soul = bot["soul"].as_str().unwrap_or_default().to_owned();
-        let workspace = data
-            .join("workspaces")
-            .join(bot["id"].as_str().unwrap_or_default());
+        let id = bot["id"].as_str().unwrap_or_default();
+        let mut own = vec![data.join("workspaces").join(id)];
+        let cwd = bot["cwd"].as_str().map(PathBuf::from);
+        own.extend(cwd.filter(|cwd| cwd.is_absolute()));
         let mut names: Vec<String> = Vec::new();
         for found in NAMED.find_iter(&soul) {
             let name = found.group(1).or(found.group(2)).expect("one of the two");
@@ -50,7 +52,7 @@ impl Sources {
         let skills = skills::files(data, bot, library, home, &names);
         let skills = names.iter().filter_map(|name| skills.get(name));
         let mut waiting: Vec<PathBuf> = skills.map(PathBuf::from).collect();
-        waiting.extend(notes(&soul, &workspace, &workspace, home));
+        waiting.extend(notes(&soul, &own, home));
 
         let mut left = BYTES;
         let mut seen: Vec<PathBuf> = Vec::new();
@@ -70,7 +72,9 @@ impl Sources {
                 let text = String::from_utf8_lossy(&bytes).into_owned();
                 let folder = path.parent().unwrap_or(&path);
                 if !last {
-                    waiting.extend(notes(&text, folder, &workspace, home));
+                    let mut near = vec![folder.to_owned()];
+                    near.extend(own.iter().cloned());
+                    waiting.extend(notes(&text, &near, home));
                 }
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 let file = match name.as_ref() {
@@ -119,27 +123,38 @@ impl Sources {
         text
     }
 
+    pub fn redact(&mut self, held: &Held) {
+        for source in &mut self.0 {
+            source.text = held.redact(&source.text);
+        }
+    }
+
     pub fn digest(&self) -> String {
         let all = self.0.iter().map(|one| digest(&one.text));
         digest(all.collect::<String>())
     }
 }
 
-fn notes(text: &str, folder: &Path, workspace: &Path, home: Option<&Path>) -> Vec<PathBuf> {
+/// The files `text` names, each from the first of `folders` that has it.
+fn notes(text: &str, folders: &[PathBuf], home: Option<&Path>) -> Vec<PathBuf> {
     let real = |path: &Path| std::fs::canonicalize(path).ok();
-    let roots: Vec<PathBuf> = [folder, workspace].into_iter().filter_map(real).collect();
+    let roots: Vec<PathBuf> = folders.iter().filter_map(|folder| real(folder)).collect();
+    let allowed = |path: PathBuf| {
+        let path = real(&path)?;
+        roots
+            .iter()
+            .any(|root| path.starts_with(root))
+            .then_some(path)
+    };
     NOTE.find_iter(text)
         .filter_map(|found| {
             let named = &text[found.range()];
-            let path = match named.strip_prefix("~/") {
-                Some(rest) => home?.join(rest),
-                None => folder.join(named),
-            };
-            let path = real(&path)?;
-            roots
-                .iter()
-                .any(|root| path.starts_with(root))
-                .then_some(path)
+            match named.strip_prefix("~/") {
+                Some(rest) => allowed(home?.join(rest)),
+                None => folders
+                    .iter()
+                    .find_map(|folder| allowed(folder.join(named))),
+            }
         })
         .collect()
 }
@@ -182,5 +197,21 @@ mod tests {
             before
         );
         fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn notes_in_the_folder_the_bot_works_in_are_read_and_credentials_are_masked() {
+        let root = std::env::temp_dir().join(format!("omb-way-{}", uuid()));
+        let work = root.join("work");
+        fs::create_dir_all(&work).unwrap();
+        let token = format!("ghp_{}", "a1B2".repeat(9));
+        fs::write(work.join("GUIDE.md"), format!("1. use {token}")).unwrap();
+        let bot = json!({ "id": "b", "soul": "GUIDE.md를 따른다", "cwd": work });
+        let mut read = Sources::read(&root, &bot, false, None);
+        assert!(read.numbered().contains(&token));
+        read.redact(&Held::default());
+        assert!(read.numbered().contains("2 | 1. use "));
+        assert!(!read.numbered().contains(&token));
+        fs::remove_dir_all(root).unwrap();
     }
 }
