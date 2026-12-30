@@ -3,7 +3,7 @@
 //! `config.json` holds, and no key it holds is read out.
 
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -11,6 +11,7 @@ use hyper::StatusCode;
 use serde_json::{Map, Value, json};
 
 use crate::browser::Browser;
+use crate::pi_models;
 use crate::programs;
 use crate::reply::{self, Reply};
 use crate::stored;
@@ -179,17 +180,18 @@ fn version(cli: &str, environment: Option<&Map<String, Value>>) -> Option<String
     Some(said.trim().to_owned()).filter(|said| !said.is_empty())
 }
 
-pub fn models(data: &Path, instance: &str) -> Value {
+/// Where an engine's list is kept, unless its name cannot name a file.
+pub fn models_file(instance: &str) -> Option<String> {
     let plain = !instance.is_empty()
         && instance
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c));
-    let cache: PathBuf = data
-        .join("providers/engine-models")
-        .join(format!("{instance}.json"));
-    let read = plain
-        .then(|| std::fs::read_to_string(cache).ok())
-        .flatten()
+    plain.then(|| format!("providers/engine-models/{instance}.json"))
+}
+
+pub fn models(data: &Path, instance: &str) -> Value {
+    let read = models_file(instance)
+        .and_then(|file| std::fs::read_to_string(data.join(file)).ok())
         .and_then(|text| stored::lossy::<Value>(&text).ok());
     match read {
         Some(list) if list["default"].is_string() && list["options"].is_array() => {
@@ -232,12 +234,13 @@ pub fn offer(data: &Path, instance: &str, model: &str) -> Offer {
     }
 }
 
+pub fn cli(entry: &Value) -> &str {
+    let named = entry["config"]["cli"].as_str().map(str::trim);
+    named.filter(|cli| !cli.is_empty()).unwrap_or("pi")
+}
+
 fn instance(data: &Path, browser: bool, id: &str, entry: &Value) -> Value {
-    let cli = entry["config"]["cli"]
-        .as_str()
-        .map(str::trim)
-        .filter(|cli| !cli.is_empty());
-    let run = cli.unwrap_or("pi");
+    let run = cli(entry);
     let snapshot = match version(run, entry["environment"].as_object()) {
         Some(version) => json!({ "state": "available", "version": version, "authenticated": true }),
         None => json!({
@@ -290,7 +293,13 @@ fn instance(data: &Path, browser: bool, id: &str, entry: &Value) -> Value {
     out
 }
 
-pub fn instances(data: &Path, browser: &Browser) -> Reply {
+pub fn refresh_models(data: &Path, id: &str) -> Result<(), String> {
+    let config = config_file(data)?;
+    pi_models::refresh(data, id, &config["instances"][id])
+}
+
+/// `own`: this server may keep the lists it reads.
+pub fn instances(data: &Path, browser: &Browser, own: bool) -> Reply {
     if let Some(why) = managed(data) {
         return reply::error(StatusCode::NOT_IMPLEMENTED, why);
     }
@@ -311,7 +320,12 @@ pub fn instances(data: &Path, browser: &Browser) -> Reply {
     let shown: Vec<Value> = entries
         .iter()
         .filter(|(_, entry)| entry["driver"] == "piAgent" && entry["hidden"] != true)
-        .map(|(id, entry)| instance(data, browser, id, entry))
+        .map(|(id, entry)| {
+            if own && entry["enabled"] != false {
+                pi_models::keep(data, id, entry);
+            }
+            instance(data, browser, id, entry)
+        })
         .collect();
     reply::json(
         StatusCode::OK,

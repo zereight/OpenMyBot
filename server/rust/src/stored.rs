@@ -48,7 +48,7 @@ pub fn write(data: &Path, name: &str, text: &str) -> Result<(), Error> {
 }
 
 /// The one layout this server reads: conversations listed in bots.json and groups.json (server/data-format.ts).
-const FORMAT: u32 = 2;
+pub const FORMAT: u32 = 2;
 
 pub fn check_format(data: &Path) -> Result<(), String> {
     #[derive(Deserialize)]

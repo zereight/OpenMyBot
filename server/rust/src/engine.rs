@@ -2,7 +2,7 @@
 
 use std::fs::{self, DirBuilder, File};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, symlink};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -15,7 +15,8 @@ use sha2::{Digest, Sha256};
 
 use crate::agents;
 use crate::limits::Limits;
-use crate::programs;
+use crate::messages::Error;
+use crate::{programs, stored};
 
 /// What a server's child is given of its own environment. Security: an allow-list, so no key in the server's
 /// environment reaches pi's shell.
@@ -192,14 +193,11 @@ pub fn agent_dir(
     data: &Path,
     instance: &str,
     environment: &[(String, String)],
-) -> Result<Option<PathBuf>, &'static str> {
+) -> Result<Option<PathBuf>, String> {
     let own = data
         .join("providers/pi-own")
         .join(digest(instance))
         .join("agent");
-    if own.is_dir() {
-        return Ok(Some(own));
-    }
     let given = |name: &str| {
         let set = environment.iter().find(|(key, _)| key == name);
         set.map(|(_, value)| value.clone())
@@ -208,11 +206,108 @@ pub fn agent_dir(
     let person = given("PI_CODING_AGENT_DIR").map(PathBuf::from);
     let person = person.or_else(|| Some(PathBuf::from(given("HOME")?).join(".pi/agent")));
     match person {
-        Some(person) if person.exists() => Err(
-            "the Node server has not made this Pi instance's own agent folder yet; send one message there first",
-        ),
+        Some(person) if person.exists() => {
+            let _one = AGENT_DIR.lock().unwrap_or_else(PoisonError::into_inner);
+            if !own.is_dir() {
+                own_agent_dir(&person, &own).map_err(|error| {
+                    format!("Pi's own folder for the bots could not be made: {error}")
+                })?;
+            } else if let Err(error) = follow(&person, &own) {
+                eprintln!("omb-server: Pi's own folder could not follow the person's: {error}");
+            }
+            Ok(Some(own))
+        }
+        _ if own.is_dir() => Ok(Some(own)),
         _ => Ok(None),
     }
+}
+
+static AGENT_DIR: Mutex<()> = Mutex::new(());
+
+/// What of the person's settings.json chooses a model and how Pi reaches it.
+const SETTINGS_KEPT: [&str; 9] = [
+    "defaultProvider",
+    "defaultModel",
+    "defaultThinkingLevel",
+    "transport",
+    "retry",
+    "httpProxy",
+    "httpIdleTimeoutMs",
+    "websocketConnectTimeoutMs",
+    "shellPath",
+];
+
+/// Security: a bot's Pi gets the person's sign-in, providers and model settings, and none of their extensions, skills,
+/// instructions, MCP servers or project trust. The sign-in is linked even before there is one, so one made later counts.
+fn own_agent_dir(person: &Path, own: &Path) -> Result<(), Error> {
+    let person = std::path::absolute(person)?;
+    let draft = own.with_file_name(format!("agent.{}.tmp", uuid()));
+    private_dir(&draft)?;
+    let made = (|| {
+        symlink(person.join("auth.json"), draft.join("auth.json"))?;
+        if person.join("bin").is_dir() {
+            symlink(person.join("bin"), draft.join("bin"))?;
+        }
+        follow(&person, &draft)?;
+        fs::rename(&draft, own)?;
+        Ok(())
+    })();
+    if made.is_err() {
+        let _ = fs::remove_dir_all(&draft);
+    }
+    made
+}
+
+/// Copies the person's models.json and model settings when they changed since the last copy. What Pi or the Node server
+/// added to the copies meanwhile stays until then (`seeded` in server/drivers/pi-agent-dir.ts).
+fn follow(person: &Path, own: &Path) -> Result<(), Error> {
+    let read = |name: &str| fs::read_to_string(person.join(name)).ok();
+    let settings = read("settings.json").and_then(|text| {
+        let settings: Map<String, Value> = serde_json::from_str(&text).ok()?;
+        let kept = SETTINGS_KEPT.iter();
+        let kept = kept.filter_map(|name| Some((*name, settings.get(*name)?)));
+        let kept: Value = kept
+            .map(|(name, value)| (name.to_owned(), value.clone()))
+            .collect();
+        Some(format!("{kept:#}\n"))
+    });
+    for (name, text) in [
+        ("models.json", read("models.json")),
+        ("settings.json", settings),
+    ] {
+        let mark = format!(".{name}.from");
+        let hash = text.as_ref().map(digest);
+        if fs::read_to_string(own.join(&mark)).ok() == hash {
+            continue;
+        }
+        if let (Some(text), Some(hash)) = (text, hash) {
+            stored::write(own, name, &text)?;
+            stored::write(own, &mark, &hash)?;
+        } else {
+            let _ = fs::remove_file(own.join(name));
+            let _ = fs::remove_file(own.join(mark));
+        }
+    }
+    Ok(())
+}
+
+/// Pi with a bot's environment and nothing of the server's.
+pub fn command(cli: &str, environment: &[(String, String)], agent_dir: Option<&Path>) -> Command {
+    let passed = PASSED
+        .iter()
+        .filter_map(|name| Some((*name, std::env::var_os(name)?)));
+    let mut command = Command::new(cli);
+    command
+        .env_clear()
+        .envs(passed)
+        .envs(environment.iter().map(|(name, value)| (name, value)));
+    if !environment.iter().any(|(name, _)| name == "PATH") {
+        command.env("PATH", programs::path());
+    }
+    if let Some(dir) = agent_dir {
+        command.env("PI_CODING_AGENT_DIR", dir);
+    }
+    command
 }
 
 impl Launch {
@@ -272,7 +367,7 @@ impl Launch {
             .open(&servers)
             .and_then(|mut file| file.write_all(Value::from(config).to_string().as_bytes()))
             .map_err(failed)?;
-        let mut command = Command::new(&self.cli);
+        let mut command = command(&self.cli, &self.environment, self.agent_dir.as_deref());
         command
             .args(["--mode", "rpc", "--session-dir"])
             .arg(&self.session_dir);
@@ -288,20 +383,7 @@ impl Launch {
             .arg("--append-system-prompt")
             .arg(&system)
             .current_dir(&self.cwd)
-            .env_clear()
-            .envs(
-                PASSED
-                    .iter()
-                    .filter_map(|name| Some((*name, std::env::var_os(name)?))),
-            )
-            .envs(self.environment.iter().map(|(name, value)| (name, value)))
             .env("OMB_MCP_CONFIG", &servers);
-        if !self.environment.iter().any(|(name, _)| name == "PATH") {
-            command.env("PATH", programs::path());
-        }
-        if let Some(dir) = &self.agent_dir {
-            command.env("PI_CODING_AGENT_DIR", dir);
-        }
         let errors = File::create(private.join("stderr.log")).map_err(failed)?;
         let mut child = command
             .stdin(Stdio::piped())
@@ -613,11 +695,44 @@ mod tests {
     fn the_persons_own_pi_folder_is_never_loaded() {
         let person = std::env::temp_dir().join(format!("omb-person-{}", uuid()));
         private_dir(&person).unwrap();
-        std::fs::write(person.join("mcp.json"), "{}").unwrap();
+        for name in ["mcp.json", "AGENTS.md", "models.json"] {
+            std::fs::write(person.join(name), "{}").unwrap();
+        }
+        let settings = r#"{"defaultModel":"m","packages":["x"]}"#;
+        std::fs::write(person.join("settings.json"), settings).unwrap();
         let set = [(
             "PI_CODING_AGENT_DIR".to_owned(),
             person.to_string_lossy().into_owned(),
         )];
+        let data = person.join("data");
+        let own = agent_dir(&data, "pi", &set).unwrap().unwrap();
+        assert!(own.starts_with(&data));
+        let mut names: Vec<_> = fs::read_dir(&own)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        names.sort();
+        let copied = [".models.json.from", ".settings.json.from", "auth.json"];
+        assert_eq!(
+            names,
+            [&copied[..], &["models.json", "settings.json"]].concat()
+        );
+        let settings = fs::read_to_string(own.join("settings.json")).unwrap();
+        assert_eq!(settings, "{\n  \"defaultModel\": \"m\"\n}\n");
+        fs::write(own.join("models.json"), "pi's own").unwrap();
+        agent_dir(&data, "pi", &set).unwrap();
+        assert_eq!(
+            fs::read_to_string(own.join("models.json")).unwrap(),
+            "pi's own"
+        );
+        fs::write(person.join("models.json"), "changed").unwrap();
+        agent_dir(&data, "pi", &set).unwrap();
+        assert_eq!(
+            fs::read_to_string(own.join("models.json")).unwrap(),
+            "changed"
+        );
+        std::fs::write(person.join("auth.json"), "later").unwrap();
+        assert_eq!(fs::read_to_string(own.join("auth.json")).unwrap(), "later");
         assert!(agent_dir(Path::new("/nowhere"), "pi", &set).is_err());
         std::fs::remove_dir_all(person).unwrap();
     }

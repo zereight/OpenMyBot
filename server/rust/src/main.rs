@@ -18,6 +18,7 @@ mod engine;
 mod envelope;
 mod events;
 mod fields;
+mod first_start;
 mod followups;
 mod goals;
 mod held;
@@ -43,6 +44,7 @@ mod pages;
 mod passed_files;
 mod peer;
 mod pi_app;
+mod pi_models;
 mod programs;
 mod progress;
 mod prompt;
@@ -107,14 +109,15 @@ use crate::webhooks::Webhooks;
 
 const HELP: &str = "Usage: omb-server --data <folder> --port <number> --pages <folder> [--own] [--pi-extension <file>] [--browser <file>] [--gate <file>] [--window-token-stdin]
 
-Answers the routes ported so far on 127.0.0.1 from an OpenMyBot data folder that the Node server has opened.
+Answers the routes ported so far on 127.0.0.1 from an OpenMyBot data folder.
 Any other route answers 501.
 
   --data <folder>   The data folder (what OMB_DATA_DIR names for the Node server).
   --port <number>   The port to listen on.
   --pages <folder>  The built app (dist in a checkout).
-  --own             Take the folder's lease, as the Node server does, and answer the ported writes. Refused while
-                    another server has it. Without this nothing in the folder changes.
+  --own             Take the folder's lease, as the Node server does, and answer the ported writes; a folder that
+                    is not there yet or is empty is made ready. Refused while another server has it. Without this
+                    nothing in the folder changes.
   --pi-extension <file>
                     The extension every Pi turn loads (server/drivers/pi-mcp-extension.ts in a checkout). Without
                     it no turn runs.
@@ -320,10 +323,16 @@ async fn take_events(server: Arc<Server>, app: u16) {
 
 /// The lease outlasts the runtime, which is dropped only when every write and turn that began is done.
 fn run(arguments: &Arguments) -> Result<(), String> {
+    if arguments.own {
+        first_start::folder(&arguments.data)?;
+    }
     let lease = arguments
         .own
         .then(|| Lease::take(&arguments.data))
         .transpose()?;
+    if arguments.own {
+        first_start::fill(&arguments.data)?;
+    }
     let served = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
