@@ -3,6 +3,7 @@ import { useRef } from "react";
 
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
+import { useFeature } from "@/lib/use-feature";
 import type { SidebarDensity } from "@/lib/sidebar-preferences";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
 
@@ -34,6 +35,7 @@ function SimpleSkillsButton() {
   const active = useStoreSelector((state) => state.activeView === "skills");
   const dispatch = useStoreDispatch();
   const label = t("sidebar.nav.skills");
+  if (!useFeature("skillFinder")) return null;
   return (
     <button
       type="button"

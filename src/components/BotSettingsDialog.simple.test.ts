@@ -931,7 +931,7 @@ describe("the Details tab", () => {
   it("leaves this thread's actions to the panel's ⋯ menu, Find first and before Publish, Copy and Download, with Bot settings left to the gear", () => {
     const rendered = draw(capture(() => PanelMoreMenu({ bot: makeBot(), className: "" })).nodes[0]!);
     const items = rendered.nodes[0]!.props.items as Array<{ key: string; label: string; separatorBefore?: boolean; onSelect: () => void }>;
-    expect(items.map((item) => item.key)).toEqual(["find", "start-fresh", "activity", "inspector", "publish", "copy", "download"]);
+    expect(items.map((item) => item.key)).toEqual(["find", "side-chat", "start-fresh", "activity", "inspector", "publish", "copy", "download"]);
     expect(items.filter((item) => item.separatorBefore).map((item) => item.key)).toEqual(["publish"]);
     const run = (key: string) => items.find((item) => item.key === key)!.onSelect();
     run("activity");
@@ -956,7 +956,7 @@ describe("the Bot settings page", () => {
     expect(rendered.nodes.filter((node) => node.type === SettingsGroup).map((node) => node.props.label))
       .toEqual(["How Scout works", "What it works with", "Permissions", "Manage bot"]);
     expect(ofType(rendered, BotKeeps)).toBeDefined();
-    const order = ['data-panel-edit="soul"', 'data-panel-row="model"', 'data-panel-row="voice"', 'data-panel-page="memory"', 'data-panel-page="skills"',
+    const order = ['data-panel-edit="soul"', 'data-panel-row="way"', 'data-panel-row="model"', 'data-panel-row="voice"', 'data-panel-page="memory"', 'data-panel-page="skills"',
       'data-panel-page="folder"', 'data-panel-row="where"', 'data-panel-page="apps"', 'data-panel-row="access"', 'data-panel-row="check-work"', 'data-panel-row="advanced"',
       'data-panel-row="connect"', 'data-panel-row="default-bot-hide"']
       .map((marker) => rendered.html.indexOf(marker));

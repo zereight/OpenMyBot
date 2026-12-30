@@ -1,0 +1,83 @@
+// @vitest-environment happy-dom
+import { createElement } from "react";
+import { flushSync } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+const api = vi.hoisted(() => vi.fn());
+vi.mock("@/state/api", () => ({ api }));
+vi.mock("./BesidePanel", () => ({ BesidePanel: ({ note, actions, children }: { note: string; actions: unknown; children: unknown }) => createElement("aside", null, note, actions as never, children as never) }));
+import { ChangesPanel, patchLines } from "./ChangesPanel";
+import { getDraft, setDraft } from "@/lib/drafts";
+import type { Bot } from "@/state/store";
+
+let host: HTMLDivElement;
+let root: Root;
+const show = (threadId: string) => flushSync(() => root.render(createElement(ChangesPanel, { bot: { id: "bot", threadId, messages: [] } as unknown as Bot })));
+const press = (name: string) => flushSync(() => [...host.querySelectorAll("button")].find((button) => (button.getAttribute("aria-label") ?? button.textContent)!.includes(name))!.click());
+const repo = { path: "/w/app", name: "app", branch: "feat/x", against: "origin/main", merged: false, more: 2, hidden: 741, files: [{ path: "src/a.ts", state: "changed", added: 3, removed: 1 }, { path: "b.png", state: "added", added: null, removed: null }] };
+
+beforeEach(() => {
+  api.mockReset();
+  host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+});
+afterEach(() => {
+  flushSync(() => root.unmount());
+  host.remove();
+});
+
+it("reads the changes when it opens and when asked, and a file's lines when that file opens", async () => {
+  api.mockResolvedValue({ repos: [repo], checkouts: 1 });
+  show("t1");
+  await vi.waitFor(() => expect(host.textContent).toContain("a.ts"));
+  expect(host.textContent).toContain("Files different from origin/main: 4");
+  expect(host.textContent).toContain("+3 −1");
+  expect(host.textContent).toContain("New files in hidden folders, left out: 741");
+  expect(api).toHaveBeenCalledTimes(1);
+  api.mockResolvedValueOnce({ patch: "diff --git a/x b/x\n@@ -1,2 +7,2 @@ fn\n same\n-old\n+new\n", whole: false });
+  press("a.ts");
+  await vi.waitFor(() => expect(host.querySelector('[data-line="added"]')?.textContent).toBe("+new"));
+  expect(api.mock.calls[1]![0]).toBe("/api/threads/t1/changes/file?repo=%2Fw%2Fapp&path=src%2Fa.ts");
+  expect(host.textContent).toContain("Line 7");
+  expect(host.textContent).toContain("Only the start is shown");
+  api.mockRejectedValueOnce(new Error("down"));
+  press("Read again");
+  await vi.waitFor(() => expect(host.querySelector('[role="alert"]')).not.toBeNull());
+  expect(host.textContent).toContain("a.ts");
+});
+
+it("writes the request in the message box, once and before what is there, and sends nothing", async () => {
+  api.mockResolvedValue({ repos: [repo, { ...repo, path: "/w/two", branch: "main" }, { ...repo, path: "/w/three", against: null }, { ...repo, path: "/w/four", merged: true }], checkouts: 4 });
+  show("t3");
+  await vi.waitFor(() => expect(host.querySelectorAll("section")).toHaveLength(4));
+  const ask = (at: number) => [...host.querySelectorAll("section")[at]!.querySelectorAll("button")].find((button) => button.textContent!.includes("Ask for a pull request"));
+  const draft = () => getDraft(localStorage, "bot:bot:t3");
+  setDraft(localStorage, "bot:bot:t3", "mine");
+  ask(0)!.click();
+  ask(0)!.click();
+  expect(draft()).toMatch(/^In \/w\/app, commit the changes on the branch feat\/x and open a pull request into origin\/main\.[^\n]*\n\nmine$/);
+  setDraft(localStorage, "bot:bot:t3", "");
+  ask(1)!.click();
+  expect(draft()).toContain("In /w/two, move the changes to a new branch");
+  expect(ask(2)).toBeUndefined();
+  expect(ask(3)).toBeUndefined();
+  expect(host.textContent).toContain("Merged into origin/main. Files it changed: 4");
+  expect(api).toHaveBeenCalledTimes(1);
+});
+
+it("says why there is nothing to show", async () => {
+  api.mockResolvedValueOnce({ repos: [], checkouts: 0 });
+  show("t1");
+  await vi.waitFor(() => expect(host.textContent).toContain("has not worked in a Git repository"));
+  api.mockResolvedValueOnce({ repos: [], checkouts: 2 });
+  show("t2");
+  await vi.waitFor(() => expect(host.textContent).toContain("Nothing has changed"));
+});
+
+it("keeps lines that look like a patch's own marks, and drops its notes", () => {
+  expect(patchLines("--- a/x\n+++ b/x\n@@ -1 +1,2 @@\n--- old\n+++ new\n\\ No newline at end of file\n")).toEqual([
+    { kind: "hunk", text: "1" }, { kind: "removed", text: "-- old" }, { kind: "added", text: "++ new" },
+  ]);
+  expect(patchLines("Binary files a/x and b/x differ\n")).toEqual([]);
+});

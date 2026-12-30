@@ -4,7 +4,7 @@ const api = vi.hoisted(() => vi.fn());
 vi.mock("./api", () => ({ api }));
 
 import {
-  askSideQuestion, currentSideQuestion, dismissSideQuestion, forkSideQuestion, openSideQuestion, resetSideQuestion,
+  askSideQuestion, currentSideQuestion, dismissSideQuestion, forkSideQuestion, openSideQuestion, resetSideQuestion, sideExchangeText,
 } from "./side-question";
 
 const target = { botId: "bot-1", threadId: "thread-1" };
@@ -153,5 +153,31 @@ describe("the /btw side conversation", () => {
     api.mockResolvedValueOnce({ sideId: "side-1", text: "Two" });
     await askSideQuestion(target, "Second");
     expect(currentSideQuestion()?.turns.map((turn) => turn.text)).toEqual(["First", "One", "Second", "Two"]);
+  });
+
+  it("asks about the picked words once, keeps them through a retry, and hands an exchange over with them", async () => {
+    openSideQuestion(target, "line one\nline two");
+    api.mockRejectedValueOnce(new Error("down"));
+    await askSideQuestion(target, "What is this?");
+    expect(currentSideQuestion()).toMatchObject({ turns: [{ text: "What is this?", quote: "line one\nline two" }] });
+    expect(currentSideQuestion()!.quote).toBeUndefined();
+    api.mockResolvedValueOnce({ sideId: "side-1", text: "A list." });
+    await askSideQuestion(target, currentSideQuestion()!.error!.retry!);
+    const text = "What is this?\n\n> line one\n> line two";
+    expect(calls().map(([, , body]) => body.text)).toEqual([text, text]);
+    expect(sideExchangeText(currentSideQuestion()!.turns, 1)).toBe("From a side chat about this conversation:\n\n> line one\n> line two\n\nQuestion: What is this?\n\nAnswer: A list.");
+    api.mockResolvedValueOnce({ sideId: "side-1", text: "Yes." });
+    await askSideQuestion(target, "Sure?");
+    expect(calls().at(-1)![2].text).toBe("Sure?");
+  });
+
+  it("asks a failed question again about newly picked words when they differ", async () => {
+    openSideQuestion(target, "old");
+    api.mockRejectedValueOnce(new Error("down"));
+    await askSideQuestion(target, "What is this?");
+    openSideQuestion(target, "new");
+    api.mockResolvedValueOnce({ sideId: "side-1", text: "New." });
+    await askSideQuestion(target, "What is this?");
+    expect(currentSideQuestion()?.turns).toEqual([{ role: "user", text: "What is this?", quote: "new" }, { role: "bot", text: "New." }]);
   });
 });

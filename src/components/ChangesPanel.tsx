@@ -1,0 +1,190 @@
+import { ChevronRight, GitBranch, GitPullRequest, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { cn } from "@/lib/cn";
+import { formatTime } from "@/lib/clock-time";
+import { leadComposerDraft } from "@/lib/drafts";
+import { t } from "@/lib/i18n";
+import { api } from "@/state/api";
+import { currentTaskBot, type Bot } from "@/state/store";
+import { isNewChatThread } from "@/state/new-chat";
+import { BesidePanel } from "./BesidePanel";
+
+interface ChangedFile {
+  path: string;
+  state: "added" | "deleted" | "changed";
+  /** Lines; null for a file that is not text. */
+  added: number | null;
+  removed: number | null;
+}
+
+interface ChangedRepo {
+  path: string;
+  name: string;
+  /** null while no branch is checked out. */
+  branch: string | null;
+  /** The branch the changes are counted from; null for the last commit. */
+  against: string | null;
+  /** All of it is in that branch by now: the files are what it brought there. */
+  merged: boolean;
+  files: ChangedFile[];
+  /** Files past the ones listed. */
+  more: number;
+  /** New files left out: in hidden folders git tracks nothing of. */
+  hidden: number;
+}
+
+interface Changes {
+  repos: ChangedRepo[];
+  checkouts: number;
+}
+
+/** Beside a bot's chat: what its checkouts changed. Read when it opens and when asked, by git alone. */
+export function ChangesPanel({ bot: profile }: { bot: Bot }) {
+  const { id, threadId } = currentTaskBot(profile);
+  return <ThreadChanges key={threadId} botId={id} threadId={threadId} />;
+}
+
+function ThreadChanges({ botId, threadId }: { botId: string; threadId: string }) {
+  const fresh = isNewChatThread(threadId);
+  const [read, setRead] = useState<{ changes: Changes; at: number } | null>(null);
+  const [reading, setReading] = useState(!fresh);
+  const [failed, setFailed] = useState(false);
+  const refresh = useCallback(async () => {
+    setReading(true);
+    try {
+      const changes = await api<Changes>(`/api/threads/${threadId}/changes`);
+      setRead({ changes, at: Date.now() });
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    } finally {
+      setReading(false);
+    }
+  }, [threadId]);
+  useEffect(() => { if (!fresh) void refresh(); }, [fresh, refresh]);
+  const repos = read?.changes.repos ?? [];
+  const empty = fresh || read?.changes.checkouts === 0 ? "changedFiles.noRepo" : read ? "changedFiles.none" : "changedFiles.reading";
+  return (
+    <BesidePanel title={t("changedFiles.title")} closeLabel={t("changedFiles.close")} data-changes=""
+      note={read ? t("sideChat.asOf", { time: formatTime(read.at) }) : t("changedFiles.note")}
+      actions={
+        <button type="button" className="ui-icon-button shrink-0" aria-label={t("changedFiles.refresh")} title={t("changedFiles.refresh")}
+          disabled={reading || fresh} aria-busy={reading} onClick={() => void refresh()}>
+          <RefreshCw size={16} aria-hidden="true" className={cn(reading && "animate-spin motion-reduce:animate-none")} />
+        </button>
+      }>
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 pb-3 text-[13px] leading-[18px]">
+        {failed && <p role="alert" className="text-danger">{t("changedFiles.failed")}</p>}
+        {repos.length === 0 && !(failed && !read) && <p role="status" className="text-ink-secondary">{t(empty)}</p>}
+        {read && repos.map((repo) => <Repo key={repo.path} botId={botId} threadId={threadId} repo={repo} at={read.at} />)}
+      </div>
+    </BesidePanel>
+  );
+}
+
+function Repo({ botId, threadId, repo, at }: { botId: string; threadId: string; repo: ChangedRepo; at: number }) {
+  const count = repo.files.length + repo.more;
+  return (
+    <section aria-label={repo.name} data-changed-repo={repo.name}>
+      <h3 dir="auto" title={repo.path} className="truncate font-medium text-ink">{repo.name}</h3>
+      <p className="flex items-center gap-1 text-[12px] leading-4 text-ink-secondary">
+        <GitBranch size={12} aria-hidden="true" className="shrink-0" />
+        <span dir="auto" title={repo.branch ?? undefined} className="min-w-0 truncate">{repo.branch ?? t("changedFiles.noBranch")}</span>
+      </p>
+      <p className="pb-1.5 text-[12px] leading-4 text-ink-tertiary">
+        {repo.against ? t(repo.merged ? "changedFiles.merged" : "changedFiles.against", { count, branch: repo.against }) : t("changedFiles.sinceCommit", { count })}
+      </p>
+      <ul className="overflow-hidden rounded-xl bg-card">
+        {repo.files.map((file) => <FileRow key={file.path} threadId={threadId} repo={repo.path} file={file} at={at} />)}
+      </ul>
+      {repo.more > 0 && <p className="pt-1.5 text-[12px] leading-4 text-ink-tertiary">{t("changedFiles.more", { count: repo.more })}</p>}
+      {repo.hidden > 0 && <p className="pt-1.5 text-[12px] leading-4 text-ink-tertiary">{t("changedFiles.hidden", { count: repo.hidden })}</p>}
+      {repo.against && !repo.merged && (
+        <button type="button" className="ui-button ui-button-sm mt-2"
+          onClick={() => {
+            leadComposerDraft(`bot:${botId}:${threadId}`, pullRequestAsk(repo.path, repo.branch, repo.against!));
+            document.querySelector<HTMLTextAreaElement>('main [data-tour="composer"] textarea')?.focus();
+          }}>
+          <GitPullRequest size={14} aria-hidden="true" />{t("changedFiles.ask")}
+        </button>
+      )}
+    </section>
+  );
+}
+
+/** What the person sends the bot, which commits by its own rules: the app itself changes nothing in a checkout. */
+function pullRequestAsk(path: string, branch: string | null, against: string): string {
+  return branch === null || `origin/${branch}` === against
+    ? t("changedFiles.askNewBranch", { path, against })
+    : t("changedFiles.askBranch", { path, branch, against });
+}
+
+function FileRow({ threadId, repo, file, at }: { threadId: string; repo: string; file: ChangedFile; at: number }) {
+  const [open, setOpen] = useState(false);
+  const cut = file.path.lastIndexOf("/") + 1;
+  return (
+    <li data-changed-file={file.path} className="border-b-[0.5px] border-hairline last:border-b-0">
+      <button type="button" aria-expanded={open} title={file.path} onClick={() => setOpen(!open)}
+        className="flex w-full items-center gap-2 px-2.5 py-1.5 text-start hover:bg-ink/[0.04] focus-visible:bg-ink/[0.06]">
+        <ChevronRight size={14} aria-hidden="true" className={cn("shrink-0 text-ink-tertiary transition-transform motion-reduce:transition-none rtl:-scale-x-100", open && "rotate-90")} />
+        <span className="min-w-0 flex-1">
+          <span dir="ltr" className={cn("block truncate text-ink rtl:text-end", file.state === "deleted" && "line-through")}>{file.path.slice(cut)}</span>
+          {cut > 0 && <span dir="ltr" className="block truncate text-[12px] leading-4 text-ink-tertiary rtl:text-end">{file.path.slice(0, cut - 1)}</span>}
+        </span>
+        {file.state !== "changed" && <span className="shrink-0 text-[12px] leading-4 text-ink-secondary">{t(`changedFiles.${file.state}`)}</span>}
+        {file.added !== null && file.removed !== null && (
+          <span dir="ltr" className="shrink-0 text-[12px] leading-4 tabular-nums">
+            {file.added > 0 && <span className="text-success">+{file.added}</span>}{" "}
+            {file.removed > 0 && <span className="text-danger">−{file.removed}</span>}
+          </span>
+        )}
+      </button>
+      {open && <Patch key={at} threadId={threadId} repo={repo} path={file.path} />}
+    </li>
+  );
+}
+
+function Patch({ threadId, repo, path }: { threadId: string; repo: string; path: string }) {
+  const [read, setRead] = useState<{ patch: string; whole: boolean } | "failed" | null>(null);
+  useEffect(() => {
+    const leave = new AbortController();
+    api<{ patch: string; whole: boolean }>(`/api/threads/${threadId}/changes/file?${new URLSearchParams({ repo, path })}`, { signal: leave.signal })
+      .then(setRead, () => { if (!leave.signal.aborted) setRead("failed"); });
+    return () => leave.abort();
+  }, [threadId, repo, path]);
+  if (read === null || read === "failed") {
+    return <p role="status" className={cn("px-2.5 pb-2", read ? "text-danger" : "text-ink-secondary")}>{t(read ? "changedFiles.failed" : "changedFiles.reading")}</p>;
+  }
+  const lines = patchLines(read.patch);
+  return (
+    <div className="border-t-[0.5px] border-hairline pb-1 text-[12px]">
+      {lines.length === 0 && <p className="px-2.5 pt-1.5 text-ink-secondary">{t("changedFiles.noText")}</p>}
+      <div dir="ltr" className="font-mono leading-[17px]">
+        {lines.map((line, index) => line.kind === "hunk"
+          ? <p key={index} dir="auto" className="px-2.5 pb-0.5 pt-1.5 font-sans text-ink-tertiary">{t("changedFiles.line", { line: line.text })}</p>
+          : <div key={index} data-line={line.kind} className={cn("flex min-h-[17px] px-2.5", LINE[line.kind])}>
+            <span className="w-3 shrink-0">{SIGN[line.kind]}</span>
+            <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{line.text}</span>
+          </div>)}
+      </div>
+      {!read.whole && <p className="px-2.5 pt-1.5 text-ink-tertiary">{t("changedFiles.cut")}</p>}
+    </div>
+  );
+}
+
+const LINE = { added: "bg-success/10 text-ink", removed: "bg-danger/10 text-ink", same: "text-ink-secondary" };
+const SIGN = { added: "+", removed: "−", same: "" };
+
+/** A patch's lines from its first hunk on, a hunk told by where it starts in the file as it is now. */
+export function patchLines(patch: string): { kind: "hunk" | "added" | "removed" | "same"; text: string }[] {
+  const start = patch.search(/^@@ /m);
+  if (start < 0) return [];
+  return patch.slice(start).replace(/\n$/, "").split("\n").flatMap((line) => {
+    const text = line.slice(1);
+    if (line.startsWith("+")) return { kind: "added" as const, text };
+    if (line.startsWith("-")) return { kind: "removed" as const, text };
+    if (line.startsWith(" ")) return { kind: "same" as const, text };
+    const at = /^@@ -\S+ \+(\d+)/.exec(line)?.[1];
+    return at ? { kind: "hunk" as const, text: at } : [];
+  });
+}

@@ -281,7 +281,7 @@ describe("a bot's page", () => {
       await sendFromWide({ jsonrpc: "2.0", method: "mausbot/notifications/selection", params: { text: "Cups of coffee", left: 10, bottom: 20 } });
       const citeBtn = document.body.querySelector<HTMLButtonElement>('button[aria-label="Cite selected text"]')!;
       expect(citeBtn).toBeTruthy();
-      expect(citeBtn.className).toContain("z-[60]");
+      expect(citeBtn.parentElement!.className).toContain("z-[60]");
       await act(async () => { citeBtn.click(); });
       const editor = document.body.querySelector<HTMLElement>('[role="dialog"][aria-label="Comment on citation"]')!;
       expect(editor).toBeTruthy();

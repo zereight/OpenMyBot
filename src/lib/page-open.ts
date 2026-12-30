@@ -1,3 +1,4 @@
+import { setBesidePanel, type BesidePanelKind } from "@/lib/beside-panel";
 import { useCallback, useEffect, useRef, type MouseEvent } from "react";
 import { isNetlifySiteUrl } from "../../shared/published-apps";
 import { PAGE_ID } from "../../shared/published-page";
@@ -85,11 +86,19 @@ const SIDE_PANELS = ["toggleComputer", "toggleSettings", "toggleInspector", "tog
 
 type SidePanelDispatch = (action: { type: (typeof SIDE_PANELS)[number]; open: false }) => void;
 
-/** Closes every panel on the chat's right side (Computer, bot settings, inspector, activity, notifications, inbox), so a
+/** Closes every panel on the chat's right side (Computer, bot settings, inspector, activity, notifications, inbox, side chat, changed files), so a
  * preview can take that side: the one rule every preview shares. */
 export function closeSidePanels(dispatch: SidePanelDispatch): void {
   for (const type of SIDE_PANELS) dispatch({ type, open: false });
   closeInbox();
+  setBesidePanel(null);
+}
+
+/** Opens the side chat or the changed files beside the open conversation, in place of any other panel on that side. */
+export function showBesidePanel(kind: BesidePanelKind, dispatch: (action: Parameters<SidePanelDispatch>[0] | { type: "closeForkPanel" }) => void): void {
+  closeSidePanels(dispatch);
+  dispatch({ type: "closeForkPanel" });
+  setBesidePanel(kind);
 }
 
 /** Shows a published app beside the open conversation, in place of any other panel on that side. */

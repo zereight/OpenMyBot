@@ -18,6 +18,7 @@ export function SidebarPhoneBar({ query, onQuery }: { query: string; onQuery: (q
   const automationsNeedYou = useAutomationsNeedYou();
   const filesReady = useCloudFilesReady();
   const skillBurger = useFeature("skillBurger");
+  const teamMap = useFeature("teamMap");
   const items: SidebarMenuItem[] = [
     {
       key: "automations",
@@ -27,13 +28,13 @@ export function SidebarPhoneBar({ query, onQuery }: { query: string; onQuery: (q
       attention: automationsNeedYou,
       onSelect: () => dispatch({ type: "showRoutines", view: "list" }),
     },
-    {
+    ...(teamMap ? [{
       key: "team-map",
       label: t("sidebar.nav.teamMap"),
       icon: <UsersRound size={18} />,
       active: activeView === "team-map",
       onSelect: () => dispatch({ type: "showTeamMap" }),
-    },
+    }] : []),
     ...(filesReady ? [{
       key: "files",
       label: t("sidebar.nav.files"),

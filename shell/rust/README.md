@@ -38,7 +38,9 @@ private channel, phones and the MausBot sign-in was written for that server and 
 - A bot's notification is a macOS banner, and a click on it opens its thread. macOS asks once, at the first one. Run
   outside an app bundle the shell shows none: only an app has a notification center.
 - Dictation runs the app's speech helper, which has a microphone and speech recognition permission of its own; calls
-  use the page's microphone, which macOS asks about for this app. Hiding the window stops dictation.
+  use the page's microphone, which macOS asks about for this app. Hiding the window stops dictation. Built with
+  `TINYASR_DIR=<folder> pnpm build:speech`, the helper recognizes with tinyasr instead of Apple's recognizer; tinyasr is
+  GPL-3.0, so that build is for your own Mac (see `electron/build-speech-helper.mjs`).
 - Phones connect as they do to the desktop app: the shell runs the same sidecar (`companion/index.js`) with the same
   settings and paired phones, and starts it at launch when a way in is on and something is paired.
 - The person's other computers open this one over Tailscale: behind `tailscale serve` at an https address where the

@@ -204,6 +204,7 @@ export function SkillsPage({ bot }: PageContext) {
   // Nor are the person's other bots there, so no skill goes on or comes off all of them from here.
   const placed = isPlaceId(bot.id);
   const skillBurger = useFeature("skillBurger") && !placed;
+  const skillFinder = useFeature("skillFinder") && !placed;
   const own = skills.skills.filter((skill) => skill.origin !== "project" && !isBurgerSource(skill.source));
   const project = skills.skills.filter((skill) => skill.origin === "project");
 
@@ -285,7 +286,7 @@ export function SkillsPage({ bot }: PageContext) {
           </LinkRow>
         )}
         {imported?.map((line) => <NoteRow key={line}>{line}</NoteRow>)}
-        {!placed && <LinkRow data-panel-link="browse-skills" onClick={browse}>{t("skillsFinder.openManager")}</LinkRow>}
+        {skillFinder && <LinkRow data-panel-link="browse-skills" onClick={browse}>{t("skillsFinder.openManager")}</LinkRow>}
       </Card>
       {skills.reviewing && (
         <SkillReviewDialog

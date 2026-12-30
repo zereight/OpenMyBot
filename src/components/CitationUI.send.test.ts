@@ -9,15 +9,16 @@ import { CitationSelectionToolbar, PageCitationButton } from "./CitationUI";
 let host: HTMLDivElement;
 let root: Root;
 const onAdd = vi.fn();
+const onAsk = vi.fn();
 
 function Harness() {
   const viewportRef = useRef<HTMLDivElement>(null);
   return createElement("div", { ref: viewportRef },
     createElement("p", { "data-citation-source": "m1", "data-citation-owner-type": "bot", "data-citation-owner": "bot", "data-citation-thread": "t1" }, "the quoted words"),
-    createElement(CitationSelectionToolbar, { viewportRef, onAdd }));
+    createElement(CitationSelectionToolbar, { viewportRef, onAdd, onAsk }));
 }
 
-function openCard(): HTMLTextAreaElement {
+function selectWords() {
   const text = host.querySelector("p")!.firstChild!;
   const range = document.createRange();
   range.setStart(text, 4);
@@ -27,8 +28,12 @@ function openCard(): HTMLTextAreaElement {
     window.getSelection()!.addRange(range);
     document.dispatchEvent(new Event("selectionchange"));
   });
-  const cite = [...document.querySelectorAll("button")].find((button) => button.textContent?.includes("Cite"))!;
-  flushSync(() => cite.click());
+}
+const action = (name: string) => [...document.querySelectorAll("button")].find((button) => button.textContent?.includes(name))!;
+
+function openCard(): HTMLTextAreaElement {
+  selectWords();
+  flushSync(() => action("Cite").click());
   return document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')!;
 }
 
@@ -40,6 +45,7 @@ function press(target: Element, init: KeyboardEventInit) {
 
 beforeEach(() => {
   onAdd.mockClear();
+  onAsk.mockClear();
   setSendKey("enter");
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -76,6 +82,14 @@ describe("Cite card keys", () => {
     expect(onAdd).toHaveBeenCalledOnce();
     expect(onAdd.mock.calls[0]![1]).toBe(false);
   });
+});
+
+it("Ask in side chat hands over the selected words and leaves the chat's message alone", () => {
+  selectWords();
+  flushSync(() => action("Ask in side chat").click());
+  expect(onAsk.mock.calls).toEqual([["quoted"]]);
+  expect(onAdd).not.toHaveBeenCalled();
+  expect(action("Cite")).toBeUndefined();
 });
 
 describe("Cite card for a page in chat", () => {

@@ -47,6 +47,14 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("sidebar footer places", () => {
+  it("leaves out the pages this place's server cannot serve", () => {
+    fixture.advanced = true;
+    const pages = () => ["automations", "workflows", "skills", "team-map"].filter((id) => render("comfortable").html.includes(`data-sidebar-nav="${id}"`));
+    expect(pages()).toEqual(["automations", "workflows", "skills", "team-map"]);
+    fixture.state.config = { features: { workflows: false, skillFinder: false, teamMap: false } };
+    expect(pages()).toEqual(["automations"]);
+  });
+
   it("leads Advanced mode's places with Automations, then Team map, with Apps beside the profile instead", () => {
     fixture.advanced = true;
     const { html } = render("comfortable");

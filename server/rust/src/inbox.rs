@@ -156,7 +156,7 @@ fn first<'a>(values: &[&'a Value]) -> &'a str {
 }
 
 /// `personWait` in shared/person-wait.ts: what kind of answer the row waits for, and the words for it.
-fn waits(row: &Value) -> Option<(&'static str, &str)> {
+pub(crate) fn waits(row: &Value) -> Option<(&'static str, &str)> {
     let any = |card: &Value, names: &[&str]| names.iter().any(|name| truthy(&card[*name]));
     match row["kind"].as_str()? {
         "secret" => {

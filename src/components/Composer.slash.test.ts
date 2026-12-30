@@ -38,6 +38,7 @@ vi.mock("@/state/api", async (importOriginal) => {
 });
 
 import { Composer } from "./Composer";
+import { BESIDE_PANEL_KEY, setBesidePanel } from "@/lib/beside-panel";
 import { currentSideQuestion, resetSideQuestion } from "@/state/side-question";
 
 const bot: Bot = {
@@ -200,7 +201,18 @@ describe("the / menu in the composer", () => {
     expect(dispatch.mock.calls.map(([action]) => action.type)).toEqual(["forkMessage", "forkMessage"]);
   });
 
-  it("asks a /btw question beside the chat instead of sending it, even while the bot works", async () => {
+  it("opens the side chat panel on /btw where it fits, with no drawer", async () => {
+    setBesidePanel(null);
+    sideApi.mockResolvedValueOnce({ sideId: "side-1", text: "Yes." });
+    press(fill("/btw is this safe?"), "Enter");
+    expect(localStorage.getItem(BESIDE_PANEL_KEY)).toBe("chat");
+    await vi.waitFor(() => expect(currentSideQuestion()?.status).toBe("idle"));
+    expect(container.querySelector("[data-side-question]")).toBeNull();
+    setBesidePanel(null);
+  });
+
+  it("asks a /btw question over the composer in a narrow window, even while the bot works", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation((media) => Object.assign(new EventTarget(), { media, matches: false }) as unknown as MediaQueryList);
     flushSync(() => root.render(createElement(Composer, { bot: { ...bot, busy: true } })));
     sideApi.mockResolvedValueOnce({ sideId: "side-1", text: "A **test** copy of the site." });
     const input = fill("/btw what is staging?");
@@ -214,6 +226,10 @@ describe("the / menu in the composer", () => {
     expect(drawer.getAttribute("aria-label")).toBe("Side question");
     expect(drawer.textContent).toContain("what is staging?");
     expect(drawer.querySelector("strong")?.textContent).toBe("test");
+    flushSync(() => [...drawer.querySelectorAll("button")].find((button) => button.textContent === "Bring to chat")!.click());
+    expect(document.activeElement).toBe(input);
+    expect(getDraftAttachments(localStorage, draftId)).toMatchObject([{ kind: "paste", text: expect.stringContaining("Question: what is staging?\n\nAnswer: A **test** copy of the site.") }]);
+    expect(dispatch.mock.calls.map(([action]) => action.type)).not.toContain("send");
     flushSync(() => drawer.querySelector<HTMLButtonElement>('[aria-label="Close side question"]')!.click());
     expect(container.querySelector("[data-side-question]")).toBeNull();
     expect(sideApi).toHaveBeenLastCalledWith("/api/side-question/side-1", expect.objectContaining({ method: "DELETE" }));
@@ -232,6 +248,8 @@ describe("the / menu in the composer", () => {
   });
 
   it("opens an empty drawer on a bare /btw, also through /byb in the menu", () => {
+    vi.spyOn(window, "matchMedia").mockImplementation((media) => Object.assign(new EventTarget(), { media, matches: false }) as unknown as MediaQueryList);
+    flushSync(() => root.render(createElement(Composer, { bot: { ...bot } })));
     const input = fill("/byb");
     expect(labels()).toContain("/btw");
     press(input, "Enter");

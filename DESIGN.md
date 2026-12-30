@@ -229,6 +229,36 @@ element's job and never a pixel value:
 - **The sidebar stays open beside a side panel** while the chat keeps 440px:
   from 1040px with a 320px panel (a room, Simple's inbox, Notifications), from
   1280px with a wider one. Narrower, it folds to its avatars.
+- **The side chat sits beside the chat it is about.** `/btw`, or Side chat in
+  the chat's ⋯, opens it in place of any other panel there, and it stays open
+  across chats and restarts until closed. On top, Progress draws the goal and
+  the steps of the work (done, failed, now, needs you, next) as one flow. Only
+  its Sync button draws it: opening a chat never asks an AI. What was drawn
+  stays, with its time, and says when the chat has moved on since. Below it
+  are questions that stay out of the chat. Selected chat text offers Ask in
+  side chat next to Cite, and goes along as a quote. Bring to chat puts one
+  answer, with its question, in the chat's composer as an attachment; the
+  person sends it. In a bot's thread opened beside another chat, `/btw` is a
+  drawer over the composer instead, without Progress; on a phone-width window
+  it is not offered.
+- **Changed files sits where the side chat does.** Changed files in the chat's
+  ⋯ takes that side, one panel at a time. It lists each Git checkout in the
+  chat's folder and each worktree its tool calls name, with what it holds that
+  the main or release branch it came from does not, and names that branch.
+  Once a merge commit has brought all of it there, it lists what the branch
+  brought and says it is merged. A file opens its lines below it. It is read
+  when it opens and when Read again is pressed, never by itself, and asks no
+  AI. Ask for a pull request writes the request in the message box and the
+  person sends it: the bot commits and pushes by its own rules, the app never
+  does.
+- **A bot's way of working is drawn beside its instructions.** Way of working,
+  in the bot panel under Instructions (Advanced: in the same section), opens a
+  pop-up that draws who the bot is, the steps it works in with the jumps between
+  them, its rules, and where this chat is in the steps. Only its Draw button
+  asks an AI, and what is above the drawing holds still when it comes. Every
+  step and rule opens the line of the instructions it comes from; one with no
+  such line is not drawn, and instructions with no order show their rules
+  alone. It is a picture to read: changes are made in the instructions.
 - **Simple's bot panel never moves the sidebar.** Opening or closing it leaves
   the sidebar's width and its pinned bots exactly as they were. The chat makes
   the room; under 970px, where the chat would get less than 320px beside the

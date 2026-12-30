@@ -38,6 +38,9 @@ import {
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { closeRoomPanel, useRoomPanelShown } from "@/lib/room-panel";
 import { closeAppPreview, useAppPreview } from "@/lib/app-preview";
+import { useBesidePanel } from "@/lib/beside-panel";
+import { ChangesPanel } from "@/components/ChangesPanel";
+import { SideChatPanel } from "@/components/SideChatPanel";
 import { closeFilePreview, previewHoldsChatSide, useFilePreview } from "@/lib/file-preview";
 import { WorkspaceBackupRecovery } from "@/components/WorkspaceBackupRecovery";
 import { NotificationRail, NotificationsPanel } from "@/components/NotificationsPanel";
@@ -223,17 +226,19 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
     view: activeView, pluginsOpen, settingsOpen });
   const closeDrawer = useCallback(() => { hideDrawer(); menuButtonRef.current?.focus(); }, [hideDrawer]);
   const notificationFeed = useNotificationFeed() && !remoteClient;
-  const advanced = useAdvancedMode(), skillBurger = useFeature("skillBurger"), roomFeed = useRoomFeed(group);
+  const advanced = useAdvancedMode(), skillBurger = useFeature("skillBurger"), workflows = useFeature("workflows"), skillFinder = useFeature("skillFinder"), teamMap = useFeature("teamMap"), roomFeed = useRoomFeed(group);
   // A thread opened from a room's feed sits beside it while both fit, and takes the feed's place when they don't.
   const feedThreadFull = useFeedThreadFull(group && roomFeed && sidebarInline && forkPanel?.kind === "group" && forkPanel.ownerId === group.id ? forkPanel.threadId : null);
   const roomPanelOpen = useRoomPanelShown({ group, state: { selectedId, activeView, settingsOpen }, simple: !advanced && !remoteClient });
   const appPreview = useAppPreview();
   const filePreview = useFilePreview();
+  const beside = useBesidePanel(), changes = useFeature("changes");
+  const besideBot = beside && (beside !== "changes" || changes) && sidebarInline && activeView === "chat" && !remoteClient && bot && !isPlaceId(bot.id) ? shownChat ?? bot : undefined;
   const previewBeside = previewHoldsChatSide(activeView, appPreview, filePreview);
   const sidePanels: OpenSidePanels = {
     simple: !advanced, remoteClient, bot: Boolean(bot) && settingsOpen, room: roomPanelOpen, inbox: inboxShown, inboxWide: inboxPanel.wide === true,
     notifications: notificationFeed && notificationsOpen,
-    wide: (Boolean(bot) && (computerOpen || inspectorOpen || activityOpen)) || Boolean(forkPanel) || previewBeside,
+    wide: (Boolean(bot) && (computerOpen || inspectorOpen || activityOpen)) || Boolean(forkPanel) || Boolean(besideBot) || previewBeside,
   };
   const panelOpen = anySidePanel(sidePanels);
   // On a phone, back closes the open list or side panel, and from a chat picked in the list goes back to the list.
@@ -499,7 +504,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
         data-look={framed ? "window" : undefined} className={framed ? "relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-t-[12px] rounded-bl-[12px] bg-app" : "contents"}>
       {framed && strips}
       <div className={framed ? "relative flex min-h-0 flex-1 overflow-x-clip" : "contents"}>
-      {activeView === "team-map" ? (
+      {activeView === "team-map" && teamMap ? (
         <TeamMapPage />
       ) : activeView === "files" ? (
         <FilesView />
@@ -507,7 +512,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
         <WebPanelPage />
       ) : activeView === "skill-burgers" && skillBurger ? (
         <SkillBurgersPage />
-      ) : activeView === "skills" ? (
+      ) : activeView === "skills" && skillFinder ? (
         <SkillsFinderPage initialBotId={skillsFocusBotId} />
       ) : activeView === "published-apps" ? (
         <PublishedAppsPage />
@@ -517,7 +522,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
         <TeamFilesPage />
       ) : activeView === "routines" ? (
         <TriggersPage onBack={closeCalendar} onOpenRoom={openCalendarRoom} />
-      ) : activeView === "workflows" ? (
+      ) : activeView === "workflows" && workflows ? (
         <WorkflowsPage />
       ) : !remoteClient && localVmWorkspaceBotId ? (
         <LocalVmWorkspace
@@ -573,6 +578,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
           />
         )
       )}
+      {besideBot && (beside === "chat" ? <SideChatPanel bot={besideBot} /> : <ChangesPanel bot={besideBot} />)}
       <AppPreviewPanel />
       <FilePreviewPanel threadId={group?.threadId ?? bot?.threadId} />
       {forkPanel && sidebarInline && !feedThreadFull && <ForkPanel />}

@@ -44,6 +44,7 @@ server/rust/target/release/omb-server --data <copy of a data folder> --port 3882
 | `GET /api/config` and `GET /api/instances` | ported for an app that runs Pi alone (`src/pi_app.rs`): only Pi engines are listed, and every feature this server does not have is told as off, whatever `config.json` holds. No AI check (`aiTest`). A cloud server or a managed policy answers 501 |
 | `GET /api/bots/:id/browser/…` (`stream`, `live`, `download`), `POST …/action`, `…/upload`, `…/hold`, `GET /api/browser-chrome/status`, `POST /api/browser-chrome/update` | passed to the program that drives the browsers (below); a signed-in device gets 501 |
 | `GET /api/published-apps`, `/api/connectors/connected`, `/api/announcements` | answered as empty: an app that runs Pi alone has none of them |
+| `POST /api/bots/:id/way-of-working` (`threadId`) | here only (`src/way.rs`): a small model draws the bot's steps, jumps and rules from its instructions, each with the line it comes from, and where `threadId` is in them. Nothing is stored; answered only with `--own` |
 | Every other route | answers 501 naming itself |
 
 - **Who may ask:** a local program, or the owner's own signed-in device by its cookie or bearer token, judged as `resolveRequestAuth` (`server/request-auth.ts`) does without a desktop token. `sessions.json` is read once at start: no session is opened, renewed or ended here, and its last use is not written. It listens on 127.0.0.1 only.
