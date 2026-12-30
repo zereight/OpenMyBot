@@ -60,8 +60,6 @@ const ALLOWED: ReadonlyArray<{ file: string; snippet?: string; why: string }> = 
   { file: "server/boat-create-idempotency.ts", snippet: "unnamed Boat", why: "own-key repair: boat.dev's own name for a machine" },
   { file: "server/boat-call.ts", snippet: "Sign in to Boat again", why: "Sign in with Boat: the person's own Boat account, named as the key is" },
   { file: "server/boat-sign-in.ts", why: "Sign in with Boat: the person's own Boat account, named as the key is" },
-  { file: "server/workspace-backup.ts", snippet: "OMB-WORKSPACE-1", why: "a backup file's format marker" },
-  { file: "electron/company-backups.mjs", snippet: "OMB-WORKSPACE-1", why: "a backup file's format marker" },
 ];
 
 function* sources(dir: string): Generator<string> {
@@ -154,11 +152,6 @@ describe("one name per thing", () => {
 
   it("copy that points at a control names it exactly as the control is labelled", () => {
     const e = en as Record<string, string>;
-    const source = (file: string) => readFileSync(join(ROOT, file), "utf8");
-    const myCloud = /CLOUD_HOME_NAME = "([^"]+)"/.exec(source("electron/cloud-home.mjs"))?.[1];
-    const thisComputer = /id: "workspace-local", label: t\("([^"]+)"\)/.exec(source("electron/environments.cjs"))?.[1];
-    const serverMenuLocal = /\{ label: t\("([^"]+)"\), type: "radio", checked: !active/.exec(source("electron/menu.mjs"))?.[1];
-    expect([myCloud, thisComputer, serverMenuLocal]).toEqual([e["cloudSetup.myCloud"], "place.local", "place.local"]);
     type Text = (key: string) => string;
     const label = (key: string) => (text: Text) => text(key);
     const settings = (...sections: string[]) => (text: Text) => [text("settings.title"), ...sections.map(text)].join(" → ");

@@ -14,7 +14,6 @@ Talk to them like contacts. Watch them work. Approve what matters.
 
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
-![Electron](https://img.shields.io/badge/Electron-macOS%20%C2%B7%20Windows%20%C2%B7%20Ubuntu-2B2E3A?logo=electron&logoColor=9FEAF9)
 ![Agents](https://img.shields.io/badge/agents-Claude%20·%20Codex-d97757)
 [![Release](https://img.shields.io/github/v/release/milind-soni/OpenMausBot?label=release&color=1084fe&cacheSeconds=300)](https://github.com/milind-soni/OpenMausBot/releases/latest)
 ![PRs](https://img.shields.io/badge/PRs-welcome-38d591)
@@ -262,7 +261,6 @@ expressions · screenshots of the bot's work folded into the transcript.
 ![Claude](https://img.shields.io/badge/Claude-d97757?logo=claude&logoColor=white)
 ![Codex](https://img.shields.io/badge/Codex-000000)
 ![Grok Build](https://img.shields.io/badge/Grok%20Build-000000?logo=x&logoColor=white)
-![Electron](https://img.shields.io/badge/Electron-2B2E3A?logo=electron&logoColor=9FEAF9)
 ![React](https://img.shields.io/badge/React-20232A?logo=react&logoColor=61DAFB)
 ![Vite](https://img.shields.io/badge/Vite-646CFF?logo=vite&logoColor=white)
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind%20CSS-0F172A?logo=tailwindcss&logoColor=38BDF8)
@@ -278,7 +276,6 @@ expressions · screenshots of the bot's work folded into the transcript.
 | Service | Purpose |
 |---|---|
 | **Claude · Codex · Grok Build** | The agents behind every bot: Claude and Codex through their local CLIs, Grok Build through its SDK, which ships with the app |
-| **Electron** | Desktop shells for macOS, Windows, and Ubuntu |
 | **React + Vite + Tailwind CSS** | The chat app UI and its build |
 | **Boat** ([boat.dev](https://boat.dev)) | Each bot's cloud computer · our sponsor |
 | **ModelGo** ([modelgo.ai](https://modelgo.ai/?utm_source=openmausbot&utm_medium=sponsorship&utm_content=readme&campaign_id=openmausbot&ad_group_id=readme)) | One API key for every model · our inference provider sponsor |
@@ -290,134 +287,32 @@ expressions · screenshots of the bot's work folded into the transcript.
 
 ## How it works
 
-Two processes. The app holds no transports of its own — it sends typed commands over HTTP and folds one SSE
-event stream into state. The harness server owns every agent process and normalizes each provider's native
-protocol into one canonical runtime event stream (logged per-thread as NDJSON).
-
-```mermaid
-flowchart LR
-    subgraph app ["App — React + Tailwind (5199)"]
-        UI[Chat UI · model picker · computer panel]
-    end
-    subgraph server ["Harness server (127.0.0.1:8799)"]
-        REG[Driver registry] --> BUS[Event bus → SSE]
-        BROKER[Permission broker]
-    end
-    subgraph agents ["Agents on your computer"]
-        CL[claude CLI]
-        CX[codex CLI]
-        GR[Grok Build SDK]
-    end
-    UI -- "HTTP commands" --> server
-    BUS -- "one SSE stream" --> UI
-    REG --> CL & CX & GR
-    CL & CX & GR -- "permission requests" --> BROKER
-    server -- "Boat API" --> BOAT[("Cloud computer<br/>boat.dev")]
-    server -- "Composio Session" --> APPS[("Gmail · Slack · GitHub · …")]
-```
+One Rust program (`shell/rust`) opens the window and starts the Rust server (`server/rust`) beside it. The UI sends typed
+commands over HTTP and folds one SSE event stream into state. The server owns every agent process, which is Pi.
 
 | Layer | Where | What it does |
 |---|---|---|
-| Drivers | `server/drivers/` | One per provider: Claude and Codex over their local CLIs (stream-JSON / JSON-RPC), the ACP engines, and Grok Build (its SDK in an engine process of its own, driven over ACP), plus a cloud-computer agent. Unknown drivers degrade to "unavailable", never crash the fleet. |
-| Harness | `server/harness/` | Registry (configs → live instances) and the fan-in event bus every client folds. |
-| API | `server/index.ts` | Bots, turns, approvals, model catalog, computer lifecycle, connectors, config — HTTP + SSE. |
-| Voice | `server/tts/` | ElevenLabs, Fish Audio, Grok (xAI), built-in Mac voices, or local Chatterbox. Cloud keys stay on the harness; markdown is rewritten into something worth hearing before it is spoken. |
-| App | `src/` | The chat shell. Server-backed store, one reducer, zero client-side transports. |
-| Desktop | `electron/` | macOS, Windows, and Ubuntu shells with an embedded harness and platform capabilities; Apple speech stays macOS-only, Ubuntu Xorg has opt-in local control, and Wayland remains fail-closed. |
-
-### Orchestrate OpenMyBot over MCP
-
-OpenMyBot ships a stdio MCP server for external clients such as Claude Desktop and Cursor. It exposes a
-deliberately bounded team control plane: inspect bots and channels, read/search compact transcript pages,
-create and configure bots/channels/tasks, send work, wait for completion, switch models, and interrupt turns.
-It does **not** expose approval grants, deletion, arbitrary settings, credentials, or computer lifecycle.
-
-See [MCP server setup and tool reference](docs/mcp-server.md).
-
-### Run it from scripts and CI
-
-The `openmausbot` command drives a running workspace without a screen: set a
-team up from a file, give a bot one job, wait until it and every teammate it
-asked are done, and export what they made. One JSON document with `--json`,
-and exit codes a script can branch on.
-
-```sh
-openmausbot team apply team.yaml
-openmausbot run "Room Lead" "Rehearse the launch of https://example.com" --export ./out
-```
-
-See [Run OpenMyBot from scripts and CI](docs/headless-cli.md).
+| Server | `server/rust/` | Bots, turns, routines, webhooks and what bots can do, over HTTP and SSE. |
+| Shell | `shell/rust/` | The macOS window, notifications, dictation and saved keys. |
+| Gate | `gate/rust/` | Stands between a bot and the MCP servers it uses. |
+| UI | `src/` | The React chat app. Server-backed store, one reducer. |
+| Bots' browser and Pi's extension | `server/browser-desk.ts`, `server/drivers/pi-mcp-extension.ts` | The two TypeScript programs that ship beside the Rust server, with the modules they import. |
+| Shared desktop code | `electron/` | Modules the shell and the UI still use. There is no Electron app any more. |
 
 ## Quick start
 
-**Released builds ([latest release](https://github.com/milind-soni/OpenMausBot/releases/latest)):** the harness server is embedded, so no separate server setup is required.
-
-| | Download | Install |
-|---|---|---|
-| **macOS** (Apple silicon) | [OpenMausBot.dmg](https://github.com/milind-soni/OpenMausBot/releases/latest/download/OpenMausBot.dmg) | Drag it to Applications, open it. Signed & notarized. |
-| **macOS** (Intel) | [OpenMyBot-intel.dmg](https://github.com/milind-soni/OpenMausBot/releases/latest/download/OpenMyBot-intel.dmg) | Same app, built for Intel Macs. Signed & notarized. |
-| **Windows** (x64) | [OpenMausBot-setup.exe](https://github.com/milind-soni/OpenMausBot/releases/latest/download/OpenMausBot-setup.exe) | Run it — one-click, per-user, no admin rights. The installer isn't code-signed yet, so SmartScreen shows "unknown publisher": **More info → Run anyway**. By default the app installs to `%LOCALAPPDATA%\Programs\OpenMyBot`, and every update goes back to the folder the installer recorded, so keep it where the installer put it: a copy moved by hand (for example from C: to D:) is left behind, and the next update lands in the recorded folder again. |
-| **Ubuntu 24.04** (x64) | [OpenMausBot-amd64.deb](https://github.com/milind-soni/OpenMausBot/releases/latest/download/OpenMausBot-amd64.deb) · [OpenMausBot.AppImage](https://github.com/milind-soni/OpenMausBot/releases/latest/download/OpenMausBot.AppImage) | Install the `.deb` with APT (recommended), or make the AppImage executable and run it. Beta; GNOME is the supported desktop. |
-| **Fedora** (x64) | [OpenMyBot-x86_64.rpm](https://github.com/milind-soni/OpenMausBot/releases/latest/download/OpenMyBot-x86_64.rpm) | Install with `cd ~/Downloads && sudo dnf install ./OpenMausBot-*.rpm` (works for both the stable-named and the versioned download). Community-supported; Ubuntu is the tested Linux. |
-
-See the [Ubuntu Desktop guide](docs/linux-desktop.md) for installation, capabilities, and troubleshooting.
-Any desktop build can also open the bots of another Windows, macOS, or Ubuntu computer over Tailscale; see [open one computer's bots from another computer](docs/desktop-companion.md).
-
-
-**From source:**
+Built from source; there are no released builds of this app.
 
 ```sh
-git clone https://github.com/milind-soni/OpenMausBot && cd OpenMyBot
+git clone https://github.com/zereight/OpenMyBot && cd OpenMyBot
 pnpm install
-pnpm build:gate     # the MCP gate (gate/rust); needs Rust's cargo
 
-pnpm dev:server    # harness server → 127.0.0.1:8799
-pnpm dev           # app → http://127.0.0.1:5199
-pnpm dev:desktop   # Electron shell; keep the two commands above running
-# or all three at once:
-pnpm dev:all
+pnpm package       # builds everything and assembles release/rust-shell/OpenMyBot Rust.app
+pnpm dev           # the UI alone with hot reload → http://127.0.0.1:5199, against a server on 127.0.0.1:8799
 ```
 
-Requirements: **macOS, Windows, or Ubuntu 24.04 x64**, **Node 24+**, **pnpm**, and at least one engine: an agent CLI — [`claude`](https://claude.com/claude-code) or
-[`codex`](https://github.com/openai/codex) — installed and logged in, or Grok Build, which ships with the app and
-signs in from it. They appear in the model picker automatically.
-
-Package the desktop application:
-
-```sh
-pnpm package:mac      # macOS: DMG + ZIP; requires Swift/Xcode tools
-pnpm package:win      # Windows: installer + ZIP
-pnpm package:linux    # Linux x64: .deb + .rpm + AppImage + verified CUA runtime
-```
-
-### Desktop capability status
-
-| Capability | macOS | Windows x64 | Ubuntu 24.04 Xorg | Ubuntu 24.04 Wayland |
-|---|---|---|---|---|
-| Packaged app, embedded harness, local agent CLIs | Supported | Supported | Beta | Beta |
-| Composio and Boat/cloud computers | Supported | Supported | Beta | Beta |
-| Explicit preview-only local screen capture | Supported | Unavailable | Beta | Beta |
-| Bot control of this computer | Supported | Supported | Beta, explicit opt-in | Disabled: Wayland safety gate (Omarchy with Cua's Hyprland plugin: experimental) |
-| Native on-device dictation | Supported | Unavailable | Planned | Planned |
-| Dictation and Take turns calls through Fish Audio (needs a Fish Audio key) | Not used, on-device instead | Supported | Supported | Supported |
-
-On Windows, choose **This computer** to let a bot control the local desktop. The packaged app includes its own
-CUA driver and SDK; a separate Cua installation is not required. Local bot control is available even though the
-preview-only screen capture above is unavailable. See [Computer use & browser use](docs/computer-use-integration.md).
-
-The Linux preview is user-initiated and never enables local bot control or Auto routing. On Xorg, the reviewed Cua
-Driver 0.63.3 runtime starts only after explicit opt-in and without its full-screen cursor overlay. On Wayland the
-app never starts it and clears legacy opt-ins while that real-seat safety gate remains unresolved. Chat, preview,
-Cloud, and Local VM remain available on both sessions. See the [Ubuntu Desktop guide](docs/linux-desktop.md) and tracking
-issues [#29](https://github.com/milind-soni/OpenMausBot/issues/29),
-[#345](https://github.com/milind-soni/OpenMausBot/issues/345), and
-[#113](https://github.com/milind-soni/OpenMausBot/issues/113).
-
-The Linux packager downloads only the tag-pinned upstream archive during the build, verifies its size, SHA-256,
-complete member allowlist, and inner executable hashes, then packages only the CLI and cursor-theme sidecar. The
-installed app never downloads or self-updates native automation code. Cua's MIT notice, Inter's SIL OFL, a generated
-third-party license report, and a CycloneDX inventory ship with the runtime. See
-[`third_party/cua-driver/`](third_party/cua-driver/) for the reviewed provenance record.
+Requirements: **an Apple silicon Mac**, **Node 24+**, **pnpm**, **Rust's cargo**, **Swift (Xcode tools)**, and
+[`pi`](shell/rust/README.md) installed: this app runs its bots on Pi alone.
 
 These credentials are optional — local chat works without them. Paste a key once in **App Settings** (gear
 in the sidebar footer) when you want to enable its integration:
@@ -433,12 +328,10 @@ Composio and Boat are third-party services with their own accounts and terms. Bo
 its trial, and using a cloud computer may incur charges.
 
 ```sh
-pnpm typecheck     # app + server
-pnpm test          # unit, driver, API, and desktop capability tests
+pnpm typecheck     # UI + the TypeScript that ships beside the server
+pnpm test          # UI, browser, Pi extension and shared code
+pnpm test:rust     # the server, the shell and the MCP gate
 pnpm build         # typecheck + production build
-pnpm check:electron # syntax-check Electron main/preload files
-pnpm package:win   # Windows installer + zip → release/
-pnpm package:linux # Linux x64 .deb + .rpm + AppImage → release/
 ```
 
 ### Triggers: schedules and webhooks
@@ -478,19 +371,13 @@ dedicated receiver through a hosted relay or a tool such as Tailscale Funnel.
 ## Status
 
 Early but real — the loop works end to end: message → agent → streamed reply → tools → approvals →
-computer use. macOS, Windows, and Ubuntu 24.04 x64 have released builds; Ubuntu remains a beta with the
-capability limits above. Rough edges to expect: hosted/mobile connectivity is still being built, and webhook
+computer use, on Apple silicon Macs. Rough edges to expect: hosted/mobile connectivity is still being built, and webhook
 triggers currently use the local receiver rather than an always-on hosted relay.
-Hosted voice needs an ElevenLabs, Fish Audio, or xAI key; built-in Mac and local Chatterbox voices need no cloud key. Take-turns calls and the composer mic listen on-device on macOS and through Fish Audio speech-to-text on Windows and Linux (the same Fish Audio key as voices). See [`docs/voice-mode.md`](docs/voice-mode.md) for the design and the known gaps.
+Hosted voice needs an ElevenLabs, Fish Audio, or xAI key; built-in Mac and local Chatterbox voices need no cloud key. Take-turns calls and the composer mic listen on-device. See [`docs/voice-mode.md`](docs/voice-mode.md) for the design and the known gaps.
 
-Contributions welcome — the driver SPI in [`server/contracts.ts`](server/contracts.ts) is deliberately
-small; adding a provider is one file in [`server/drivers/`](server/drivers/) plus a one-line registration.
-No code needed at all for your own engines: any ACP-speaking CLI or OpenAI-compatible endpoint
-plugs in through config — see [`docs/custom-engines.md`](docs/custom-engines.md).
+Contributions welcome — start with [CONTRIBUTING.md](CONTRIBUTING.md).
 Users can add their own MCP tool servers with zero code via [`docs/custom-mcp-servers.md`](docs/custom-mcp-servers.md).
 For configuration switches, defaults and model-call implications, see [Feature switches](docs/feature-flags.md).
-To run bots on OpenRouter, Fireworks AI, DeepSeek, Cline or your own OpenAI- or Anthropic-compatible provider,
-see [Other model providers](apps/docs/content/docs/providers/model-providers.mdx).
 
 ## Privacy
 
@@ -508,56 +395,6 @@ OpenMyBot is free and open source. If it does real work for you, you can
 [support its development through GitHub Sponsors](https://github.com/sponsors/milind-soni)
 with a one-time contribution or a monthly sponsorship. Your support helps fund ongoing development
 and maintenance; OpenMyBot remains free and open source.
-
-## Run from a terminal or on a server
-
-With Node 24 or newer, install once and run:
-
-```sh
-npm install -g openmausbot
-openmausbot
-```
-
-Or use `npx openmausbot` without a global install. First launch guides you with
-arrow-key choices: choose AI access, sign in or paste a hidden API key, choose
-a model, and optionally connect a phone. Next time, the same command reuses your
-saved setup and opens OpenMyBot on this computer. Keep the terminal open; Ctrl-C stops
-the server, not your saved work. Use `--no-open` to skip opening the browser.
-
-Phone access is optional and defaults to skipping. Choose an explicitly
-approved managed public HTTPS endpoint protected by pairing, an existing
-Tailscale connection, or your own HTTPS reverse proxy. Both native apps pair from
-this flow: the QR is an app link when you are connecting an Android phone, and the
-iOS app takes either that or the web link. A browser works on either phone. A phone
-cannot use a localhost link. `--local` ignores saved remote access for one launch;
-`--no-pair` suppresses phone prompts and invitations but does not disable a saved
-remote connection.
-
-The web UI can also be installed from Safari or Chrome as a standalone phone
-app. See [Install the phone web app](docs/phone-web-app.md) for Home Screen
-installation and pairing.
-
-Run `openmausbot setup` to reconfigure without resetting bots or conversations;
-the saved model default applies only to new bots. Native setup confirms provider
-sign-in; API setup asks before a potentially billable test message. API keys
-from `openmausbot setup` and the server are saved as plaintext, not encrypted,
-in private `config.json` (`0600` on Unix). The packaged desktop app keeps your
-AI provider and service keys encrypted through the operating system instead;
-its `config.json` still holds OpenCode provider keys, keys given to one engine,
-and MCP header values in plaintext (a key a bot set from a secret card is kept
-in the Vault, and `config.json` holds only a pointer to it).
-See the [short setup guide](docs/cli-onboarding.md) for account differences,
-phone choices, credential storage, and cancellation.
-
-For a server on a VPS or an always-on computer, run `npx openmausbot serve`
-with one way in: `--public-url` behind your own cloudflared, Caddy or nginx,
-`--domain` for a certificate on your own domain, `--tailscale` for your
-tailnet, `--lan` for this network only, or `--tunnel` (after
-`npx openmausbot account login`) for a free MausBot web address. It prints one
-pairing link; paste it into the desktop app under **＋ → Connect to a
-server**. The short path for each install method (npx, Docker, a service) is
-at the top of [docs/self-hosting.md](docs/self-hosting.md); a server from
-scratch is [docs/deploy-vps.md](docs/deploy-vps.md).
 
 ## License
 

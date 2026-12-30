@@ -1,13 +1,10 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { COMPUTER_HELPER_STOPPED } from "../shared/your-computer.ts";
 import { createChildCalls } from "./mcp-bridge.ts";
 
 const STOPPED = "Computer control stopped; try again in a few seconds.";
@@ -146,42 +143,6 @@ describe("the bridge survives a helper that dies", () => {
     call(2, "crash");
     await expect(Promise.race([closed, new Promise((settle) => setTimeout(() => settle("timeout"), 15_000))])).resolves.not.toBe("timeout");
     expect(existsSync(home)).toBe(true);
-  }, 30_000);
-});
-
-describe("the local computer proxy", () => {
-  it.each([
-    ["a forwarded call", "darwin", "crash"],
-    ["a call the bridge relays itself", "win32", "click"],
-  ])("keeps the agent's connection through a driver crash under %s and tells the bot in plain words", async (_label, platform, tool) => {
-    const { helper } = bridgeHome(CRASHES);
-    const gate = createServer((_request, response) => {
-      response.setHeader("content-type", "application/json");
-      response.end(JSON.stringify({ held: false, helpOpen: false }));
-    });
-    await new Promise<void>((settle) => gate.listen(0, "127.0.0.1", settle));
-    try {
-      const { port } = gate.address() as AddressInfo;
-      const { bridge, call, reply, initialize } = startBridge(resolve("server/local-computer-proxy.ts"), {
-        OMB_CUA_COMMAND: process.execPath,
-        OMB_CUA_ARGS: JSON.stringify([helper]),
-        OMB_CUA_PLATFORM: platform,
-        OMB_CONTROL_URL: `http://127.0.0.1:${port}/control`,
-        OMB_CONTROL_TOKEN: "fixture-token",
-        OMB_COMPUTER_JOURNAL: "0",
-      });
-      await initialize(1);
-      call(2, tool);
-      const stopped = await reply(2);
-      expect(stopped.result).toMatchObject({ isError: true, content: [{ type: "text", text: COMPUTER_HELPER_STOPPED }] });
-      expect(JSON.stringify(stopped)).not.toMatch(/transport closed/i);
-      call(3, "echo");
-      expect((await reply(3)).result.content[0].text).toBe("ok");
-      bridge.stdin.end();
-      await new Promise((settle) => bridge.once("close", settle));
-    } finally {
-      await new Promise((settle) => gate.close(settle));
-    }
   }, 30_000);
 });
 

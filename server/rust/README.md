@@ -1,6 +1,6 @@
 # `omb-server` (Rust)
 
-The app's server, being moved from Node (`server/index.ts`). **The app does not start it yet**: it runs the Node server until this one answers everything it asks for. It is grown and compared on a copy of a data folder. macOS on Apple silicon is the only target.
+The app's server. What it does not do yet answers 501: "ported" below means it does what the Node server it replaced did, whose code is in the history before this repository dropped it. macOS on Apple silicon is the only target.
 
 ```sh
 cargo build --release --manifest-path server/rust/Cargo.toml

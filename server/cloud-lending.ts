@@ -8,7 +8,7 @@ import { z } from "zod";
 import { writeFileAtomic } from "./atomic.ts";
 import { CLOUD_NOBODY_KEY, CLOUD_OUTSIDE_KEY } from "./cloud-sharing.ts";
 import type { WorkOrigin } from "./peer-provenance.ts";
-import type { RoutineRunTrigger } from "./routines.ts";
+import type { RoutineRunTrigger } from "../shared/routines.ts";
 
 type Card = { requestId?: string; answered?: string; answeredText?: string; dismissed?: boolean; autoApplied?: boolean; answeredBy?: { kind: string; person?: string } };
 type Line = { id: string; role: string; peerAsk?: unknown; sender?: { id?: string }; card?: Card };

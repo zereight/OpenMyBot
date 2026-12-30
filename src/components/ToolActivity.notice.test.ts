@@ -11,9 +11,8 @@ const { setLocale } = await import("@/lib/i18n");
 const render = (tool: Parameters<typeof ToolActivity>[0]["tool"]) => renderToStaticMarkup(createElement(ToolActivity, { tool }));
 
 const resumed = { name: "Resuming after a restart", ok: true, nameCode: "chat.notice.resumingAfterRestart" };
-const { heldMemberLine } = await import("../../server/room-holds");
-await import("../../server/server-line-packs");
-const held = (name: string, language?: string) => ({ name: heldMemberLine(name, language), ok: false });
+const held = (name: string) => ({ name: `${name} is held (stopped by you) — @mention it or say resume`, ok: false });
+const heldPtBr = (name: string) => ({ name: `O bot ${name} está pausado (você o interrompeu) — mencione-o com @ ou diga retomar`, ok: false });
 
 afterEach(() => {
   mode.advanced = false;
@@ -33,7 +32,7 @@ describe("a server notice in ToolActivity", () => {
 
   it("fills its params", () => {
     setLocale("pt-br");
-    expect(render(held("Scout", "pt-br"))).toContain("O bot Scout está pausado (você o interrompeu) — mencione-o com @ ou diga retomar");
+    expect(render(heldPtBr("Scout"))).toContain("O bot Scout está pausado (você o interrompeu) — mencione-o com @ ou diga retomar");
   });
 
   it("keeps the English for a code this build does not know or a param that is missing", () => {
@@ -47,7 +46,7 @@ describe("a server notice in ToolActivity", () => {
 
   it("shows markup in a param as text", () => {
     setLocale("pt-br");
-    const html = render(held("<img src=x onerror=alert(1)>", "pt-br"));
+    const html = render(heldPtBr("<img src=x onerror=alert(1)>"));
     expect(html).toContain("O bot &lt;img src=x onerror=alert(1)&gt; está pausado");
     expect(html).not.toContain("<img");
   });

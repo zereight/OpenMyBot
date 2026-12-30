@@ -1,12 +1,11 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Connect, Plugin } from "vite";
-import { configDefaults, defineConfig } from "vitest/config";
+import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { ENTRY_PAGES } from "./shared/entry-pages.ts";
 import { DurationSequencer } from "./scripts/testing/duration-sequencer.ts";
-import { hostE2eOnly, portableE2eFiles } from "./scripts/testing/host-e2e.ts";
 import { hostTimeout } from "./server/testing/host-timeout.ts";
 
 // The About dialog's version, inlined at build time: the preload bridge is
@@ -15,7 +14,6 @@ const { version } = JSON.parse(
   readFileSync(fileURLToPath(new URL("./package.json", import.meta.url)), "utf8"),
 ) as { version: string };
 
-const root = fileURLToPath(new URL(".", import.meta.url));
 const workers = Number(process.env.OMB_VITEST_WORKERS) || 1;
 const page = (file: string) => fileURLToPath(new URL(file, import.meta.url));
 
@@ -33,14 +31,12 @@ function entryPages(): Plugin {
 }
 
 const include = [
-  "evals/**/*.test.ts",
   "server/**/*.test.ts",
   "electron/**/*.test.mjs",
   "src/**/*.test.ts",
   "shared/**/*.test.ts",
   "packages/**/*.test.ts",
   "companion/**/*.test.ts",
-  "enterprise/**/*.test.ts",
   "connector/**/*.test.ts",
   "scripts/**/*.test.mjs",
   "scripts/**/*.test.ts",
@@ -80,13 +76,9 @@ export default defineConfig({
     // shadows the DOM storage, so UI tests see an empty or missing store.
     execArgv: ["--no-experimental-webstorage"],
     include,
-    // OMB_VITEST_E2E=host (CI's Windows and macOS shards) leaves the e2e files that run on Linux only, and
-    // OMB_VITEST_SKIP the slow e2e files a pull request leaves to main (prDeferredE2e in scripts/ci-scope.mjs).
-    exclude: [...configDefaults.exclude, ...(hostE2eOnly() ? portableE2eFiles(root, include) : []),
-      ...(process.env.OMB_VITEST_SKIP ?? "").split(/\s+/).filter(Boolean)],
     setupFiles: ["server/testing/setup.ts", "src/testing/all-locales.ts"],
     // One file at a time by default: the suite spawns fake provider CLIs and real
-    // harness servers, which a laptop feels. CI sets its runner's count (scripts/ci-scope.mjs).
+    // harness servers, which a laptop feels. CI sets its runner's count.
     fileParallelism: workers > 1,
     maxWorkers: workers,
     // --shard splits the files by recorded CI seconds, not count

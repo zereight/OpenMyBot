@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { TURN_IMAGE_MAX_BYTES as SERVER_TURN_IMAGE_MAX_BYTES, TURN_IMAGE_MAX_COUNT as SERVER_TURN_IMAGE_MAX_COUNT } from "../../server/turn-images";
 import { FILE_MAX_BYTES, fitImagesToSlots, IMAGE_MAX_BYTES, imageBytesLeft, imageSlotsLeft, imagesThatFit, intakeFiles, TURN_IMAGE_MAX_BYTES, TURN_IMAGE_MAX_COUNT, type Attachment } from "./composer-attachments";
 
 type Fake = { name: string; size: number; type: string; text: () => Promise<string> };
@@ -245,11 +244,6 @@ describe("intakeFiles", () => {
     expect(notices).toEqual([`A message takes up to ${TURN_IMAGE_MAX_COUNT} images, 40 MB in all. c.png wasn't attached.`]);
     expect(imagesThatFit(pasted, 3, (notice) => notices.push(notice))).toHaveLength(3);
     expect(notices).toHaveLength(1);
-  });
-
-  it("keeps the image caps in step with the server", () => {
-    expect(TURN_IMAGE_MAX_COUNT).toBe(SERVER_TURN_IMAGE_MAX_COUNT);
-    expect(TURN_IMAGE_MAX_BYTES).toBe(SERVER_TURN_IMAGE_MAX_BYTES);
   });
 
   it("stops at the image bytes a message can still take, so large images are never refused at send", async () => {

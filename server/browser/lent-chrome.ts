@@ -2,10 +2,13 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type Server, type Socket } from "node:net";
 
 import { cloudLendingRefusalText, ONLY_THE_PERSON, type CloudLendingRefusal } from "../cloud-lending.ts";
-import type { ChromeRoute } from "../device-links.ts";
+import type { LinkOpened } from "../../electron/device-link-protocol.mjs";
 
 export type LentChromeProblem = "offline" | "not-lent" | "no-chrome" | "unreachable" | "not-allowed";
 export type ChromeLender = { name: string; device: "PC" | "Mac" | "computer"; online: boolean };
+
+/** A lent computer's real Chrome, as one connection's way in. */
+export interface ChromeRoute { open(): Promise<LinkOpened> }
 
 export interface LentChromeDeps {
   route(session: string): ChromeRoute | null;

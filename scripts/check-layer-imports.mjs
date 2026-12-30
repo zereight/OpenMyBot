@@ -1,6 +1,6 @@
 // Ratchets cross-layer relative imports across `server/`, `src/`, `electron/`, and `companion/`.
 // Strict zero-coupling boundaries stay at 0; legacy cross-layer pairs may only shrink over time.
-// Shared pure logic belongs in `shared/`, `packages/`, or zero-dep `electron/tailnet.mjs` when `app.asar` needs it.
+// Shared pure logic belongs in `shared/`, or `packages/`.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -19,10 +19,10 @@ export const LAYER_IMPORT_CEILINGS = Object.freeze({
   "companion->src": 0,
   "src->server": 0,
   "src->companion": 0,
-  "server->companion": 9,
-  "server->src": 40,
-  "server->electron": 53,
-  "src->electron": 178,
+  "server->companion": 1,
+  "server->src": 5,
+  "server->electron": 19,
+  "src->electron": 145,
 });
 
 const IMPORT_RE =

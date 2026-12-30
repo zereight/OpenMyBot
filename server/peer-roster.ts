@@ -1,7 +1,7 @@
 import { botOwner } from "../shared/bot-owner.ts";
 import { coordinates } from "../shared/department-reach.ts";
 import { audienceWithin, sameAudience } from "./bot-visibility.ts"; import { audienceOf, type DepartmentBot } from "./department-access.ts"; import type { DefaultBotFields } from "../shared/default-bot.ts";
-import type { BotActivity } from "./store.ts"; import type { DepartmentReach } from "../shared/departments.ts";
+import type { BotActivity } from "../shared/wire.ts"; import type { DepartmentReach } from "../shared/departments.ts";
 
 export interface RosterMember extends Pick<DefaultBotFields, "defaultBot"> {
   id: string;

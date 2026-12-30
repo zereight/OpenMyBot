@@ -3,7 +3,6 @@ import type { Bot, Group, Message } from "@/state/store";
 import { botPreview, groupPreview, lastPreviewable, serverCardText, waitingHandoffPreview, waitingPreview } from "./sidebar-preview";
 import { NEEDS_YOU_WINDOW_MS } from "../../shared/today";
 import { setLocale } from "@/lib/i18n";
-import { WAIT_MESSAGES, waitSourceRefusal } from "../../server/routes/waits";
 
 let at = 0;
 const message = (fields: Partial<Message>): Message => ({ id: `m${++at}`, at, role: "bot", kind: "text", ...fields }) as Message;
@@ -83,14 +82,6 @@ describe("sidebar previews", () => {
 
   it("says nothing under a room nobody has written in", () => {
     expect(groupPreview({ id: "g", name: "Corporate", memberIds: ["ada"], messages: [] } as unknown as Group, [bot], [], false)).toBe("");
-  });
-
-  it("credits a line the person typed in a group chat to them", () => {
-    const typed = message({ role: "user", text: "Summarize the report." });
-    const group = (messages: Message[]) => ({ id: "g", name: "Team", memberIds: ["ada"], messages }) as unknown as Group;
-    expect(groupPreview(group([typed]), [bot], [], false)).toBe("You: Summarize the report.");
-    // A group chat refuses waits (server/routes/waits.ts), so no wait's note reaches one and its preview credits no one here.
-    expect(waitSourceRefusal({ owned: true, room: true, depth: 0, handedOff: false, routineRun: false, outsideDriven: false, personStarted: true, guest: false, op: "create" })).toBe(WAIT_MESSAGES.room);
   });
 
   it("keeps a failed step's error line and a recovery or notice line as they are", () => {

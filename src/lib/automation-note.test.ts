@@ -2,9 +2,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import { bubbleGroup } from "@/components/chat-bubble";
 import { lastLine } from "@/components/sidebar-preview";
 import type { Bot, Message } from "@/state/store";
-import { continueNote, retryNote, startPrompt } from "../../server/routine-recovery";
-import { composeExecutionPrompt } from "../../server/routine-execution";
-import { createWaitHost } from "../../server/wait-host";
 import { automationNote, automationNoteTitle, knownWaits, lastRequests } from "./automation-note";
 import { setLocale } from "./i18n";
 import { unreadContextMessage } from "./unread-context";
@@ -12,16 +9,17 @@ import { firstUnreadMessageId } from "./unread-divider";
 
 afterEach(() => setLocale("en"));
 
-/** The line a wait's follow-up run starts its turn with, built by the server's own code. */
-function followUpLine(label: string, followUp: string, retried?: "restarted" | "stalled", said = false): string {
-  let queued = "";
-  const host = createWaitHost({
-    store: {} as never, directChat: () => true, threadBusy: () => false, wrote: () => {}, notify: () => {}, cloudHome: false,
-    enqueue: (input) => { queued = input.prompt ?? ""; return { id: "run" }; },
-  });
-  host.followUp!({ id: "wait-1", botId: "bot", threadId: "thread", label, followUp } as never);
-  const first = composeExecutionPrompt({ id: "wait:wait-1", name: label, trigger: "webhook", runOn: "maus" }, queued, undefined);
-  return startPrompt({ retried }, queued, first, () => said);
+// As server/rust/src/runner.rs writes them.
+const FIRST_START = { restarted: "was cut off when OpenMyBot restarted", stalled: "failed" };
+const retryNote = (cause: keyof typeof FIRST_START) => `[OpenMyBot: this run's first start ${FIRST_START[cause]} before it finished. If it already did part of the work, ` +
+  "check what it did (files, messages sent, anything started) so nothing is done twice; then finish the routine.]";
+const continueNote = (cause: keyof typeof FIRST_START) => `[OpenMyBot: this run's first start ${FIRST_START[cause]} before it finished. The routine's instructions are in the message above ` +
+  "and are not repeated here. Check what the first start already did (files, messages sent, anything started) so nothing is done twice; then finish the routine.]";
+
+function followUpLine(label: string, followUp: string, retried?: keyof typeof FIRST_START, said = false): string {
+  const line = `[Wait finished: ${label}] ${followUp}`;
+  if (!retried) return line;
+  return said ? continueNote(retried) : `${line}\n\n${retryNote(retried)}`;
 }
 
 const typed = (text: string, extra: Partial<Message> = {}): Message => ({ id: "m", role: "user", kind: "text", at: 1, text, ...extra }) as Message;

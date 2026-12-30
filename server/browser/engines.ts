@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { BrowserLive } from "../browser-live.ts";
 import type { BrowserRuntime, BrowserSpawnSpec } from "../browser-runtime.ts";
 import type { StepContext } from "../browser-steps.ts";
-import type { LoginBrowserInput } from "../login-fill.ts";
+import type { LoginBrowserInput } from "./login-frames.ts";
 import { LocalBackend, type Backend } from "./backends.ts";
 import { sandboxDisabled } from "./chrome/host-setup.ts";
 import type { HostKind } from "./chrome/flags.ts";

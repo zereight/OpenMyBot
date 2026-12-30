@@ -54,15 +54,11 @@ describe("brand name", () => {
     const expectations: [string, string][] = [
       ["electron/control-plane-client.mjs", 'payload.service !== "openmausbot-control-plane"'],
       ["companion/src/index.ts", "_openmausbot._tcp"],
-      ["electron/open-at-login.mjs", "\"autostart\", \"openmausbot.desktop\""],
-      ["electron/main.mjs", 'setAsDefaultProtocolClient("openmausbot")'],
-      ["electron/desktop-server-auth.cjs", "X-OpenMausBot-Desktop-Owner"],
       ["electron-builder.yml", "productName: OpenMausBot"],
       ["electron-builder.yml", "appId: com.openmausbot.app"],
       ["electron-builder.yml", "to: OpenMausBot Pointer.app"],
       ["electron/build-pointer-helper.mjs", '"OpenMausBot Pointer.app"'],
       ["electron/point-main.mjs", '"OpenMausBot Pointer.app"'],
-      ["Dockerfile", "ln -s openmybot /usr/local/bin/openmausbot"],
       ["NOTICE", "OpenMausBot"],
     ];
     for (const [file, needle] of expectations) {
