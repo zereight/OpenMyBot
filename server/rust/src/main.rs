@@ -44,6 +44,7 @@ mod pages;
 mod passed_files;
 mod peer;
 mod pi_app;
+mod pi_models;
 mod programs;
 mod progress;
 mod prompt;

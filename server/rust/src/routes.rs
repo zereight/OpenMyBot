@@ -323,7 +323,11 @@ impl Server {
             Route::LiveCall => Ok(startup::live_call()),
             Route::Theme => Ok(startup::theme(&self.data)),
             Route::Config => Ok(pi_app::config(&self.data, &self.browser)),
-            Route::Instances => Ok(pi_app::instances(&self.data, &self.browser)),
+            Route::Instances => Ok(pi_app::instances(
+                &self.data,
+                &self.browser,
+                self.messages.owned(),
+            )),
             Route::SavedPages => Ok(reply::json(StatusCode::OK, &json!({ "apps": [] }))),
             Route::PublishedApps => Ok(pi_app::published_apps()),
             Route::ConnectedApps => Ok(pi_app::connected_apps()),
@@ -500,6 +504,17 @@ impl Server {
             Change::Progress => return self.progress(body),
             Change::Way(bot) => return self.way_of_working(bot, body),
             Change::SuggestReply => return self.suggest_reply(body),
+            Change::RefreshModels(id) => {
+                if !pi_app::is_pi(&self.data, id) {
+                    return Err(Refused::Asked(
+                        StatusCode::NOT_FOUND,
+                        "unknown instance".into(),
+                    ));
+                }
+                pi_app::refresh_models(&self.data, id)
+                    .map_err(|why| Refused::Asked(StatusCode::BAD_GATEWAY, why))?;
+                return Ok(pi_app::instances(&self.data, &self.browser, true));
+            }
             Change::DropSide(id) => return Ok(self.drop_side(id)),
             Change::Noted => return Ok(reply::json(StatusCode::OK, &json!({ "ok": true }))),
             Change::OrderBots => return self.order_bots(body),
@@ -604,6 +619,7 @@ impl Server {
             | Change::Progress
             | Change::Way(_)
             | Change::SuggestReply
+            | Change::RefreshModels(_)
             | Change::DropSide(_)
             | Change::Noted
             | Change::OrderBots
@@ -1874,6 +1890,7 @@ enum Change {
     Progress,
     Way(String),
     SuggestReply,
+    RefreshModels(String),
     DropSide(String),
     OrderBots,
     OrderSections,
@@ -1919,6 +1936,9 @@ impl Change {
         }
         match (method.as_str(), &parts[..]) {
             ("POST", ["suggested-reply"]) => return Some(Self::SuggestReply),
+            ("POST", ["instances", id, "refresh-models"]) => {
+                return word(id).map(Self::RefreshModels);
+            }
             ("POST", ["side-question"]) => return Some(Self::SideQuestion),
             ("POST", ["side-question", "progress"]) => return Some(Self::Progress),
             ("POST", ["bots", bot, "way-of-working"]) => return word(bot).map(Self::Way),
