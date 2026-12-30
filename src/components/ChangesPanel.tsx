@@ -24,6 +24,8 @@ interface ChangedRepo {
   branch: string | null;
   /** The branch the changes are counted from; null for the last commit. */
   against: string | null;
+  /** All of it is in that branch by now: the files are what it brought there. */
+  merged: boolean;
   files: ChangedFile[];
   /** Files past the ones listed. */
   more: number;
@@ -88,13 +90,13 @@ function Repo({ botId, threadId, repo, at }: { botId: string; threadId: string; 
         <span dir="auto" title={repo.branch ?? undefined} className="min-w-0 truncate">{repo.branch ?? t("changedFiles.noBranch")}</span>
       </p>
       <p className="pb-1.5 text-[12px] leading-4 text-ink-tertiary">
-        {repo.against ? t("changedFiles.against", { count, branch: repo.against }) : t("changedFiles.sinceCommit", { count })}
+        {repo.against ? t(repo.merged ? "changedFiles.merged" : "changedFiles.against", { count, branch: repo.against }) : t("changedFiles.sinceCommit", { count })}
       </p>
       <ul className="overflow-hidden rounded-xl bg-card">
         {repo.files.map((file) => <FileRow key={file.path} threadId={threadId} repo={repo.path} file={file} at={at} />)}
       </ul>
       {repo.more > 0 && <p className="pt-1.5 text-[12px] leading-4 text-ink-tertiary">{t("changedFiles.more", { count: repo.more })}</p>}
-      {repo.against && (
+      {repo.against && !repo.merged && (
         <button type="button" className="ui-button ui-button-sm mt-2"
           onClick={() => {
             leadComposerDraft(`bot:${botId}:${threadId}`, pullRequestAsk(repo.path, repo.branch, repo.against!));

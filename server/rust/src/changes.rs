@@ -180,20 +180,50 @@ impl<'a> Git<'a> {
         (!said.is_empty()).then_some(said)
     }
 
-    /// The commit the checkout is compared with, and what the person knows it as: where it left the remote's main
-    /// branch, else its last commit, else nothing at all.
-    fn base(&self) -> Result<(String, Option<String>), String> {
+    fn base(&self) -> Result<Base, String> {
         let head = ["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"];
+        let now = self.line(&["rev-parse", "-q", "--verify", "HEAD"]);
         let named = self.line(&head).into_iter();
         for name in named.chain(["origin/main".into(), "origin/master".into()]) {
             if let Some(left) = self.line(&["merge-base", &name, "HEAD"]) {
-                return Ok((left, Some(name)));
+                let all_there = now.as_ref() == Some(&left) && self.untouched()?;
+                let before = all_there.then(|| self.before_merge(&name)).flatten();
+                return Ok(Base {
+                    merged: before.is_some(),
+                    commit: before.unwrap_or(left),
+                    against: Some(name),
+                });
             }
         }
-        self.line(&["rev-parse", "-q", "--verify", "HEAD"])
-            .or_else(|| self.line(&["hash-object", "-t", "tree", "/dev/null"]))
-            .map(|base| (base, None))
+        now.or_else(|| self.line(&["hash-object", "-t", "tree", "/dev/null"]))
+            .map(|commit| Base {
+                commit,
+                against: None,
+                merged: false,
+            })
             .ok_or_else(|| "git found nothing to compare with".into())
+    }
+
+    fn untouched(&self) -> Result<bool, String> {
+        let asked = [&DIFF[..], &["--name-only", "HEAD", "--"]].concat();
+        let (said, _) = self.run(&asked, LIST_BYTES, &[0])?;
+        Ok(said.is_empty() && self.untracked(None)?.is_empty())
+    }
+
+    /// Where the branch had left `main` when a merge commit brought it in; none for a branch that brought nothing.
+    fn before_merge(&self, main: &str) -> Option<String> {
+        let range = format!("HEAD..{main}");
+        let asked = [
+            "rev-list",
+            "--first-parent",
+            "--ancestry-path",
+            "--reverse",
+            &range,
+        ];
+        let merges = self.line(&asked)?;
+        let onto = format!("{}^1", merges.lines().next()?);
+        let left = self.line(&["merge-base", &onto, "HEAD"])?;
+        (self.line(&["rev-parse", "HEAD"])? != left).then_some(left)
     }
 
     fn untracked(&self, path: Option<&str>) -> Result<Vec<String>, String> {
@@ -211,8 +241,8 @@ impl<'a> Git<'a> {
     }
 
     fn told(&self, name: String) -> Result<Value, String> {
-        let (base, against) = self.base()?;
-        let asked = [&DIFF[..], &["--raw", "--numstat", "-z", &base, "--"]].concat();
+        let base = self.base()?;
+        let asked = [&DIFF[..], &["--raw", "--numstat", "-z", &base.commit, "--"]].concat();
         let (said, whole) = self.run(&asked, LIST_BYTES, &[0])?;
         if !whole {
             return Err("too many files changed".into());
@@ -241,7 +271,7 @@ impl<'a> Git<'a> {
             })
             .collect();
         Ok(json!({
-            "path": self.repo, "name": name, "against": against, "files": files, "more": more,
+            "path": self.repo, "name": name, "against": base.against, "merged": base.merged, "files": files, "more": more,
             "branch": self.line(&["symbolic-ref", "--short", "-q", "HEAD"]),
         }))
     }
@@ -252,12 +282,20 @@ impl<'a> Git<'a> {
             let asked = [&DIFF[..], &["--no-index", "--", "/dev/null", path]].concat();
             self.run(&asked, PATCH_BYTES, &[0, 1])?
         } else {
-            let (base, _) = self.base()?;
-            let asked = [&DIFF[..], &[&base, "--", path]].concat();
+            let base = self.base()?;
+            let asked = [&DIFF[..], &[&base.commit, "--", path]].concat();
             self.run(&asked, PATCH_BYTES, &[0])?
         };
         Ok((String::from_utf8_lossy(&said).into_owned(), whole))
     }
+}
+
+/// What a checkout is compared with: where it left the remote's main branch, else its last commit, else nothing at all.
+struct Base {
+    commit: String,
+    against: Option<String>,
+    /// All of it is in that branch by now, so what it brought there is told.
+    merged: bool,
 }
 
 struct File {
@@ -461,6 +499,36 @@ mod tests {
         assert!(patch.contains("+a\n+b\n"), "{patch}");
         repo.git(&["switch", "-q", "--detach"]);
         assert_eq!(repo.told()["branch"], Value::Null);
+    }
+
+    #[test]
+    fn a_merged_branch_still_shows_what_it_brought() {
+        let repo = Folder::new("merged");
+        repo.git(&["init", "-q", "-b", "main"]);
+        repo.write("a.txt", "one\n");
+        repo.git(&["add", "."]);
+        repo.git(&["commit", "-qm", "first"]);
+        repo.git(&["switch", "-qc", "feat/x"]);
+        repo.write("a.txt", "one\ntwo\n");
+        repo.git(&["commit", "-qam", "second"]);
+        repo.git(&["switch", "-q", "main"]);
+        repo.write("other.txt", "x\n");
+        repo.git(&["add", "."]);
+        repo.git(&["commit", "-qm", "someone else's"]);
+        repo.git(&["merge", "-q", "--no-ff", "--no-edit", "feat/x"]);
+        repo.git(&["commit", "-q", "--allow-empty", "-m", "later"]);
+        repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        assert_eq!(repo.told()["files"], json!([]));
+        repo.git(&["switch", "-q", "feat/x"]);
+        let told = repo.told();
+        assert_eq!(told["merged"], true);
+        assert_eq!(told["files"], json!([file("a.txt", "changed", 1, 0)]));
+        let (patch, _) = repo.open().patch("a.txt").unwrap();
+        assert!(patch.ends_with(" one\n+two\n"), "{patch}");
+        repo.write("new.txt", "n\n");
+        let told = repo.told();
+        assert_eq!(told["merged"], false);
+        assert_eq!(told["files"], json!([file("new.txt", "added", 1, 0)]));
     }
 
     #[test]

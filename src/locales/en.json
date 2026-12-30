@@ -3425,6 +3425,7 @@
   "changedFiles.failed": "Couldn't read the changes. Press Read again.",
   "changedFiles.noBranch": "No branch",
   "changedFiles.against": "Files different from {branch}: {count}",
+  "changedFiles.merged": "Merged into {branch}. Files it changed: {count}",
   "changedFiles.sinceCommit": "Files changed since the last commit: {count}",
   "changedFiles.added": "New",
   "changedFiles.deleted": "Deleted",

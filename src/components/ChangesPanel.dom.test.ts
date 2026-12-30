@@ -15,7 +15,7 @@ let host: HTMLDivElement;
 let root: Root;
 const show = (threadId: string) => flushSync(() => root.render(createElement(ChangesPanel, { bot: { id: "bot", threadId, messages: [] } as unknown as Bot })));
 const press = (name: string) => flushSync(() => [...host.querySelectorAll("button")].find((button) => (button.getAttribute("aria-label") ?? button.textContent)!.includes(name))!.click());
-const repo = { path: "/w/app", name: "app", branch: "feat/x", against: "origin/main", more: 2, files: [{ path: "src/a.ts", state: "changed", added: 3, removed: 1 }, { path: "b.png", state: "added", added: null, removed: null }] };
+const repo = { path: "/w/app", name: "app", branch: "feat/x", against: "origin/main", merged: false, more: 2, files: [{ path: "src/a.ts", state: "changed", added: 3, removed: 1 }, { path: "b.png", state: "added", added: null, removed: null }] };
 
 beforeEach(() => {
   api.mockReset();
@@ -47,9 +47,9 @@ it("reads the changes when it opens and when asked, and a file's lines when that
 });
 
 it("writes the request in the message box, once and before what is there, and sends nothing", async () => {
-  api.mockResolvedValue({ repos: [repo, { ...repo, path: "/w/two", branch: "main" }, { ...repo, path: "/w/three", against: null }], checkouts: 3 });
+  api.mockResolvedValue({ repos: [repo, { ...repo, path: "/w/two", branch: "main" }, { ...repo, path: "/w/three", against: null }, { ...repo, path: "/w/four", merged: true }], checkouts: 4 });
   show("t3");
-  await vi.waitFor(() => expect(host.querySelectorAll("section")).toHaveLength(3));
+  await vi.waitFor(() => expect(host.querySelectorAll("section")).toHaveLength(4));
   const ask = (at: number) => [...host.querySelectorAll("section")[at]!.querySelectorAll("button")].find((button) => button.textContent!.includes("Ask for a pull request"));
   const draft = () => getDraft(localStorage, "bot:bot:t3");
   setDraft(localStorage, "bot:bot:t3", "mine");
@@ -60,6 +60,8 @@ it("writes the request in the message box, once and before what is there, and se
   ask(1)!.click();
   expect(draft()).toContain("In /w/two, move the changes to a new branch");
   expect(ask(2)).toBeUndefined();
+  expect(ask(3)).toBeUndefined();
+  expect(host.textContent).toContain("Merged into origin/main. Files it changed: 4");
   expect(api).toHaveBeenCalledTimes(1);
 });
 
