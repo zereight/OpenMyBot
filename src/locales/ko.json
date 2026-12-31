@@ -8718,6 +8718,8 @@
   "work.more": "{count}개 더 보기",
   "work.moreFiles": "외 {count}개",
   "work.fewer": "접기",
+  "work.handOn": "이어서 맡기기",
+  "work.handOnAsk": "{path} 폴더의 {branch} 브랜치 작업을 이어서 해 줘.",
   "work.noThread": "최근 14일 안에 다룬 대화 없음",
   "work.openThread": "{title} 열기",
   "work.detached": "브랜치가 없는 폴더 {count}개는 뺐어요.",
