@@ -5892,7 +5892,7 @@
   "memory.undoing": "Cofanie…",
   "memory.undo": "Cofnij",
   "memory.cantUndo": "Nie można cofnąć",
-  "memory.upkeep.help": "Utrzymuje te notatki w formie, bez konieczności zapamiętywania przez bota: zauważa fakty, o których wspominasz w czatach, i zapisuje je — najważniejsze fakty tutaj, szczegóły w tworzonych przez siebie plikach tematycznych — a co noc porządkuje: wygasłe notatki są archiwizowane, duplikaty scalane, a sprzeczne notatki przekreślane. Fakty o tobie trafiają do „O mnie” (Ustawienia → Ty i Twoje boty), gdzie czyta je każdy bot i możesz usunąć dowolny z nich. Każda zmiana jest widoczna poniżej i można ją cofnąć.",
+  "memory.upkeep.help": "Utrzymuje te notatki w formie, bez konieczności zapamiętywania przez bota. Co noc wygasłe notatki są archiwizowane, duplikaty scalane, a sprzeczne notatki przekreślane. Każda zmiana jest widoczna poniżej i można ją cofnąć.",
   "memory.upkeep.lastTidy": "Ostatnie porządkowanie {time}: {summary}.",
   "memory.source.undo": "cofnięte",
   "memory.source.disk": "zmienione poza aplikacją",

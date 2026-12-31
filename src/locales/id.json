@@ -8009,7 +8009,7 @@
   "memory.undoing": "Mengurungkan…",
   "memory.undo": "Urungkan",
   "memory.cantUndo": "Tidak dapat diurungkan",
-  "memory.upkeep.help": "Menjaga catatan ini tetap rapi tanpa bot perlu mengingatnya: mencatat fakta yang Anda sebutkan dalam percakapan dan menyimpannya (fakta inti di sini, detail di file topik yang dibuatnya), lalu merapikannya setiap malam: catatan kedaluwarsa diarsipkan, duplikat digabungkan, catatan yang bertentangan dicoret. Fakta tentang Anda ditambahkan ke Tentang saya (Pengaturan → Anda dan bot Anda), tempat setiap bot membacanya dan Anda dapat menghapus yang mana saja. Setiap perubahan ditampilkan di bawah dan dapat diurungkan.",
+  "memory.upkeep.help": "Menjaga catatan ini tetap rapi tanpa bot perlu mengingatnya. Setiap malam, catatan kedaluwarsa diarsipkan, duplikat digabungkan, dan catatan yang bertentangan dicoret. Setiap perubahan ditampilkan di bawah dan dapat diurungkan.",
   "memory.upkeep.model": "Model pemeliharaan memori",
   "memory.upkeep.modelAuto": "Otomatis",
   "memory.upkeep.modelFailure.authentication": "Pemeliharaan memori berhenti karena OpenRouter menolak kunci API.",

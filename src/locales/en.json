@@ -8207,7 +8207,7 @@
   "memory.undo": "Undo",
   "memory.revertConflict": "This file changed after that edit, so undoing it now would also erase the newer changes. Undo the newer changes first.",
   "memory.cantUndo": "Can't undo",
-  "memory.upkeep.help": "Keeps these notes in shape without the bot having to remember: notices facts you mention in chats and files them (core facts here, detail in topic files it creates) and tidies up every night: expired notes are archived, duplicates merged, contradicted notes crossed out. Facts about you are added to About me (Settings → You and your bots), where every bot reads them and you can remove any. Every change shows below and can be undone.",
+  "memory.upkeep.help": "Keeps these notes in shape without the bot having to remember. Every night, expired notes are archived, duplicates merged and contradicted notes crossed out. Every change shows below and can be undone.",
   "memory.upkeep.model": "Memory upkeep model",
   "memory.upkeep.modelAuto": "Automatic",
   "memory.upkeep.modelFailure.authentication": "Memory upkeep stopped because OpenRouter refused the API key.",
