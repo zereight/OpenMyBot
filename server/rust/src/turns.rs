@@ -16,6 +16,7 @@ use serde_json::{Map, Value, json};
 use crate::about::{self, About};
 use crate::admission::{self, Plan};
 use crate::browser;
+use crate::check_work::Check;
 use crate::commands;
 use crate::engine::{self, Said, Steered, Steering, Usage};
 use crate::followups::{self, Waiting};
@@ -272,6 +273,8 @@ pub(crate) struct Turn {
     pub limited: u8,
     /// It took over from one the conversation's own model refused.
     backup: bool,
+    /// The check whose findings it fixes.
+    fixes: Option<Arc<Check>>,
 }
 
 impl Turn {
@@ -517,6 +520,8 @@ pub(crate) struct Line<'a> {
     pub limited: u8,
     /// The turn the conversation's own model refused, which it takes over.
     pub refused: Option<&'a Turn>,
+    /// The check whose findings it is to fix.
+    pub fixes: Option<&'a Arc<Check>>,
     /// The goal whose turn it starts.
     pub goal: Option<&'a Arc<Goal>>,
     /// The owner's earlier message it stands in place of.
@@ -540,6 +545,7 @@ impl<'a> Line<'a> {
             unseen: false,
             limited: 0,
             refused: None,
+            fixes: None,
             goal: None,
             instead_of: None,
         }
@@ -682,7 +688,9 @@ impl Server {
             };
             let from_page = sent.about.row.contains_key("fromApp");
             let stops = followups::is_stop(&sent.text) && !sent.late && !from_page;
-            let working = self.turns.is_running(thread) || self.goals.is_live(thread);
+            let working = self.turns.is_running(thread)
+                || self.goals.is_live(thread)
+                || self.checks.is_live(thread);
             if stops && working {
                 let stored = self.tell_line(thread, sent.row(target), None)?;
                 drop(roster);
@@ -1265,6 +1273,7 @@ impl Server {
             waits: shown && line.work.is_none(),
             limited: line.limited,
             backup: line.refused.is_some(),
+            fixes: line.fixes.cloned(),
         };
         let at = message["at"].as_u64().expect("a row has a time");
         let cwd = turn.plan.launch.cwd.to_string_lossy().into_owned();
@@ -1327,6 +1336,9 @@ impl Server {
             state.running.insert(thread.to_owned(), running);
             state.began.insert(id.to_owned(), now());
         }
+        if line.fixes.is_none() {
+            self.leave_check(roster, id, thread);
+        }
         roster.work(id, thread, true);
         let server = self.clone();
         tokio::task::spawn_blocking(move || server.run(turn));
@@ -1344,10 +1356,11 @@ impl Server {
             .get(thread)
             .is_some_and(|running| !named(running));
         let goal = !other && self.stop_goal(thread);
+        let check = !other && self.checks.stop(thread);
         let mut state = self.turns.state();
         let running = state.running.get_mut(thread);
         let Some(running) = running.filter(|running| named(running)) else {
-            if goal {
+            if goal || check {
                 return reply::json(StatusCode::OK, &json!({ "ok": true }));
             }
             return reply::json(
@@ -1519,13 +1532,20 @@ impl Server {
         self.report_automations();
         self.drain();
         self.start_work();
+        let error = error.map(str::to_owned);
+        let error = error.or_else(|| stopped.then(|| "it was stopped".to_owned()));
         if let Some(goal) = &turn.goal {
-            let error = error.map(str::to_owned);
-            let error = error.or_else(|| stopped.then(|| "it was stopped".to_owned()));
             goal.turn_ended(StepEnd {
                 said: private,
                 error,
             });
+        } else if let Some(check) = &turn.fixes {
+            check.turn_ended(StepEnd {
+                said: said.to_owned(),
+                error,
+            });
+        } else if let Some(check) = self.checks.begun_by(&turn.thread, &turn.id) {
+            self.check_answer(&check);
         }
     }
 
@@ -2220,9 +2240,23 @@ impl Server {
         let saved = roster.end_turn(&self.data, &turn.bot, thread, &ended);
         let over = self.turns.state().running.remove(thread);
         saved?;
-        if over.is_some_and(|over| !over.asks.is_empty()) {
+        let asks = over.is_some_and(|over| !over.asks.is_empty());
+        if asks {
             roster.ask(&turn.bot, thread, true);
         }
+        let goes_on = self
+            .waiting()?
+            .iter()
+            .any(|one| one.thread == thread && one.is_owners());
+        let work = turn.work.as_ref().map(|work| work.id.as_str());
+        let goes_on = goes_on || takes_over || (!stopped && self.awaits_teammates(work, &turn.id));
+        let checked = succeeded
+            && turn.is_owners()
+            && heard.said.is_some()
+            && !asks
+            && !goes_on
+            && self.begins_check(&mut roster, (&turn.bot, thread), (&turn.id, &turn.asked))?;
+        let goes_on = goes_on || checked || turn.fixes.is_some();
         let stop = match (stopped, &outcome) {
             (true, _) => "cancelled",
             (false, Ok(_)) => "end_turn",
@@ -2235,12 +2269,6 @@ impl Server {
         );
         let bot = roster.bot(&turn.bot).expect("a change keeps the bot");
         self.tell_thread(bot, thread)?;
-        let goes_on = self
-            .waiting()?
-            .iter()
-            .any(|one| one.thread == thread && one.is_owners());
-        let work = turn.work.as_ref().map(|work| work.id.as_str());
-        let goes_on = goes_on || takes_over || (!stopped && self.awaits_teammates(work, &turn.id));
         let trouble = trouble
             .as_deref()
             .filter(|_| turn.goal.is_none() && turn.run.is_none());

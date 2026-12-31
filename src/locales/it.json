@@ -3307,7 +3307,6 @@
   "botSettings.checkWork.title": "Controlla prima di completare",
   "botSettings.checkWork.help": "Un altro bot o un'altra AI controlla ogni risposta completata rispetto alla tua richiesta prima di considerarla conclusa: fino a {checks} controlli e {fixes} correzioni per risposta, ciascuno come turno AI completo.",
   "botSettings.checkWork.checker": "Controllato da",
-  "botSettings.checkWork.ownThread": "Una conversazione dedicata su un'altra AI",
   "settings.threadCleanup.title": "Pulizia del registro eventi",
   "settings.threadCleanup.subtitle": "Accorcia i registri che le conversazioni accumulano mentre sono in esecuzione.",
   "settings.threadCleanup.retention.enable": "Elimina i registri eventi delle conversazioni finite dopo",

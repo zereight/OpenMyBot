@@ -11301,7 +11301,6 @@
   "botSettings.checkWork.title": "完成前先檢查",
   "botSettings.checkWork.help": "每則回覆在標示為完成前，會由另一個機器人或 AI 對照你的需求進行檢查：每則回覆最多進行 {checks} 次檢查與 {fixes} 次修正，每次皆為完整的 AI 輪次。",
   "botSettings.checkWork.checker": "檢查者",
-  "botSettings.checkWork.ownThread": "另一個 AI 上的獨立對話",
   "attach.besideAria": "對話旁的 {name}",
   "attach.besideClose": "關閉預覽",
   "model.effort.ultra": "極致",

@@ -52,7 +52,8 @@ const XAI: &str = "xai";
 const INSTANCE: [&str; 4] = ["driver", "displayName", "config", "environment"];
 const INSTANCE_CONFIG: [&str; 2] = ["cli", "fullAuto"];
 /// `mcpServers` and `connectorTools` say which of the tools a turn may use that this server mounts none of.
-const BOT: [&str; 55] = [
+const BOT: [&str; 56] = [
+    "checkWork",
     "installedPackage",
     "playbooks",
     "mcpServers",
@@ -267,6 +268,14 @@ pub fn working_folder(data: &Path, bot: &Value, thread: &str) -> Result<PathBuf,
     folder_of(bot, task.unwrap_or(&Value::Null), &private).map(|(folder, _)| folder)
 }
 
+/// The model a conversation runs on: its own choice, else the bot's.
+pub fn selection<'a>(bot: &'a Value, thread: &str) -> &'a Value {
+    let mut tasks = bot["tasks"].as_array().into_iter().flatten();
+    let task = tasks.find(|task| task["threadId"] == *thread);
+    let own = task.and_then(|task| task.get("modelSelection"));
+    own.unwrap_or(&bot["modelSelection"])
+}
+
 fn sandboxed(env: impl Fn(&str) -> Option<String>) -> bool {
     let is = |name: &str, values: &[&str]| env(name).is_some_and(|set| values.contains(&&*set));
     env("OMB_BOT_BOX").is_some()
@@ -313,9 +322,8 @@ pub fn plan(
         return Err("the bots' sandbox is not ported".into());
     }
 
-    let selection = task.get("modelSelection").unwrap_or(&bot["modelSelection"]);
     let selection = only(
-        selection,
+        selection(bot, thread),
         &["instanceId", "model", "effort"],
         "the model choice",
     )?;

@@ -15,6 +15,7 @@ vi.mock("@/lib/cloud-guest", () => ({ useCanWriteIn: () => true, useReactor: () 
 vi.mock("./ModelPicker", () => ({ ModelPicker: () => null }));
 
 const { ChatView } = await import("./ChatView");
+const { StatusActivityRow } = await import("./StatusActivityRow");
 const { BotEditorStore, initialState } = await import("@/state/store");
 const { t } = await import("@/lib/i18n");
 const { reducer } = await import("@/state/store");
@@ -47,6 +48,27 @@ const state: AppState = {
 };
 
 describe("Check before done rounds in the chat", () => {
+  it("shows a check of this server as one line that opens what it said, all of it", async () => {
+    const api = vi.fn(async (url: string) => new Response(JSON.stringify(url.endsWith("/messages/n/tool") ? { output: "issues: 1\n1. dusk, not dawn" } : {})));
+    vi.stubGlobal("fetch", api);
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    const message = { id: "n", at, role: "bot", kind: "activity", checkRound: 1, tool: { name: "notice: Spare found 1 issue", ok: true, output: "issues: 1", clipped: true } } as Message;
+    try {
+      flushSync(() => root.render(createElement(BotEditorStore, { value: { state, dispatch: vi.fn(), flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} }, children: createElement(StatusActivityRow, { message, threadId: "pepper-thread" }) })));
+      const row = container.querySelector<HTMLDetailsElement>("[data-testid=check-report]")!;
+      expect(row.querySelector("summary")!.textContent).toBe("Spare found 1 issue");
+      expect(row.open).toBe(false);
+      row.open = true;
+      row.dispatchEvent(new Event("toggle"));
+      await vi.waitFor(() => expect(row.textContent).toContain("1. dusk, not dawn"));
+    } finally {
+      root.unmount();
+      container.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("shows an answer a check sent back as one line that opens and folds again, and the fixed answer in full", () => {
     vi.stubGlobal("fetch", () => new Promise(() => {}));
     const container = document.createElement("div");
