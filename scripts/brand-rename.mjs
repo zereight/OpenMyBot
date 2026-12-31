@@ -30,7 +30,7 @@ import { sourceHash } from "./generate-locale.mjs";
 export const SKIP_PATHS = [
   /^electron\/vendor\//, /^pnpm-lock\.yaml$/, /^cloudflare\//, /^LICENSE$/, /^NOTICE$/, /^CLA\.md$/, /^LICENSING\.md$/, /^enterprise\//, /^third_party\//,
   /^electron-builder\.yml$/, /^scripts\/verify-linux-package\.mjs$/, /^docs\/verification\/evidence\//,
-  /^companion\/src\/e2e\/vectors\//, /^companion\/src\/e2e\/gen-vectors\.ts$/, /^relay\/test\/vectors\//,
+  /^companion\/src\/e2e\/vectors\//, /^companion\/src\/e2e\/gen-vectors\.ts$/, /^relay\/test\/vectors\//, /^server\/rust\/src\/webhooks\.vectors\.json$/,
   /^evals\/live\/judge\/prompts\//, /^shared\/package-fixtures\/.+\.v\d+\.(?:json|md)$/,
   /^docs\/brand-rename\.md$/, /^scripts\/brand-rename\.mjs$/, /^src\/lib\/brand-name\.test\.ts$/,
 ];

@@ -98,7 +98,7 @@
     "vega": "6.4.0",
     "vega-embed": "7.3.0",
     "vega-lite": "6.5.0",
-    "ws": "8.23.0",
+    "ws": "8.23.4",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "yaml": "^2.9.0",
     "zod": "4.6.7"
