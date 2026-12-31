@@ -11,9 +11,11 @@ export const FILE_COMMENT_LIMITS = {
 } as const;
 
 /** Where a comment sits: source lines and UTF-16 offsets for a text or code file, a page of a PDF, a cell or block of
- * cells of a spreadsheet ("B4" or "B2:C5"), or, for a Word file, the quote itself with the text around it. */
+ * cells of a spreadsheet ("B4" or "B2:C5"), or, for a Word file, the quote itself with the text around it. A line of a
+ * patch has both offsets 0; one the patch removed is numbered as in the file before it. */
 export type FileCommentAnchor =
   | { kind: "lines"; startLine: number; endLine: number; start: number; end: number }
+  | { kind: "removed"; startLine: number; endLine: number }
   | { kind: "page"; page: number }
   | { kind: "cells"; sheet: string; cells: string }
   | { kind: "passage" };
@@ -21,7 +23,7 @@ export type FileCommentAnchor =
 /** One cell ("B4") or a block of cells ("B2:C5"), as a spreadsheet names them. */
 export const CELLS = /^[A-Z]{1,3}[1-9]\d{0,6}(?::[A-Z]{1,3}[1-9]\d{0,6})?$/;
 
-const ANCHOR_KINDS: readonly string[] = ["lines", "page", "cells", "passage"] satisfies FileCommentAnchor["kind"][];
+const ANCHOR_KINDS: readonly string[] = ["lines", "removed", "page", "cells", "passage"] satisfies FileCommentAnchor["kind"][];
 
 /** A comment on a file in the right pane, as a send carries it (POST /api/bots/:id/messages `pointed`). */
 export interface FileComment {
@@ -158,6 +160,17 @@ export function lineAt(source: string, offset: number): number {
   return line;
 }
 
+/** Where the line numbered `line` starts. */
+export function lineStart(source: string, line: number): number {
+  let at = 0;
+  for (let n = 1; n < line; n += 1) {
+    const next = source.indexOf("\n", at);
+    if (next === -1) break;
+    at = next + 1;
+  }
+  return at;
+}
+
 /** The comment's anchor and context for where its quote now sits in `source`; null when the quote is gone. */
 export function anchorIn(source: string, quote: string, before: string, after: string, near = 0): (Pick<FileComment, "anchor" | "before" | "after"> & { ambiguous: boolean }) | null {
   const found = locateQuote(source, quote, before, after, near);
@@ -175,5 +188,6 @@ export function fileCommentPlace(anchor: FileCommentAnchor): string {
   if (anchor.kind === "page") return `page ${anchor.page}`;
   if (anchor.kind === "cells") return `sheet "${anchor.sheet}", ${anchor.cells.includes(":") ? "cells" : "cell"} ${anchor.cells}`;
   if (anchor.kind === "passage") return "";
-  return anchor.startLine === anchor.endLine ? `line ${anchor.startLine}` : `lines ${anchor.startLine}–${anchor.endLine}`;
+  const lines = anchor.startLine === anchor.endLine ? `line ${anchor.startLine}` : `lines ${anchor.startLine}–${anchor.endLine}`;
+  return anchor.kind === "removed" ? `removed ${lines} of the file before the change` : lines;
 }

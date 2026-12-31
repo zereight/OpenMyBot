@@ -5,6 +5,8 @@ import { getHighlighter, grammarFile, loadGrammar, SHIKI_THEMES } from "./highli
 export interface PatchLine {
   kind: "hunk" | "added" | "removed" | "same";
   text: string;
+  /** Its number: in the file before the change for a removed line, else in the file as it is now. A hunk has none. */
+  at?: number;
 }
 export type ColouredLine = { text: string; colour?: string }[];
 

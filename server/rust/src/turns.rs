@@ -13,7 +13,7 @@ use omb_gate::json::{cut_at, is_js_space};
 use serde_json::value::RawValue;
 use serde_json::{Map, Value, json};
 
-use crate::about::About;
+use crate::about::{self, About};
 use crate::admission::{self, Plan};
 use crate::browser;
 use crate::commands;
@@ -371,7 +371,12 @@ impl Sent {
         let text = match press {
             Some(_) => "",
             None if page => "",
-            None => text.ok_or(wrong("text required"))?,
+            None => {
+                let mut pointed = body["pointed"].as_array().into_iter().flatten();
+                let comments = pointed.any(about::is_comment);
+                text.or(comments.then_some(""))
+                    .ok_or(wrong("text required"))?
+            }
         };
         let goal = match asked.get("mode").map(|mode| mode.as_str()) {
             None | Some(Some("chat")) => false,
@@ -575,7 +580,8 @@ impl Server {
         let mut known = known.chain(waiting.iter().map(Waiting::send_id));
         let again = sent.send_id.is_some() && known.any(|one| one == sent.send_id.as_deref());
         if !again && !sent.goal {
-            sent.about = About::read(&messages, body)?;
+            let language = lines::language(&self.data);
+            sent.about = About::read(&thread, &language, &messages, body)?;
         }
         if !body["appMessage"].is_null() {
             let (text, page) = sent.about.sent(&messages, &body["appMessage"])?;
@@ -909,6 +915,7 @@ impl Server {
             "messageId": id,
             "text": sent.text,
             "prompt": words,
+            "lead": sent.about.lead,
             "queuedAt": now() as u64,
             "first": true,
         });
@@ -1068,7 +1075,8 @@ impl Server {
             return self.tell_queues();
         }
         let line = Line {
-            words: Some(one.words()),
+            words: Some(&one.words()[one.lead().len()..]),
+            lead: one.lead(),
             pressed: one.row().contains_key("fromApp"),
             row: one.row(),
             send_id: one.send_id(),

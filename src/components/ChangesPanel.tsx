@@ -1,11 +1,13 @@
 import { ChevronRight, GitBranch, GitPullRequest, Loader2, RefreshCw, Square, Volume2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { cn } from "@/lib/cn";
 import { formatTime } from "@/lib/clock-time";
 import { leadComposerDraft } from "@/lib/drafts";
 import { activeLocale, t } from "@/lib/i18n";
+import { commentOnLine, isOnLine, madeOnPatch, type LineDraft } from "@/lib/line-comments";
 import { deviceSpeaks } from "@/lib/local-voice";
 import { colourPatch, type ColouredLine, type PatchLine } from "@/lib/patch-colours";
+import { setFileCommentStatus, useFileComments } from "@/lib/pointed-chips";
 import { speaker } from "@/lib/tts";
 import { useSpeech } from "@/lib/tts/useSpeech";
 import { useFeature } from "@/lib/use-feature";
@@ -14,6 +16,7 @@ import { currentTaskBot, type Bot } from "@/state/store";
 import { isNewChatThread } from "@/state/new-chat";
 import { plainPreviewText } from "../../shared/plain-preview";
 import { BesidePanel } from "./BesidePanel";
+import { LineComment, LineCommentButton, LineCommentForm } from "./LineComments";
 import { ConflictLine, conflictsOf, ThreadPill, type WorkBranch } from "./work-branch";
 
 const THREADS_SHOWN = 3;
@@ -160,6 +163,8 @@ function pullRequestAsk(path: string, branch: string | null, against: string): s
 
 function FileRow({ botId, threadId, repo, file, at }: { botId: string; threadId: string; repo: string; file: ChangedFile; at: number }) {
   const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<LineDraft | null>(null);
+  const note = useRef("");
   const cut = file.path.lastIndexOf("/") + 1;
   const { told, reading, speaking, toggle } = useExplained({ botId, threadId, repo, path: file.path }, at);
   return (
@@ -188,7 +193,7 @@ function FileRow({ botId, threadId, repo, file, at }: { botId: string; threadId:
         )}
       </div>
       {told && <p role={told === "failed" ? "alert" : "status"} dir="auto" data-explained="" className={cn("px-2.5 pb-2 [overflow-wrap:anywhere]", told === "failed" ? "text-danger" : "text-ink")}>{told === "failed" ? t("changedFiles.explainFailed") : told.text}</p>}
-      {open && <Patch key={at} threadId={threadId} repo={repo} path={file.path} />}
+      {open && <Patch key={at} threadId={threadId} repo={repo} path={file.path} draft={draft} setDraft={setDraft} note={note} />}
     </li>
   );
 }
@@ -216,7 +221,10 @@ function useExplained(file: { botId: string; threadId: string; repo: string; pat
   return { told, reading: mine && speech.status === "preparing", speaking: mine && speech.status === "speaking", toggle };
 }
 
-function Patch({ threadId, repo, path }: { threadId: string; repo: string; path: string }) {
+function Patch({ threadId, repo, path, draft, setDraft, note }: {
+  threadId: string; repo: string; path: string;
+  draft: LineDraft | null; setDraft: (draft: LineDraft | null) => void; note: RefObject<string>;
+}) {
   const [read, setRead] = useState<{ patch: string; whole: boolean } | "failed" | null>(null);
   useEffect(() => {
     const leave = new AbortController();
@@ -232,19 +240,37 @@ function Patch({ threadId, repo, path }: { threadId: string; repo: string; path:
     void colourPatch(path, lines, () => live).then((made) => { if (live) setColoured(made); }, () => {});
     return () => { live = false; };
   }, [path, lines]);
+  const file = `${repo}/${path}`;
+  const comments = useFileComments(threadId).filter((comment) => comment.path === file && comment.status !== "resolved");
+  const whole = read !== null && read !== "failed" && read.whole;
+  useEffect(() => {
+    if (!whole) return;
+    for (const comment of comments) {
+      if (comment.status !== "queued" && madeOnPatch(comment) && !lines.some((line) => isOnLine(comment, line))) setFileCommentStatus(threadId, comment.id, "resolved");
+    }
+  }, [whole, lines, comments, threadId]);
+  const holder = useRef<HTMLDivElement>(null);
+  const [from, setFrom] = useState<number | null>(null);
+  const writing = draft ? lines.findIndex((line) => isOnLine(draft, line)) : -1;
+  const form = draft && <LineCommentForm draft={draft} note={note} placed={writing >= 0} onClose={() => { setFrom(writing >= 0 ? writing : null); setDraft(null); }} />;
   if (read === null || read === "failed") {
     return <p role="status" className={cn("px-2.5 pb-2", read ? "text-danger" : "text-ink-secondary")}>{t(read ? "changedFiles.failed" : "changedFiles.reading")}</p>;
   }
   return (
     <div className="border-t-[0.5px] border-hairline pb-1 text-[12px]">
       {lines.length === 0 && <p className="px-2.5 pt-1.5 text-ink-secondary">{t("changedFiles.noText")}</p>}
-      <div dir="ltr" className="font-mono leading-[17px] [color-scheme:var(--code-color-scheme)]">
+      {writing < 0 && form}
+      <div ref={holder} dir="ltr" className="relative font-mono leading-[17px] [color-scheme:var(--code-color-scheme)]">
+        {!draft && <LineCommentButton holder={holder} lines={lines} from={from} onPick={(index) => setDraft(commentOnLine(threadId, file, lines, index))} />}
         {lines.map((line, index) => line.kind === "hunk"
           ? <p key={index} dir="auto" className="px-2.5 pb-0.5 pt-1.5 font-sans text-ink-tertiary">{t("changedFiles.line", { line: line.text })}</p>
-          : <div key={index} data-line={line.kind} className={cn("flex min-h-[17px] px-2.5", LINE[line.kind])}>
+          : <Fragment key={index}><div data-line={line.kind} data-at={index} className={cn("flex min-h-[17px] px-2.5", LINE[line.kind])}>
             <span className="w-3 shrink-0">{SIGN[line.kind]}</span>
             <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{coloured?.[index]?.map((part, at) => <span key={at} style={{ color: part.colour }}>{part.text}</span>) ?? line.text}</span>
-          </div>)}
+          </div>
+            {comments.filter((comment) => isOnLine(comment, line)).map((comment) => <LineComment key={comment.id} comment={comment} />)}
+            {index === writing && form}
+          </Fragment>)}
       </div>
       {!read.whole && <p className="px-2.5 pt-1.5 text-ink-tertiary">{t("changedFiles.cut")}</p>}
     </div>
@@ -258,12 +284,18 @@ const SIGN = { added: "+", removed: "−", same: "" };
 export function patchLines(patch: string): PatchLine[] {
   const start = patch.search(/^@@ /m);
   if (start < 0) return [];
+  let before = 0, now = 0;
   return patch.slice(start).replace(/\n$/, "").split("\n").flatMap((line) => {
     const text = line.slice(1);
-    if (line.startsWith("+")) return { kind: "added" as const, text };
-    if (line.startsWith("-")) return { kind: "removed" as const, text };
-    if (line.startsWith(" ")) return { kind: "same" as const, text };
-    const at = /^@@ -\S+ \+(\d+)/.exec(line)?.[1];
-    return at ? { kind: "hunk" as const, text: at } : [];
+    if (line.startsWith("+")) return { kind: "added" as const, text, at: now++ };
+    if (line.startsWith("-")) return { kind: "removed" as const, text, at: before++ };
+    if (line.startsWith(" ")) {
+      before++;
+      return { kind: "same" as const, text, at: now++ };
+    }
+    const at = /^@@ -(\d+)\S* \+(\d+)/.exec(line);
+    if (!at) return [];
+    [before, now] = [Number(at[1]), Number(at[2])];
+    return { kind: "hunk" as const, text: at[2]! };
   });
 }

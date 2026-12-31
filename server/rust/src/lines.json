@@ -24,7 +24,9 @@
   "server.checkBack.pending": "Schaut {when} wieder nach",
   "server.checkBack.started": "Hat {when} wieder nachgeschaut",
   "server.checkBack.cancelled": "Nachschauen abgebrochen",
-  "server.checkBack.failed": "Konnte {when} nicht wieder nachschauen"
+  "server.checkBack.failed": "Konnte {when} nicht wieder nachschauen",
+  "server.fileComments.one": "1 Kommentar zu {file}",
+  "server.fileComments.many": "{count} Kommentare zu {file}"
  },
  "en": {
   "server.notify.done": "{who} finished",
@@ -56,7 +58,9 @@
   "server.checkBack.pending": "Will check back {when}",
   "server.checkBack.started": "Checked back {when}",
   "server.checkBack.cancelled": "Check-back cancelled",
-  "server.checkBack.failed": "Couldn't check back {when}"
+  "server.checkBack.failed": "Couldn't check back {when}",
+  "server.fileComments.one": "1 comment on {file}",
+  "server.fileComments.many": "{count} comments on {file}"
  },
  "es": {
   "server.notify.done": "{who} terminó",
@@ -184,7 +188,9 @@
   "server.checkBack.pending": "Akan memeriksa kembali {when}",
   "server.checkBack.started": "Sudah memeriksa kembali {when}",
   "server.checkBack.cancelled": "Pemeriksaan ulang dibatalkan",
-  "server.checkBack.failed": "Tidak dapat memeriksa kembali {when}"
+  "server.checkBack.failed": "Tidak dapat memeriksa kembali {when}",
+  "server.fileComments.one": "1 komentar pada {file}",
+  "server.fileComments.many": "{count} komentar pada {file}"
  },
  "it": {
   "server.notify.done": "{who} ha finito",
@@ -272,7 +278,9 @@
   "server.teammates.goal.blocked": "목표가 막혔어요: {detail}",
   "server.teammates.goal.limitReached": "목표가 한도에 도달했어요: {detail}",
   "server.teammates.goal.stopped": "목표 중지: {detail}",
-  "server.teammates.goal.failed": "목표 실패: {detail}"
+  "server.teammates.goal.failed": "목표 실패: {detail}",
+  "server.fileComments.one": "{file}에 코멘트 1개",
+  "server.fileComments.many": "{file}에 코멘트 {count}개"
  },
  "pl": {
   "server.notify.done": "{who} skończył",
@@ -327,7 +335,9 @@
   "server.checkBack.pending": "Vai verificar de novo: {when}",
   "server.checkBack.started": "Verificou de novo: {when}",
   "server.checkBack.cancelled": "Verificação cancelada",
-  "server.checkBack.failed": "Não foi possível verificar de novo: {when}"
+  "server.checkBack.failed": "Não foi possível verificar de novo: {when}",
+  "server.fileComments.one": "1 comentário em {file}",
+  "server.fileComments.many": "{count} comentários em {file}"
  },
  "ru": {
   "server.notify.done": "{who} закончил",
@@ -484,7 +494,9 @@
   "server.checkBack.pending": "將於 {when} 再次確認",
   "server.checkBack.started": "已於 {when} 再次確認",
   "server.checkBack.cancelled": "已取消再次確認",
-  "server.checkBack.failed": "無法於 {when} 再次確認"
+  "server.checkBack.failed": "無法於 {when} 再次確認",
+  "server.fileComments.one": "{file} 上有 1 則註解",
+  "server.fileComments.many": "{file} 上有 {count} 則註解"
  },
  "zh": {
   "server.notify.done": "{who} 已完成",

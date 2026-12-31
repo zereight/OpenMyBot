@@ -12,12 +12,13 @@ use crate::messages::Error;
 use crate::stored;
 
 /// What the owner's own line may carry. A line with anything else, such as a teammate's, waits for a Node server.
-const OWN: [&str; 15] = [
+const OWN: [&str; 16] = [
     "fromApp",
     "pointed",
     "messageId",
     "text",
     "prompt",
+    "lead",
     "replyToId",
     "sendId",
     "reason",
@@ -52,6 +53,16 @@ impl Waiting {
     /// With the message it answers quoted before it.
     pub fn words(&self) -> &str {
         self.said["prompt"].as_str().unwrap_or(self.text())
+    }
+
+    /// The start of `words` that goes before them whatever a command in the message is read as.
+    pub fn lead(&self) -> &str {
+        let lead = self.said["lead"].as_str().unwrap_or_default();
+        if self.words().starts_with(lead) {
+            lead
+        } else {
+            ""
+        }
     }
 
     pub fn answers(&self) -> Option<&Value> {
@@ -305,5 +316,9 @@ mod tests {
         ] {
             assert!(!of(said).is_owners());
         }
+        let commented =
+            of(json!({ "text": "hi", "prompt": "Comments.\n\nhi", "lead": "Comments.\n\n" }));
+        assert!(commented.is_owners());
+        assert_eq!(commented.lead(), "Comments.\n\n");
     }
 }

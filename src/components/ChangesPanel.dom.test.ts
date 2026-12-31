@@ -13,6 +13,7 @@ vi.mock("@/state/store", async (original) => ({ ...await original<object>(), use
 vi.mock("./BesidePanel", () => ({ BesidePanel: ({ note, actions, children }: { note: string; actions: unknown; children: unknown }) => createElement("aside", null, note, actions as never, children as never) }));
 import { ChangesPanel, patchLines } from "./ChangesPanel";
 import { getDraft, setDraft } from "@/lib/drafts";
+import { fileCommentsFor, reattachFileComments, setFileCommentStatus, takePointedChips } from "@/lib/pointed-chips";
 import type { Bot } from "@/state/store";
 import { speaker } from "@/lib/tts";
 import { ApiError } from "@/state/api";
@@ -112,7 +113,7 @@ it("says why there is nothing to show", async () => {
 
 it("keeps lines that look like a patch's own marks, and drops its notes", () => {
   expect(patchLines("--- a/x\n+++ b/x\n@@ -1 +1,2 @@\n--- old\n+++ new\n\\ No newline at end of file\n")).toEqual([
-    { kind: "hunk", text: "1" }, { kind: "removed", text: "-- old" }, { kind: "added", text: "++ new" },
+    { kind: "hunk", text: "1" }, { kind: "removed", text: "-- old", at: 1 }, { kind: "added", text: "++ new", at: 1 },
   ]);
   expect(patchLines("Binary files a/x and b/x differ\n")).toEqual([]);
 });
@@ -151,4 +152,59 @@ it("tells a file's change out loud when asked, once, and stops the request with 
   show("t10");
   expect(speaker.state.status).toBe("idle");
   vi.unstubAllGlobals();
+});
+
+it("puts comments on lines in the message box, sends nothing, and lets go of them once their lines are gone", async () => {
+  const patch = "@@ -4,4 +4,4 @@\n same\n-old  one\n+new one\n \n }\n";
+  api.mockImplementation(async (path: string) => path.includes("/changes/file") ? { patch, whole: true } : { repos: [repo], checkouts: 1 });
+  show("t11");
+  await vi.waitFor(() => expect(host.textContent).toContain("a.ts"));
+  press("a.ts");
+  await vi.waitFor(() => expect(host.querySelector("[data-comment-line]")).not.toBeNull());
+  const plus = () => host.querySelector<HTMLButtonElement>("[data-comment-line]")!;
+  const key = (target: Element, name: string, more = {}) => flushSync(() => { target.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...more })); });
+  const field = () => host.querySelector("textarea");
+  const write = (text: string) => flushSync(() => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field()!, text); field()!.dispatchEvent(new Event("input", { bubbles: true })); });
+  flushSync(() => { host.querySelector('[data-line="removed"]')!.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })); });
+  expect(plus().getAttribute("aria-label")).toBe("Comment on removed line 5");
+  flushSync(() => plus().click());
+  key(field()!, "Enter");
+  expect(fileCommentsFor("t11")).toHaveLength(0);
+  write("keep this");
+  key(field()!, "Enter", { isComposing: true });
+  expect(fileCommentsFor("t11")).toHaveLength(0);
+  key(field()!, "Enter");
+  expect(field()).toBeNull();
+  expect(fileCommentsFor("t11")).toMatchObject([{ status: "queued", path: "/w/app/src/a.ts", quote: "old one", before: "same\n", after: "\n\n}", note: "keep this", anchor: { kind: "removed", startLine: 5, endLine: 5 } }]);
+  await vi.waitFor(() => expect(document.activeElement).toBe(plus()));
+  expect(plus().getAttribute("aria-label")).toBe("Comment on removed line 5");
+  key(plus(), "ArrowDown");
+  key(plus(), "ArrowDown");
+  expect(plus().getAttribute("aria-label")).toBe("Comment on line 7");
+  key(plus(), "ArrowUp");
+  flushSync(() => plus().click());
+  write("half");
+  const patches = () => api.mock.calls.filter(([path]) => path.includes("/changes/file")).length;
+  const readBefore = patches();
+  press("Read again");
+  await vi.waitFor(() => expect(patches()).toBe(readBefore + 1));
+  await vi.waitFor(() => expect(field()?.value).toBe("half"));
+  key(field()!, "Escape");
+  expect(field()).toBeNull();
+  flushSync(() => plus().click());
+  expect(field()!.value).toBe("");
+  write("rename");
+  key(field()!, "Enter");
+  expect(fileCommentsFor("t11")[1]).toMatchObject({ quote: "new one", anchor: { kind: "lines", startLine: 5, endLine: 5, start: 0, end: 0 } });
+  expect([...host.querySelectorAll("[data-line-comment]")].map((one) => one.textContent)).toEqual(["keep thisIn the message box", "renameIn the message box"]);
+  expect(api.mock.calls.every(([path]) => path.startsWith("/api/threads/t11/changes"))).toBe(true);
+  reattachFileComments("t11", "/w/app/src/a.ts", "new one\n\n\n\nnew one\n");
+  expect(fileCommentsFor("t11")[1]!.anchor).toMatchObject({ startLine: 5, start: 11 });
+  flushSync(() => { expect(takePointedChips("t11")!.comments).toHaveLength(2); });
+  expect(host.querySelectorAll('[data-line-comment="sent"]')).toHaveLength(2);
+  api.mockImplementation(async (path: string) => path.includes("/changes/file") ? { patch: "@@ -4 +4 @@\n-other\n+new one\n", whole: true } : { repos: [repo], checkouts: 1 });
+  press("Read again");
+  await vi.waitFor(() => expect(fileCommentsFor("t11")[0]!.status).toBe("resolved"));
+  expect(host.querySelector("[data-line-comment]")).toBeNull();
+  setFileCommentStatus("t11", fileCommentsFor("t11")[1]!.id, "resolved");
 });
