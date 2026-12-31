@@ -3345,7 +3345,6 @@
   "botSettings.checkWork.title": "Conferir antes de concluir",
   "botSettings.checkWork.help": "Outro bot ou IA confere cada resposta pronta com o seu pedido antes de ela contar como concluída: até {checks} conferências e {fixes} correções por resposta, cada uma um turno completo de IA.",
   "botSettings.checkWork.checker": "Conferido por",
-  "botSettings.checkWork.ownThread": "Uma conversa própria em outra IA",
   "settings.threadCleanup.title": "Limpeza dos registros de eventos",
   "settings.threadCleanup.subtitle": "Reduza os registros que se acumulam durante as conversas.",
   "settings.threadCleanup.retention.enable": "Excluir os registros de eventos de conversas encerradas após",

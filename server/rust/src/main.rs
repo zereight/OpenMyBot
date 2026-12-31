@@ -12,6 +12,7 @@ mod board;
 mod bot_edit;
 mod browser;
 mod changes;
+mod check_work;
 mod cjk;
 mod commands;
 mod context;
@@ -252,6 +253,7 @@ fn server(arguments: &Arguments) -> Result<Arc<Server>, String> {
         sides: Sides::default(),
         ways: Ways::default(),
         backups: Default::default(),
+        checks: Default::default(),
         voice: Default::default(),
         media: Default::default(),
         memory: Memory::default(),

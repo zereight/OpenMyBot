@@ -205,6 +205,14 @@ pub fn models(data: &Path, instance: &str) -> Value {
     }
 }
 
+pub fn model_label(data: &Path, instance: &str, model: &str) -> String {
+    let list = models(data, instance);
+    let mut options = list["options"].as_array().into_iter().flatten();
+    let option = options.find(|one| one["id"] == *model);
+    let label = option.and_then(|option| option["label"].as_str());
+    label.unwrap_or(model).to_owned()
+}
+
 pub fn is_pi(data: &Path, instance: &str) -> bool {
     config_file(data).is_ok_and(|config| match config["instances"].get(instance) {
         Some(entry) => entry["driver"] == "piAgent",
