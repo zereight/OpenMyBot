@@ -7670,7 +7670,7 @@
   "memory.undoing": "正在撤销…",
   "memory.undo": "撤销",
   "memory.cantUndo": "无法撤销",
-  "memory.upkeep.help": "无需机器人自己记着，也能让这些笔记保持整齐：它会留意你在聊天中提到的事实并归档（核心事实放在这里，细节写进它创建的主题文件），每晚还会整理一次：过期笔记归档、重复项合并、互相矛盾的笔记划掉。关于你的事实会加入「关于我」（设置 → 你和你的机器人），每个机器人都能读到，你也可以删除任意一条。每次改动都会显示在下方，并可以撤销。",
+  "memory.upkeep.help": "无需机器人自己记着，也能让这些笔记保持整齐。每晚会整理一次：过期笔记归档、重复项合并、互相矛盾的笔记划掉。每次改动都会显示在下方，并可以撤销。",
   "memory.upkeep.model": "记忆维护模型",
   "memory.upkeep.modelAuto": "自动",
   "memory.upkeep.modelFailure.authentication": "OpenRouter 拒绝了 API Key，本次记忆维护已停止。",

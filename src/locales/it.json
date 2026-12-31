@@ -7652,7 +7652,7 @@
   "memory.undoing": "Annullamento…",
   "memory.undo": "Annulla",
   "memory.cantUndo": "Non si può annullare",
-  "memory.upkeep.help": "Tiene in ordine queste note senza che il bot debba ricordare: nota i fatti che menzioni in chat e li archivia (fatti essenziali qui, dettagli nei file per argomento che crea) e ogni notte fa pulizia: le note scadute vanno in archivio, i duplicati si uniscono, quelle contraddette si barrano. I fatti su di te finiscono in Su di me (Impostazioni → Tu e i tuoi bot), dove ogni bot li legge e tu puoi rimuoverli. Ogni modifica compare sotto e si può annullare.",
+  "memory.upkeep.help": "Tiene in ordine queste note senza che il bot debba ricordare. Ogni notte le note scadute vanno in archivio, i duplicati si uniscono, quelle contraddette si barrano. Ogni modifica compare sotto e si può annullare.",
   "memory.upkeep.model": "Modello per la manutenzione della memoria",
   "memory.upkeep.modelAuto": "Automatico",
   "memory.upkeep.modelFailure.authentication": "La manutenzione della memoria si è interrotta perché OpenRouter ha rifiutato la chiave API.",
