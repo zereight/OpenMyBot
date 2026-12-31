@@ -53,6 +53,10 @@ describe("attachment image navigation", () => {
     expect(previewKeyAction("ArrowRight", 3)).toBe("next");
     expect(previewKeyAction("ArrowRight", 1)).toBeNull();
     expect(previewKeyAction("Enter", 3)).toBeNull();
+    expect(previewKeyAction("+", 1)).toBe("zoom-in");
+    expect(previewKeyAction("=", 1)).toBe("zoom-in");
+    expect(previewKeyAction("-", 1)).toBe("zoom-out");
+    expect(previewKeyAction("0", 1)).toBe("zoom-reset");
   });
 
   it("uses compact responsive grids for one, two, and many images", () => {
@@ -462,6 +466,13 @@ describe("image preview wheel", () => {
       return { x, y, scale };
     };
     try {
+      await wheel(-200);
+      const fit = document.querySelectorAll<HTMLButtonElement>("[role=dialog] header button")[1]!;
+      fit.focus();
+      await act(async () => { fit.click(); });
+      expect(fit.getAttribute("aria-disabled")).toBe("true");
+      expect(document.activeElement).toBe(fit);
+      expect(picture().style.transform).toBe("");
       const zoomIn = await wheel(-200);
       expect(zoomIn.defaultPrevented).toBe(true);
       const { x, y, scale } = zoom();
