@@ -1094,6 +1094,9 @@ impl Server {
             ));
         }
         roster.edit_bot(&self.data, id, &patch, model.as_ref())?;
+        if model.is_some() {
+            self.runner.look();
+        }
         let bot = roster.bot(id).expect("a change keeps the bot");
         if browser_changes {
             let (server, record) = (self.clone(), bot.record()?);

@@ -8,7 +8,7 @@ import { progressKey, type TurnProgressActivity, type TurnProgressFields } from 
 
 export type LiveStatus =
   | ({ activity: TurnProgressActivity } & Omit<TurnProgressFields, "type" | "activity">)
-  | { activity: "thinking" | "reply" | "summarizing" | "connecting"; itemId?: undefined };
+  | { activity: "thinking" | "reply" | "summarizing" | "connecting" | "retrying"; itemId?: undefined };
 
 export interface TurnLive {
   turnId?: string;
@@ -102,6 +102,8 @@ export function noteTurnEvent(event: RuntimeEvent): void {
     case "cap.exhausted":
     case "session.exited":
       return put(threadId, { turnId, ended: true, status: null, toolSteps: live.toolSteps ?? 0 });
+    case "turn.retrying":
+      return put(threadId, { ...live, turnId, ended: false, status: { activity: "retrying" } });
     case "turn.progress": {
       const { activity, tool, file, bytes, itemId, target, detail, quiet, tail } = event;
       return put(threadId, { turnId, ended: false, toolSteps: live.toolSteps ?? 0, status: {
