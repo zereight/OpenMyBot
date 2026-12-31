@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use rusqlite::{
@@ -22,6 +22,7 @@ use crate::peer;
 use crate::stored::Text;
 
 const TOOL_OUTPUT_PREVIEW: usize = 1_000;
+const MOST_IDLE_READERS: usize = 4;
 
 pub enum Place {
     Newest,
@@ -39,8 +40,17 @@ pub struct Page {
 }
 
 pub struct Messages {
-    database: Mutex<Connection>,
-    owned: bool,
+    file: PathBuf,
+    writer: Option<Mutex<Connection>>,
+    idle_readers: Mutex<Vec<Connection>>,
+}
+
+fn connect(file: &Path, mode: OpenFlags) -> Result<Connection, rusqlite::Error> {
+    let database = Connection::open_with_flags(file, mode | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+    database.execute_batch(
+        "PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL; PRAGMA journal_size_limit = 67108864;",
+    )?;
+    Ok(database)
 }
 
 #[derive(Clone)]
@@ -102,25 +112,18 @@ impl Messages {
             }
         }
         let file = data.join("messages.db");
-        let mode = if owned {
-            OpenFlags::SQLITE_OPEN_READ_WRITE
-        } else {
-            OpenFlags::SQLITE_OPEN_READ_ONLY
-        };
         let open = || {
-            let database =
-                Connection::open_with_flags(&file, mode | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
-            database.execute_batch(
-                "PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL; PRAGMA journal_size_limit = 67108864;",
-            )?;
-            Ok(database)
+            let writer = owned.then(|| connect(&file, OpenFlags::SQLITE_OPEN_READ_WRITE));
+            let reader = connect(&file, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+            Ok((writer.transpose()?.map(Mutex::new), reader))
         };
-        open()
-            .map(|database| Self {
-                database: Mutex::new(database),
-                owned,
-            })
-            .map_err(|error: rusqlite::Error| format!("{}: {error}", file.display()))
+        let (writer, reader) =
+            open().map_err(|error: rusqlite::Error| format!("{}: {error}", file.display()))?;
+        Ok(Self {
+            file,
+            writer,
+            idle_readers: Mutex::new(vec![reader]),
+        })
     }
 
     /// `None` when the message a page is asked before or around is not in the conversation.
@@ -213,12 +216,26 @@ impl Messages {
         &self,
         reading: impl FnOnce(&Connection) -> Result<T, Error>,
     ) -> Result<T, Error> {
-        let mut database = self.database.lock().unwrap_or_else(PoisonError::into_inner);
-        reading(&*database.transaction()?)
+        let idle = || {
+            self.idle_readers
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        };
+        let reader = idle().pop();
+        let mut database = match reader {
+            Some(reader) => reader,
+            None => connect(&self.file, OpenFlags::SQLITE_OPEN_READ_ONLY)?,
+        };
+        let read = reading(&*database.transaction()?);
+        let mut idle = idle();
+        if idle.len() < MOST_IDLE_READERS {
+            idle.push(database);
+        }
+        read
     }
 
     pub fn owned(&self) -> bool {
-        self.owned
+        self.writer.is_some()
     }
 
     /// All of `writing` reaches the database, or none of it.
@@ -226,10 +243,8 @@ impl Messages {
         &self,
         writing: impl FnOnce(&Connection) -> Result<T, Error>,
     ) -> Result<T, Error> {
-        if !self.owned {
-            return Err(Error::NotOwned);
-        }
-        let mut database = self.database.lock().unwrap_or_else(PoisonError::into_inner);
+        let writer = self.writer.as_ref().ok_or(Error::NotOwned)?;
+        let mut database = writer.lock().unwrap_or_else(PoisonError::into_inner);
         let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let written = writing(&change)?;
         change.commit()?;
@@ -855,8 +870,28 @@ pub fn delete_rows(database: &Connection, thread: &str) -> Result<(), Error> {
 mod tests {
     use super::*;
 
-    fn messages(rows: &[(&str, &str, &str)], leaf: Option<&str>) -> Messages {
-        let database = Connection::open_in_memory().unwrap();
+    struct Kept {
+        messages: Messages,
+        data: PathBuf,
+    }
+
+    impl std::ops::Deref for Kept {
+        type Target = Messages;
+        fn deref(&self) -> &Messages {
+            &self.messages
+        }
+    }
+
+    impl Drop for Kept {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.data);
+        }
+    }
+
+    fn messages(rows: &[(&str, &str, &str)], leaf: Option<&str>) -> Kept {
+        let data = std::env::temp_dir().join(format!("omb-messages-{}", crate::engine::uuid()));
+        fs::create_dir(&data).unwrap();
+        let database = Connection::open(data.join("messages.db")).unwrap();
         database
             .execute_batch(
                 "CREATE TABLE messages (thread_id TEXT, id TEXT, kind TEXT, json TEXT, PRIMARY KEY (thread_id, id));
@@ -874,14 +909,29 @@ mod tests {
         database
             .execute("INSERT INTO thread_state VALUES ('t', ?)", [leaf])
             .unwrap();
-        Messages {
-            database: Mutex::new(database),
-            owned: false,
-        }
+        let messages = Messages::open(&data, false).unwrap();
+        Kept { messages, data }
     }
 
     fn told(messages: &Messages, place: &Place, limit: usize) -> String {
         serde_json::to_string(&messages.page("t", place, limit).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_conversation_opens_while_another_read_is_still_going() {
+        let messages = std::sync::Arc::new(messages(&[("a", "text", r#"{"id":"a"}"#)], None));
+        let (told, opened) = std::sync::mpsc::channel();
+        messages
+            .snapshot(|_| {
+                let messages = messages.clone();
+                std::thread::spawn(move || told.send(messages.whole("t").is_ok()));
+                assert_eq!(
+                    opened.recv_timeout(std::time::Duration::from_secs(5)),
+                    Ok(true)
+                );
+                Ok(())
+            })
+            .unwrap();
     }
 
     #[test]
@@ -955,7 +1005,7 @@ mod tests {
             .collect();
         let mut messages = messages(&rows, Some("e"));
         assert!(matches!(messages.go_to("t", "a"), Err(Error::NotOwned)));
-        messages.owned = true;
+        messages.messages = Messages::open(&messages.data, true).unwrap();
         let go = |to| messages.go_to("t", to).unwrap();
         assert_eq!(go("a").as_deref(), Some("d"));
         assert_eq!(messages.standing("t").unwrap().as_deref(), Some("d"));
