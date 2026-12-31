@@ -1061,3 +1061,39 @@ pub enum Automation {
     Seen(String),
     AllSeen,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bot_moved_to_another_model_wakes_the_automations() {
+        let data = std::env::temp_dir().join(format!("omb-wake-{}", crate::engine::uuid()));
+        crate::first_start::folder(&data).unwrap();
+        crate::first_start::fill(&data).unwrap();
+        let bots = r#"[{"id":"b","threadId":"t","name":"B","modelSelection":{"instanceId":"old","model":"m"},"tasks":[{"threadId":"t","title":"x","createdAt":1}]}]"#;
+        let config = r#"{"instances":{"old":{"driver":"claudeAgent"},"pi":{"driver":"piAgent"}}}"#;
+        for (name, text) in [("config.json", config), ("bots.json", bots)] {
+            std::fs::write(data.join(name), text).unwrap();
+        }
+        let arguments = crate::Arguments {
+            data: data.clone(),
+            port: 0,
+            pages: data.clone(),
+            own: true,
+            pi_extension: None,
+            browser: None,
+            gate: None,
+            window_token: false,
+        };
+        let server = crate::server(&arguments, None).unwrap();
+        let body = json!({ "modelSelection": { "instanceId": "pi", "model": "a/b" } });
+        let mut roster = server.held_roster();
+        assert!(server.edit_bot(&mut roster, "b", &body, true).is_ok());
+        drop(roster);
+        let far = now() as i64 + 3_000;
+        assert!(server.runner.rest(far));
+        assert!((now() as i64) < far, "it slept on");
+        std::fs::remove_dir_all(&data).unwrap();
+    }
+}
