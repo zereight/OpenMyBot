@@ -38,6 +38,7 @@ mod media;
 mod memory;
 mod memory_notes;
 mod messages;
+mod missed_rules;
 mod new_bot;
 mod notes;
 mod notifications;

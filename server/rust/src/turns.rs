@@ -25,6 +25,7 @@ use crate::lines;
 use crate::live_step::{self, Draft};
 use crate::mcp;
 use crate::messages::Error;
+use crate::missed_rules;
 use crate::notifications::News;
 use crate::pi_app;
 use crate::prompt;
@@ -38,6 +39,7 @@ use crate::sessions::now;
 use crate::skills;
 use crate::stored;
 use crate::teammates::{Asker, WorkEnd, WorkOf};
+use crate::tidy;
 use crate::tool_text;
 use crate::usage_limit;
 use crate::widget;
@@ -91,6 +93,8 @@ struct Running {
     asker: Option<Asker>,
     token: String,
     attached: usize,
+    /// What the owner said for good, until the bot saves something.
+    rule: Option<String>,
 }
 
 impl Turns {
@@ -196,6 +200,13 @@ impl Turns {
         let mut running = state.running.values().filter(|running| !running.stopped);
         let running = running.find(|running| running.token == token)?;
         running.asker.clone()
+    }
+
+    /// What the owner said for good in this turn is saved.
+    pub fn rule_saved(&self, thread: &str) {
+        if let Some(running) = self.state().running.get_mut(thread) {
+            running.rule = None;
+        }
     }
 
     pub fn closing(&self) -> bool {
@@ -1156,7 +1167,12 @@ impl Server {
                 .pictures(&words)
                 .map_err(|(status, why)| refused(status, why))?,
         };
-        let words = line.lead.to_owned() + &words;
+        let own = !outside && line.run.is_none() && line.goal.is_none() && tidy::is_on(&record);
+        let reminder = match own {
+            true => missed_rules::take(&self.data, id, now())?,
+            false => String::new(),
+        };
+        let words = reminder + line.lead + &words;
         plan.launch
             .system
             .push_str(&prompt::playbooks(line.text, &record));
@@ -1267,6 +1283,7 @@ impl Server {
                 cwd: cwd.clone(),
             }),
             token: turn.plan.launch.agents.1.clone(),
+            rule: own.then(|| missed_rules::stated(line.text)).flatten(),
             ..Running::default()
         };
         {
@@ -1373,13 +1390,20 @@ impl Server {
         self.memory.turn_starts(&self.data, &turn.bot);
         let outcome = self.ask(&turn, &mut heard, &mut session);
         self.memory.turn_ends(&self.data, &turn.bot, &turn.thread);
-        let stopped = self
-            .turns
-            .state()
-            .running
-            .get(&turn.thread)
-            .is_none_or(|running| running.stopped);
+        let (stopped, rule) = {
+            let mut state = self.turns.state();
+            let running = state.running.get_mut(&turn.thread);
+            running.map_or((true, None), |running| {
+                (running.stopped, running.rule.take())
+            })
+        };
         let error = outcome.as_ref().err().cloned();
+        if let Some(rule) = rule.filter(|_| !stopped && error.is_none()) {
+            let said = turn.plan.held.redact(&rule);
+            if let Err(error) = missed_rules::keep(&self.data, &turn.bot, &said, now()) {
+                eprintln!("omb-server: a rule for {} was not kept: {error}", turn.bot);
+            }
+        }
         let calls = heard.counted;
         if turn.goal.is_some() {
             let mut words = std::mem::take(&mut heard.words);

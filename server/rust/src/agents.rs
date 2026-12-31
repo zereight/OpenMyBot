@@ -10,6 +10,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use crate::browser;
+use crate::missed_rules;
 use crate::routes::Server;
 use crate::routines::text;
 
@@ -164,6 +165,9 @@ impl Server {
             "check_back" => self.check_back(&asker, asked),
             other => Err(format!("Unknown tool: {other}")),
         };
+        if done.is_ok() && missed_rules::saves(text(call, "name"), asked) {
+            self.turns.rule_saved(&asker.thread);
+        }
         Some(match done {
             Ok(said) => json!({ "text": said }),
             Err(why) => json!({ "text": why, "isError": true }),
