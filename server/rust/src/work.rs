@@ -209,6 +209,27 @@ fn repository(checkout: &Path) -> Option<PathBuf> {
     }
 }
 
+/// The repositories the conversations that are `there` changed something in: when last, and which of them did.
+fn changed(
+    uses: &HashMap<(PathBuf, String), Use>,
+    there: impl Fn(&str) -> bool,
+) -> HashMap<PathBuf, (f64, BTreeSet<&str>)> {
+    let mut repos: HashMap<PathBuf, (f64, BTreeSet<&str>)> = HashMap::new();
+    let mut known: HashMap<&Path, Option<PathBuf>> = HashMap::new();
+    for ((checkout, thread), used) in uses {
+        if !used.wrote || !there(thread) {
+            continue;
+        }
+        let repo = known.entry(checkout);
+        if let Some(repo) = repo.or_insert_with(|| repository(checkout)) {
+            let (at, threads) = repos.entry(repo.clone()).or_default();
+            *at = at.max(used.at);
+            threads.insert(thread);
+        }
+    }
+    repos
+}
+
 /// `one` of each, some at once, in their order.
 fn each<T: Sync, R: Send>(all: &[T], one: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let next = AtomicUsize::new(0);
@@ -537,8 +558,6 @@ impl Server {
             seen.read_on(&self.messages, &folders, &home)?;
             seen.uses.clone()
         };
-        let mut repos: HashMap<PathBuf, (f64, BTreeSet<&str>)> = HashMap::new();
-        let mut known: HashMap<&Path, Option<PathBuf>> = HashMap::new();
         let spots: HashMap<String, Value> = {
             let roster = self.roster();
             let spots = roster.spots()?.into_iter();
@@ -550,18 +569,7 @@ impl Server {
             });
             told.collect()
         };
-        for ((checkout, thread), used) in &uses {
-            let repo = known
-                .entry(checkout)
-                .or_insert_with(|| repository(checkout));
-            if let Some(repo) = repo
-                && spots.contains_key(&**thread)
-            {
-                let (at, threads) = repos.entry(repo.clone()).or_default();
-                *at = at.max(used.at);
-                threads.insert(thread);
-            }
-        }
+        let repos = changed(&uses, |thread| spots.contains_key(thread));
         let Some(asked) = repo else {
             let mut repos: Vec<_> = repos.into_iter().collect();
             repos.sort_by(|(a, (first, _)), (b, (then, _))| then.total_cmp(first).then(a.cmp(b)));
@@ -576,7 +584,7 @@ impl Server {
         };
         let (repo, _) = repos
             .get_key_value(Path::new(&asked))
-            .ok_or_else(|| missing("no conversation worked in this repository"))?;
+            .ok_or_else(|| missing("no conversation changed this repository"))?;
         let own = self.data.join("task-workspaces");
         let own = own.canonicalize().unwrap_or(own);
         let threads = |checkout: &Path, main: bool| {
@@ -820,5 +828,25 @@ mod tests {
         assert_eq!(repository(&repo.0.join("one")), Some(app.clone()));
         assert_eq!(repository(&app), Some(app));
         assert_eq!(repository(&repo.0), None);
+    }
+
+    #[test]
+    fn a_repository_that_was_only_read_or_whose_conversations_are_gone_is_not_told() {
+        let repo = Repo::new("main");
+        repo.branch("one", "main", &[]);
+        let used = |folder: &str, thread: &str, at, wrote| {
+            let checkout = (repo.0.join(folder), thread.to_owned());
+            (checkout, Use { at, wrote })
+        };
+        let there = |thread: &str| thread != "gone";
+        let read = HashMap::from([
+            used("app", "reader", 3.0, false),
+            used("app", "gone", 4.0, true),
+        ]);
+        assert!(changed(&read, there).is_empty());
+        let mut wrote = read;
+        wrote.extend([used("one", "a", 1.0, true), used("app", "b", 2.0, true)]);
+        let told = HashMap::from([(repo.0.join("app"), (2.0, BTreeSet::from(["a", "b"])))]);
+        assert_eq!(changed(&wrote, there), told);
     }
 }

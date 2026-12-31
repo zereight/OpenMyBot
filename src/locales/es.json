@@ -1727,6 +1727,7 @@
   "sidebar.connectionsToFinish": "Conexiones por terminar en Apps → Servidores MCP: {count}",
   "sidebar.presetsImported": "Bots preajustados añadidos a Bot nuevo: {count}",
   "sidebar.nav.teamMap": "Mapa del equipo",
+  "work.title": "Trabajo en curso",
   "sidebar.nav.automations": "Automatizaciones",
   "sidebar.nav.connectedApps": "Apps conectadas",
   "sidebar.tools": "Herramientas",

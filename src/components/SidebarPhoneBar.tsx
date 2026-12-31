@@ -1,4 +1,4 @@
-import { FolderOpen, Hamburger, LayoutGrid, Puzzle, Rocket, Search, UsersRound, X, Zap } from "lucide-react";
+import { FolderGit2, FolderOpen, Hamburger, LayoutGrid, Puzzle, Rocket, Search, UsersRound, X, Zap } from "lucide-react";
 
 import { useCloudFilesReady } from "@/lib/cloud-files";
 import { t } from "@/lib/i18n";
@@ -19,6 +19,7 @@ export function SidebarPhoneBar({ query, onQuery }: { query: string; onQuery: (q
   const filesReady = useCloudFilesReady();
   const skillBurger = useFeature("skillBurger");
   const teamMap = useFeature("teamMap");
+  const work = useFeature("work");
   const items: SidebarMenuItem[] = [
     {
       key: "automations",
@@ -34,6 +35,13 @@ export function SidebarPhoneBar({ query, onQuery }: { query: string; onQuery: (q
       icon: <UsersRound size={18} />,
       active: activeView === "team-map",
       onSelect: () => dispatch({ type: "showTeamMap" }),
+    }] : []),
+    ...(work ? [{
+      key: "work",
+      label: t("work.title"),
+      icon: <FolderGit2 size={18} />,
+      active: activeView === "work",
+      onSelect: () => dispatch({ type: "showWork" }),
     }] : []),
     ...(filesReady ? [{
       key: "files",

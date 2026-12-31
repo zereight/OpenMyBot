@@ -2596,6 +2596,7 @@
   "sidebar.connectionsToFinish": "需在「应用 → MCP servers」中完成的连接：{count}",
   "sidebar.presetsImported": "已把 {count} 个预设机器人添加到新建机器人",
   "sidebar.nav.teamMap": "团队地图",
+  "work.title": "进行中的工作",
   "sidebar.menu.createTeam": "创建团队",
   "sidebar.menu.role.owner": "所有者",
   "sidebar.menu.role.admin": "管理员",

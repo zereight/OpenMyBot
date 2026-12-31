@@ -7,7 +7,7 @@ import {
   Check,
   CreditCard,
   Cloud,
-  FolderOpen,
+  FolderGit2, FolderOpen,
   Info,
   HelpCircle,
   Keyboard,
@@ -298,12 +298,13 @@ export function connectPhoneItem(state: PhonePlaceState, onSelect: () => void): 
   return { key: "connect-phone", label: t("sidebar.menu.connectPhone"), icon: <QrCode size={16} />, onSelect };
 }
 
-export function toolMenuItems({ activeView, automationsNeedYou, onAutomations, onWorkflows, onTeamMap, onCreateTeam, onFiles, onPublishedApps, onSkillBurgers, onTeamFiles, archived }: {
+export function toolMenuItems({ activeView, automationsNeedYou, onAutomations, onWorkflows, onTeamMap, onWork, onCreateTeam, onFiles, onPublishedApps, onSkillBurgers, onTeamFiles, archived }: {
   activeView: string;
   automationsNeedYou: boolean;
   onAutomations: () => void;
   onWorkflows?: () => void;
   onTeamMap?: () => void;
+  onWork?: () => void;
   /** set only where someone with no team may start one */
   onCreateTeam?: () => void;
   /** set once My Cloud's files are ready to open */
@@ -318,6 +319,7 @@ export function toolMenuItems({ activeView, automationsNeedYou, onAutomations, o
     { key: "automations", label: t("sidebar.nav.automations"), icon: <Zap size={16} />, active: activeView === "routines", attention: automationsNeedYou, onSelect: onAutomations },
     ...(onWorkflows ? [{ key: "workflows", label: t("sidebar.nav.workflows"), icon: <GitBranch size={16} />, active: activeView === "workflows", onSelect: onWorkflows }] : []),
     ...(onTeamMap ? [{ key: "team-map", label: t("sidebar.nav.teamMap"), icon: <UsersRound size={16} />, active: activeView === "team-map", onSelect: onTeamMap }] : []),
+    ...(onWork ? [{ key: "work", label: t("work.title"), icon: <FolderGit2 size={16} />, active: activeView === "work", onSelect: onWork }] : []),
     ...(onCreateTeam ? [{ key: "create-team", label: t("sidebar.menu.createTeam"), icon: <UserPlus size={16} />, onSelect: onCreateTeam }] : []),
     ...(onFiles ? [{ key: "files", label: t("sidebar.nav.files"), icon: <FolderOpen size={16} />, active: activeView === "files", onSelect: onFiles }] : []),
     ...(onPublishedApps ? [{ key: "published-apps", label: t("sidebar.nav.publishedApps"), icon: <Rocket size={16} />, active: activeView === "published-apps", onSelect: onPublishedApps }] : []),
@@ -629,7 +631,7 @@ export function SidebarProfileMenu({ iconOnly = false, rail = false, circle = fa
   const dispatch = useStoreDispatch();
   const simple = account !== undefined;
   const [menuOpen, setMenuOpen] = useState(false);
-  const advancedMode = useAdvancedMode(), skillBurger = useFeature("skillBurger"), workflows = useFeature("workflows"), teamMap = useFeature("teamMap"), promotions = useFeature("promotions");
+  const advancedMode = useAdvancedMode(), skillBurger = useFeature("skillBurger"), workflows = useFeature("workflows"), teamMap = useFeature("teamMap"), work = useFeature("work"), promotions = useFeature("promotions");
   const teamRole = useTeamPeople()?.me?.role, invite = useTeamInviteLink();
   const automationsNeedYou = useAutomationsNeedYou();
   const phoneState = usePhonePlaceState(menuOpen);
@@ -690,6 +692,7 @@ export function SidebarProfileMenu({ iconOnly = false, rail = false, circle = fa
         onAutomations: () => dispatch({ type: "showRoutines", view: "list" }),
         onWorkflows: workflows ? () => dispatch({ type: "showWorkflows" }) : undefined,
         onTeamMap: teamMap ? () => dispatch({ type: "showTeamMap" }) : undefined,
+        onWork: work ? () => dispatch({ type: "showWork" }) : undefined,
         onCreateTeam: createTeam ? () => createTeam.inApp ? dispatch({ type: "openCloudAdd", source: WHATS_NEW_SOURCES.team }) : void openExternalLink(createTeam.url) : undefined,
         onFiles: filesReady ? () => dispatch({ type: "showFiles" }) : undefined,
         onPublishedApps: () => dispatch({ type: "showPublishedApps" }),

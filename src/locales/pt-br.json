@@ -2568,6 +2568,7 @@
   "sidebar.connectionsToFinish": "Conexões a concluir em Apps → Servidores MCP: {count}",
   "sidebar.presetsImported": "Bots predefinidos adicionados a “Novo bot”: {count}",
   "sidebar.nav.teamMap": "Mapa da equipe",
+  "work.title": "Trabalho em andamento",
   "sidebar.menu.createTeam": "Criar uma equipe",
   "sidebar.menu.role.owner": "Proprietário",
   "sidebar.menu.role.admin": "Administrador",
