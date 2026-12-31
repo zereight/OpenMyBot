@@ -96,6 +96,7 @@ pub struct Server {
     pub sides: Sides,
     pub ways: Ways,
     pub backups: Backups,
+    pub preflight: crate::preflight::Preflight,
     pub checks: Checks,
     pub voice: Voice,
     pub media: Links,
