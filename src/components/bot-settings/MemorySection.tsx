@@ -19,7 +19,6 @@ import {
   saveMemoryDoc,
   tidyMemoryNow,
   tidySummary,
-  noticedCount,
   topicFileName,
   type UpkeepStatus,
   type MemoryCapacity,
@@ -32,14 +31,12 @@ import {
 import { localizedRelativeTime } from "@/lib/relative-time";
 import { shortPath } from "@/lib/short-path";
 import { activeLocale, t } from "@/lib/i18n";
-import { useAdvancedMode } from "@/lib/interface-mode";
-import { roomMemoryCaptureEnabled } from "@/lib/feature-flags";
 import { isPlaceId } from "@/lib/place-chat";
-import { api, ApiError, type Bot, type ConfigStatus } from "@/state/store";
+import { ApiError, type Bot } from "@/state/store";
 import { Switch } from "../SettingsPrimitives";
 import { useDesktopCapabilities } from "../DesktopCapabilities";
 import { inputCls } from "./field";
-import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
+import { useStoreDispatch } from "@/state/store-select";
 import { useMinuteTick } from "@/lib/minute-tick";
 import { ThreadMemoryCard } from "../bot-panel/MemoryText";
 import { MemoryModelSetting } from "./MemoryModelSetting";
@@ -114,8 +111,6 @@ export function LendingReviewNotice({ changed, stale, busy, onReviewed }: { chan
 
 export function MemorySection({ bot, active = true, onToggle }: { bot: Bot; active?: boolean; onToggle: (enabled: boolean) => void }) {
   const { capabilities } = useDesktopCapabilities();
-  // A fine-grained choice: Advanced only. Every bot learns into About me unless this bot's switch says otherwise.
-  const advanced = useAdvancedMode();
   const [overview, setOverview] = useState<MemoryOverview | null>(null);
   const [journal, setJournal] = useState<MemoryJournalRow[] | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -131,12 +126,8 @@ export function MemorySection({ bot, active = true, onToggle }: { bot: Bot; acti
   const [lendingReview, setLendingReview] = useState<LendingReview | null>(null);
   const [lendingReviewStale, setLendingReviewStale] = useState(false);
   const [reviewing, setReviewing] = useState(false);
-  const state = useStoreSelector((s) => ({ config: s.config }), sameFields), dispatch = useStoreDispatch();
-  const learnFromRooms = roomMemoryCaptureEnabled(state.config);
-  // Learning from rooms is a setting of the whole app, this computer's here: a bot of another place leaves it to its own.
+  const dispatch = useStoreDispatch();
   const placed = isPlaceId(bot.id);
-  const [roomsSaving, setRoomsSaving] = useState(false);
-  const [roomsError, setRoomsError] = useState("");
 
   const refresh = async (openPath?: string) => {
     const [nextOverview, nextJournal] = await Promise.all([
@@ -262,23 +253,6 @@ export function MemorySection({ bot, active = true, onToggle }: { bot: Bot; acti
     dispatch({ type: "updateBot", botId: bot.id, patch: { memoryUpkeep: enabled } });
   };
 
-  const toggleRooms = async () => {
-    if (roomsSaving) return;
-    setRoomsSaving(true);
-    setRoomsError("");
-    try {
-      const config: ConfigStatus = await api("/api/config", {
-        method: "PATCH",
-        body: JSON.stringify({ features: { roomMemoryCapture: !learnFromRooms } }),
-      });
-      dispatch({ type: "configStatus", config });
-    } catch (cause) {
-      setRoomsError(cause instanceof Error ? cause.message : t("memory.learnFromRooms.error"));
-    } finally {
-      setRoomsSaving(false);
-    }
-  };
-
   const tidyNow = async () => {
     setTidying(true);
     setError(null);
@@ -364,8 +338,6 @@ export function MemorySection({ bot, active = true, onToggle }: { bot: Bot; acti
         tidying={tidying}
         onToggle={toggleUpkeep}
         onTidy={() => void tidyNow()}
-        rooms={placed ? undefined : { enabled: learnFromRooms, saving: roomsSaving, error: roomsError, onToggle: () => void toggleRooms() }}
-        aboutMe={advanced ? { enabled: bot.memoryLearnAboutMe !== false, onToggle: () => dispatch({ type: "updateBot", botId: bot.id, patch: { memoryLearnAboutMe: bot.memoryLearnAboutMe === false } }) } : undefined}
         model={active && bot.memoryUpkeep !== false
           ? <MemoryModelSetting key={bot.id} bot={bot} upkeep={upkeep} className="mt-3 border-t border-hairline/40" /> : undefined}
       />}
@@ -496,8 +468,6 @@ export function MemoryUpkeepCard({
   tidying,
   onToggle,
   onTidy,
-  rooms,
-  aboutMe,
   model,
 }: {
   enabled: boolean;
@@ -505,8 +475,6 @@ export function MemoryUpkeepCard({
   tidying: boolean;
   onToggle: () => void;
   onTidy: () => void;
-  rooms?: { enabled: boolean; saving: boolean; error: string; onToggle: () => void };
-  aboutMe?: { enabled: boolean; onToggle: () => void };
   model?: ReactNode;
 }) {
   return (
@@ -519,34 +487,6 @@ export function MemoryUpkeepCard({
         <Switch checked={enabled} aria-label={t("memory.upkeep.title")} onClick={onToggle} />
       </div>
       {model}
-      {enabled && rooms && (
-        <div className="mt-3 flex items-start justify-between gap-3 border-t border-hairline/40 pt-3">
-          <div className="min-w-0">
-            <div className="text-[13px] font-medium text-ink">{t("memory.learnFromRooms.title")}</div>
-            <p className="mt-0.5 text-[13px] leading-relaxed text-ink-secondary">{t("memory.learnFromRooms.subtitle")}</p>
-            {status && !status.modelSteps && (
-              <p className="mt-1 text-[13px] leading-relaxed text-ink-secondary">{t("memory.learnFromRooms.noModelSteps")}</p>
-            )}
-            {rooms.error && <p role="alert" className="mt-1 text-[13px] text-danger">{rooms.error}</p>}
-          </div>
-          <Switch
-            checked={rooms.enabled}
-            aria-label={t("memory.learnFromRooms.title")}
-            disabled={rooms.saving}
-            onClick={rooms.onToggle}
-            className="disabled:cursor-wait disabled:opacity-50"
-          />
-        </div>
-      )}
-      {enabled && aboutMe && (
-        <div className="mt-3 flex items-start justify-between gap-3 border-t border-hairline/40 pt-3">
-          <div className="min-w-0">
-            <div className="text-[13px] font-medium text-ink">{t("memory.learnAboutMe.title")}</div>
-            <p className="mt-0.5 text-[13px] leading-relaxed text-ink-secondary">{t("memory.learnAboutMe.subtitle")}</p>
-          </div>
-          <Switch checked={aboutMe.enabled} aria-label={t("memory.learnAboutMe.title")} onClick={aboutMe.onToggle} />
-        </div>
-      )}
       {enabled && status && !status.modelSteps && (
         <p className="mt-2 text-[13px] text-ink-secondary">{t("memory.upkeep.noModelSteps")}</p>
       )}
@@ -557,7 +497,6 @@ export function MemoryUpkeepCard({
           </button>
           <span className="text-[13px] text-ink-secondary">
             {status?.lastTidy ? t("memory.upkeep.lastTidy", { time: localizedRelativeTime(status.lastTidy.at, activeLocale()), summary: localizedTidySummary(status.lastTidy).toLowerCase() }) : t("memory.upkeep.notTidied")}
-            {status?.lastCapture && noticedCount(status.lastCapture) ? ` ${t(noticedCount(status.lastCapture) === 1 ? "memory.upkeep.lastNoticed.one" : "memory.upkeep.lastNoticed.many", { count: noticedCount(status.lastCapture), time: localizedRelativeTime(status.lastCapture.at, activeLocale()) })}` : ""}
           </span>
         </div>
       )}

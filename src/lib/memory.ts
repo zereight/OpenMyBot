@@ -212,24 +212,11 @@ export interface TidyReport {
   note?: string;
 }
 
-export interface CaptureReport {
-  at: number;
-  added: number;
-  topics?: number;
-  aboutMe?: number;
-  note?: string;
-}
-
 export interface UpkeepStatus {
   enabled: boolean;
   modelSteps: boolean;
   memoryModel?: MemoryModelStatus;
   lastTidy?: TidyReport;
-  lastCapture?: CaptureReport;
-}
-
-export function noticedCount(report: CaptureReport | undefined): number {
-  return report ? report.added + (report.topics ?? 0) : 0;
 }
 
 export function fetchUpkeepStatus(botId: string, signal?: AbortSignal): Promise<UpkeepStatus> {
