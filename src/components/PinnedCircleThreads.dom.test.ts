@@ -22,7 +22,7 @@ let host: HTMLDivElement;
 let root: Root;
 function render(query = "", reveal: BotRowProps["reveal"] = null, selectedId?: string) {
   act(() => root.render(createElement(PinnedBotRoster, {
-    bots, density: "comfortable", circles: true, listItem: () => null,
+    bots, density: "comfortable", circles: true, rowsMovable: true, listItem: () => null,
     row: (bot): BotRowProps => ({ bot, selected: bot.id === selectedId, deleting: false, mascotMotion: null,
       reveal: bot.tasks?.some(task => task.threadId === reveal?.threadId) ? reveal : null,
       pendingQueued: initialState.pendingQueued, instances: [], liveCall: null,
