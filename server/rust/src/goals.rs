@@ -14,6 +14,7 @@ use crate::engine::uuid;
 use crate::held::Held;
 use crate::lines;
 use crate::messages::Error;
+use crate::notifications::News;
 use crate::reply::{self, Reply};
 use crate::routes::{Refused, Server, missing};
 use crate::routines::text;
@@ -625,6 +626,16 @@ impl Server {
         card["finishedAt"] = (now() as u64).into();
         self.tell_goal(&goal.thread, &goal.card, card);
         goal.wake.notify_all();
+        drop(standing);
+        if status == "failed"
+            && let Some(bot) = self.roster().bot(&goal.bot)
+            && let Err(error) = self.notify(News::Failed, bot, &goal.thread, &detail, &[])
+        {
+            eprintln!(
+                "omb-server: the owner was not told that the goal of {} failed: {error}",
+                goal.thread
+            );
+        }
     }
 
     fn tell_goal(&self, thread: &str, id: &str, card: Value) {
