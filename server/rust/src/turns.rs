@@ -22,6 +22,7 @@ use crate::followups::{self, Waiting};
 use crate::goals::{self, Goal, StepEnd};
 use crate::history;
 use crate::lines;
+use crate::live_step::{self, Draft};
 use crate::mcp;
 use crate::messages::Error;
 use crate::notifications::News;
@@ -286,6 +287,8 @@ struct Heard {
     private: Vec<String>,
     /// The tool calls that ended, and those of them that worked.
     counted: (u64, u64),
+    draft: Draft,
+    commands: HashMap<String, (Map<String, Value>, Vec<String>)>,
     /// The stored step of each tool call that has not ended.
     calls: HashMap<String, (String, Map<String, Value>)>,
 }
@@ -1511,8 +1514,55 @@ impl Server {
                     json!({ "streamKind": "assistant_text", "delta": delta, "itemId": item }),
                 );
             }
+            Said::Thinking => self.runtime(
+                turn,
+                "content.delta",
+                json!({ "streamKind": "reasoning_text", "delta": "" }),
+            ),
+            Said::Drafting { call, name } => {
+                heard.draft = Draft::of(call, name);
+                if let Some(progress) = heard.draft.progress() {
+                    self.runtime(turn, "turn.progress", progress);
+                }
+            }
+            Said::Drafted(delta) => {
+                if heard.draft.grew(&turn.plan.held, delta)
+                    && let Some(progress) = heard.draft.progress()
+                {
+                    self.runtime(turn, "turn.progress", progress);
+                }
+            }
+            Said::Summarizing(active) => {
+                self.runtime(turn, "context.summarizing", json!({ "active": active }));
+            }
+            Said::Retrying {
+                attempt,
+                delay,
+                why,
+            } => {
+                let why = turn.plan.held.redact(why);
+                let more =
+                    json!({ "attempt": attempt, "delayMs": delay, "reason": cut_at(&why, 200) });
+                self.runtime(turn, "turn.retrying", more);
+            }
+            Said::ToolOutput { call, result } => {
+                let Some((step, told)) = heard.commands.get_mut(call) else {
+                    return Ok(());
+                };
+                let output = result["content"][0]["text"].as_str().unwrap_or_default();
+                let tail = live_step::tail(&turn.plan.held, output);
+                if tail.is_empty() || tail == *told {
+                    return Ok(());
+                }
+                let mut progress = step.clone();
+                progress.insert("itemId".into(), call.into());
+                progress.insert("tail".into(), json!(tail));
+                *told = tail;
+                self.runtime(turn, "turn.progress", progress.into());
+            }
             Said::ToolStarted { call, name, args } => {
                 self.keep_words(turn, heard)?;
+                let step = args.and_then(|args| live_step::step(&turn.plan.held, name, args));
                 let name: String = turn.plan.held.redact(name).chars().take(80).collect();
                 let mut tool = Map::new();
                 tool.insert("name".into(), name.as_str().into());
@@ -1532,7 +1582,14 @@ impl Server {
                     event["input"] = input.into();
                 }
                 tool.insert("itemId".into(), call.into());
+                if let Some(step) = &step {
+                    tool.insert("step".into(), step.clone().into());
+                    event["step"] = step.clone().into();
+                }
                 self.runtime(turn, "item.started", event);
+                if let Some(step) = step.filter(|step| step["activity"] == "command") {
+                    heard.commands.insert(call.to_owned(), (step, Vec::new()));
+                }
                 let mut message = row("bot", "activity", None);
                 message.insert("tool".into(), tool.clone().into());
                 message.insert("turnId".into(), turn.id.as_str().into());
@@ -1542,6 +1599,7 @@ impl Server {
                 heard.calls.insert(call.to_owned(), (id, tool));
             }
             Said::ToolEnded { call, ok, result } => {
+                heard.commands.remove(call);
                 heard.counted.0 += 1;
                 heard.counted.1 += u64::from(ok);
                 let output = result.and_then(|result| tool_text::preview(&turn.plan.held, result));

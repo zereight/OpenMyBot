@@ -149,15 +149,32 @@ impl Steering {
 
 pub enum Said<'a> {
     Text(&'a str),
+    Thinking,
+    Drafting {
+        call: &'a str,
+        name: &'a str,
+    },
+    Drafted(&'a str),
     ToolStarted {
         call: &'a str,
         name: &'a str,
         args: Option<&'a Value>,
     },
+    /// What the call has given so far, all of it.
+    ToolOutput {
+        call: &'a str,
+        result: &'a Value,
+    },
     ToolEnded {
         call: &'a str,
         ok: bool,
         result: Option<&'a Value>,
+    },
+    Summarizing(bool),
+    Retrying {
+        attempt: u64,
+        delay: u64,
+        why: &'a str,
     },
     /// Pi waits until it is told an answer to `request` (`Steering::answer`).
     Asked {
@@ -567,16 +584,33 @@ impl Pi {
                 }
                 "message_update" => {
                     let event = &frame["assistantMessageEvent"];
-                    if event["type"] == "text_delta"
-                        && let Some(delta) = event["delta"].as_str()
-                    {
-                        said(Said::Text(delta))?;
+                    let delta = event["delta"].as_str().unwrap_or_default();
+                    match event["type"].as_str().unwrap_or_default() {
+                        "text_delta" => said(Said::Text(delta))?,
+                        "thinking_start" => said(Said::Thinking)?,
+                        "toolcall_start" => said(Said::Drafting {
+                            call: event["id"].as_str().unwrap_or_default(),
+                            name: event["toolName"].as_str().unwrap_or_default(),
+                        })?,
+                        "toolcall_delta" => said(Said::Drafted(delta))?,
+                        _ => {}
                     }
                 }
                 "tool_execution_start" => said(Said::ToolStarted {
                     call: frame["toolCallId"].as_str().unwrap_or_default(),
                     name: frame["toolName"].as_str().unwrap_or("tool"),
                     args: frame.get("args"),
+                })?,
+                "tool_execution_update" => said(Said::ToolOutput {
+                    call: frame["toolCallId"].as_str().unwrap_or_default(),
+                    result: &frame["partialResult"],
+                })?,
+                "compaction_start" => said(Said::Summarizing(true))?,
+                "compaction_end" => said(Said::Summarizing(false))?,
+                "auto_retry_start" => said(Said::Retrying {
+                    attempt: frame["attempt"].as_u64().unwrap_or(1),
+                    delay: frame["delayMs"].as_u64().unwrap_or(0),
+                    why: frame["errorMessage"].as_str().unwrap_or_default(),
                 })?,
                 "tool_execution_end" => said(Said::ToolEnded {
                     call: frame["toolCallId"].as_str().unwrap_or_default(),

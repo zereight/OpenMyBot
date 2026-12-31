@@ -286,6 +286,7 @@
     "skillFinder": false,
     "teamMap": false,
     "changes": true,
+    "work": true,
     "threadTabs": false,
     "suggestedReplies": true,
     "promotions": true,

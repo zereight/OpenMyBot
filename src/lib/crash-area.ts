@@ -12,7 +12,7 @@ export const CRASH_AREAS = [
   "SettingsModal", "ShareBotDialog", "ShareTemplateDialog", "SignedInSites", "SkillBurgersPage",
   "TailnetComputers", "TeamDialog", "TeamFilesPage", "TeamLibraryPanel", "TeamMapPage", "TeamSettingsDialog",
   "ToolPageShell", "TraceView", "TriggersPage", "VisibilitySection", "VoiceSettings", "VoiceSetupDialog",
-  "WebhookTrigger", "WhatChangedView", "WorksOnGrid",
+  "WebhookTrigger", "WhatChangedView", "WorkPage", "WorksOnGrid",
 ] as const;
 export type CrashArea = (typeof CRASH_AREAS)[number];
 

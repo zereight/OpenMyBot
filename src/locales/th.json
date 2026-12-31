@@ -2579,6 +2579,7 @@
   "sidebar.connectionsToFinish": "การเชื่อมต่อที่ต้องดำเนินการให้เสร็จในแอป → เซิร์ฟเวอร์ MCP: {count}",
   "sidebar.presetsImported": "เพิ่มบอทที่ตั้งค่าไว้ในสร้างบอทใหม่แล้ว: {count}",
   "sidebar.nav.teamMap": "แผนผังทีม",
+  "work.title": "งานที่กำลังทำ",
   "sidebar.menu.createTeam": "สร้างทีม",
   "sidebar.menu.role.owner": "เจ้าของ",
   "sidebar.menu.role.admin": "ผู้ดูแล",

@@ -2334,6 +2334,7 @@
   "sidebar.connectionsToFinish": "需在「應用程式 → MCP 伺服器」中完成的連線：{count}",
   "sidebar.presetsImported": "已加入「新增機器人」的預設組態：{count}",
   "sidebar.nav.teamMap": "團隊地圖",
+  "work.title": "進行中的工作",
   "sidebar.nav.automations": "自動化",
   "sidebar.nav.connectedApps": "已連線的應用程式",
   "sidebar.connectApps": "連線應用程式",
