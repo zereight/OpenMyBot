@@ -62,6 +62,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm build:gate
       - name: Run tests
         env:
           OMB_VITEST_RETRY_LOG: ${{ runner.temp }}/vitest-retries.jsonl
@@ -92,6 +93,8 @@ jobs:
       - run: pnpm test:rust
       - run: swift test --package-path native/pointer
       - run: pnpm package
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
 
   control-plane:
     name: control-plane check + workerd tests + dry run

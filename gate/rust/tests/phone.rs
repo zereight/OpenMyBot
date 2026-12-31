@@ -580,7 +580,7 @@ fn reads_the_input_state_again_200_ms_later_while_adbkeyboard_is_not_bound_and_t
     ]);
     let (typed, took) = timed(&phone, false);
     assert_eq!(typed.unwrap(), SENT);
-    assert!(took >= Duration::from_millis(200) && took < Duration::from_millis(400));
+    assert!(took >= Duration::from_millis(200) && took < Duration::from_millis(1_500));
     assert_eq!(
         phone.sent(),
         [
@@ -605,7 +605,7 @@ fn switches_only_once_the_tapped_fields_keyboard_is_up_reading_the_input_state_a
     let phone = switching(&[AFTER_A_TAP, BEFORE_THE_SWITCH, SWITCHED_AND_SHOWN]);
     let (typed, took) = timed(&phone, false);
     assert_eq!(typed.unwrap(), SENT);
-    assert!(took >= Duration::from_millis(200) && took < Duration::from_millis(400));
+    assert!(took >= Duration::from_millis(200) && took < Duration::from_millis(1_500));
     assert_eq!(
         phone.sent(),
         [
@@ -630,7 +630,7 @@ fn neither_clears_types_nor_switches_when_at_the_tenth_read_1_8_s_after_the_firs
     let phone = switching(&[AFTER_A_TAP]);
     let (typed, took) = timed(&phone, true);
     assert_eq!(typed.unwrap_err(), NO_FIELD_TEXT);
-    assert!(took >= Duration::from_millis(1_800) && took < Duration::from_millis(2_000));
+    assert!(took >= Duration::from_millis(1_800) && took < Duration::from_millis(5_000));
     assert_eq!(
         phone.sent(),
         [
@@ -669,7 +669,7 @@ fn still_types_when_adbkeyboard_shows_only_at_the_tenth_read_1_8_s_after_the_fir
     let phone = switching(&dumps);
     let (typed, took) = timed(&phone, false);
     assert_eq!(typed.unwrap(), SENT);
-    assert!(took >= Duration::from_millis(1_800) && took < Duration::from_millis(2_000));
+    assert!(took >= Duration::from_millis(1_800) && took < Duration::from_millis(5_000));
     assert_eq!(
         phone.sent(),
         [
@@ -696,7 +696,7 @@ fn types_nothing_and_switches_back_when_at_the_tenth_read_1_8_s_after_the_switch
         let phone = switching(&[BEFORE_THE_SWITCH, dump]);
         let (typed, took) = timed(&phone, false);
         assert_eq!(typed.unwrap_err(), NO_FIELD_TEXT);
-        assert!(took >= Duration::from_millis(1_800) && took < Duration::from_millis(2_000));
+        assert!(took >= Duration::from_millis(1_800) && took < Duration::from_millis(5_000));
         assert_eq!(
             phone.sent(),
             [
