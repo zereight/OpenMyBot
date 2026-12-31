@@ -1,3 +1,6 @@
+#[macro_use]
+mod log;
+
 mod about;
 mod access;
 mod admission;
@@ -383,6 +386,12 @@ fn run(arguments: &Arguments) -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
+    let ended = answer_command();
+    log::finish(Duration::from_secs(1));
+    ended
+}
+
+fn answer_command() -> ExitCode {
     let first = std::env::args().nth(1).unwrap_or_default();
     if let Some(tools) = agents::Tools::named(&first) {
         return match agents::serve(tools) {
