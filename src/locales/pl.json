@@ -2180,7 +2180,6 @@
   "chat.keepWarm.lastCost": "ostatnie pingowanie odczytało {tokens} za {cost}",
   "chat.keepWarm.stopped": "podtrzymywanie pamięci podręcznej zatrzymane: {reason}",
   "chat.usage.captionMetered": "obciąża twój klucz API",
-  "chat.usage.captionEngine": "według danych dostawcy",
   "chat.find.placeholder": "Szukaj w tej rozmowie",
   "chat.find.searching": "Wyszukiwanie…",
   "chat.find.position": "{index} z {count}",

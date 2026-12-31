@@ -1038,7 +1038,7 @@ impl Server {
         Ok(reply::json(StatusCode::CREATED, &One { bot }))
     }
 
-    fn edit_bot(
+    pub(crate) fn edit_bot(
         self: &Arc<Self>,
         roster: &mut Roster,
         id: &str,

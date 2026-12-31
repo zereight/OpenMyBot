@@ -2998,7 +2998,6 @@
   "chat.keepWarm.lastCost": "l'ultimo ping ha letto {tokens} per {cost}",
   "chat.keepWarm.stopped": "cache calda interrotta: {reason}",
   "chat.usage.captionMetered": "addebitato sulla tua chiave API",
-  "chat.usage.captionEngine": "come indicato dal provider",
   "chat.find.placeholder": "Cerca in questa conversazione",
   "chat.find.searching": "Ricerca…",
   "chat.find.position": "{index} di {count}",

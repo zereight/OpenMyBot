@@ -2150,15 +2150,12 @@ impl Server {
         if turn.waits {
             self.mark(thread, &turn.asked, &[("requestPending", false.into())])?;
         }
-        let usage = outcome
-            .as_ref()
-            .ok()
-            .map(|usage| (usage.input, usage.output));
         let quiet = turn.told_elsewhere();
         let ended = Ended {
             instance: &turn.plan.instance,
             session,
-            usage,
+            usage: outcome.as_ref().ok(),
+            compacted: false,
             unread: !stopped && !quiet,
             rewind_over: turn.plan.rewound && succeeded,
         };

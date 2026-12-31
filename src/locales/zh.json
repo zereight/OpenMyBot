@@ -3014,7 +3014,6 @@
   "chat.keepWarm.lastCost": "上次保活读取了 {tokens}，费用 {cost}",
   "chat.keepWarm.stopped": "缓存保活已停止：{reason}",
   "chat.usage.captionMetered": "计费到你的 API 密钥",
-  "chat.usage.captionEngine": "由提供方报告",
   "chat.find.placeholder": "在这个对话中查找",
   "chat.find.searching": "正在搜索…",
   "chat.find.position": "第 {index} 条，共 {count} 条",

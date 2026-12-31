@@ -2997,7 +2997,6 @@
   "chat.keepWarm.lastCost": "ping ครั้งล่าสุดอ่าน {tokens} token ค่าใช้จ่าย {cost}",
   "chat.keepWarm.stopped": "หยุดการคงแคชให้พร้อม: {reason}",
   "chat.usage.captionMetered": "เรียกเก็บเงินจาก API key ของคุณ",
-  "chat.usage.captionEngine": "ตามข้อมูลที่ผู้ให้บริการรายงาน",
   "chat.find.placeholder": "ค้นหาในการสนทนานี้",
   "chat.find.searching": "กำลังค้นหา…",
   "chat.find.position": "{index} จาก {count}",

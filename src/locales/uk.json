@@ -1110,7 +1110,6 @@
   "chat.usage.out": "{tokens} вихід",
   "chat.usage.captionSubscription": "еквівалент — на вашій підписці, не тарифікується",
   "chat.usage.captionMetered": "тарифікується на ваш API-ключ",
-  "chat.usage.captionEngine": "за звітом провайдера",
   "chat.find.placeholder": "Знайти в цій розмові",
   "chat.find.searching": "Шукаємо…",
   "chat.find.position": "{index} з {count}",

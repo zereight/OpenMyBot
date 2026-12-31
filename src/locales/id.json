@@ -3140,7 +3140,6 @@
   "chat.keepWarm.lastCost": "ping terakhir membaca {tokens} dengan biaya {cost}",
   "chat.keepWarm.stopped": "penjagaan cache dihentikan: {reason}",
   "chat.usage.captionMetered": "ditagihkan ke kunci API Anda",
-  "chat.usage.captionEngine": "sesuai laporan penyedia",
   "chat.find.placeholder": "Cari dalam percakapan ini",
   "chat.find.searching": "Mencari…",
   "chat.find.position": "{index} dari {count}",

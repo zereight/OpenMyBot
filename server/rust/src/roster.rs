@@ -10,7 +10,7 @@ use serde_json::value::{RawValue, to_raw_value};
 use serde_json::{Map, Value, json};
 
 use crate::bot_edit::Patch;
-use crate::engine::{digest, uuid};
+use crate::engine::{Usage, digest, uuid};
 use crate::fields::Fields;
 use crate::inbox;
 use crate::main_thread::{Candidate, main_thread};
@@ -65,10 +65,20 @@ pub struct Bot {
 pub struct Ended<'a> {
     pub instance: &'a str,
     pub session: Option<&'a str>,
-    pub usage: Option<(u64, u64)>,
+    pub usage: Option<&'a Usage>,
+    /// Its session was summarized, so how full the model was is out of date.
+    pub compacted: bool,
     pub unread: bool,
     /// The rewind this turn replayed is done with, and so is every session from before it.
     pub rewind_over: bool,
+}
+
+fn forget_context(task: &mut Fields) {
+    let usage = task.get("usage").map(serde_json::from_str::<Map<_, _>>);
+    if let Some(Ok(mut usage)) = usage {
+        usage.shift_remove("context");
+        task.put("usage", &usage);
+    }
 }
 
 fn keep_session(bot: &mut Fields, task: &mut Fields, instance: &str, session: &str) {
@@ -772,11 +782,7 @@ impl Roster {
             for name in ["appliedCompactionId", "contextFloor", "lastContextModel"] {
                 task.remove(name);
             }
-            let usage = task.get("usage").map(serde_json::from_str::<Map<_, _>>);
-            if let Some(Ok(mut usage)) = usage {
-                usage.shift_remove("context");
-                task.put("usage", &usage);
-            }
+            forget_context(task);
         })
     }
 
@@ -893,22 +899,38 @@ impl Roster {
             if let Some(session) = ended.session {
                 keep_session(bot, task, ended.instance, session);
             }
-            if let Some((input, output)) = ended.usage {
+            if ended.compacted {
+                forget_context(task);
+            }
+            if let Some(usage) = ended.usage {
                 let before: Value = task
                     .get("usage")
                     .and_then(|json| serde_json::from_str(json).ok())
                     .unwrap_or_default();
                 let count = |name: &str| before[name].as_u64().unwrap_or(0);
-                task.put(
-                    "usage",
-                    &json!({
-                        "input": count("input") + input,
-                        "output": count("output") + output,
-                        "costUsd": before["costUsd"],
-                        "turns": count("turns") + 1,
-                        "lastTurn": { "input": input, "output": output, "costUsd": null },
-                    }),
-                );
+                let cost = usage.cost.map_or(before["costUsd"].clone(), |cost| {
+                    (before["costUsd"].as_f64().unwrap_or(0.0) + cost).into()
+                });
+                let mut spent = json!({
+                    "input": count("input") + usage.input,
+                    "output": count("output") + usage.output,
+                    "cachedInput": count("cachedInput") + usage.cached,
+                    "costUsd": cost,
+                    "turns": count("turns") + 1,
+                    "lastTurn": {
+                        "input": usage.input,
+                        "output": usage.output,
+                        "cachedInput": usage.cached,
+                        "costUsd": usage.cost,
+                    },
+                });
+                if let Some(tokens) = usage.context {
+                    spent["context"] = json!({ "tokens": tokens });
+                    if let Some(window) = usage.window {
+                        spent["context"]["window"] = window.into();
+                    }
+                }
+                task.put("usage", &spent);
             }
             task.remove("answering");
             task.put("unread", &ended.unread);
@@ -1908,6 +1930,7 @@ mod tests {
             instance: "pi",
             session: Some("s"),
             usage: None,
+            compacted: false,
             unread: true,
             rewind_over: false,
         };
@@ -1923,6 +1946,48 @@ mod tests {
         assert_eq!(task["resumeCursors"], json!({ "pi": "s" }));
         assert_eq!(task["lastInstanceId"], "pi");
         assert_eq!(task["unread"], true);
+        std::fs::remove_dir_all(&data).unwrap();
+    }
+
+    #[test]
+    fn a_conversation_adds_up_its_turns_and_forgets_a_summarized_context() {
+        let data = std::env::temp_dir().join(format!("omb-usage-{}", crate::engine::uuid()));
+        std::fs::create_dir(&data).unwrap();
+        let bots = r#"[{"id":"b","threadId":"t","name":"B","tasks":[{"threadId":"t","title":"x","createdAt":1,"usage":{"input":5,"output":1,"costUsd":null,"turns":1}}]}]"#;
+        std::fs::write(data.join("bots.json"), bots).unwrap();
+        let mut roster = Roster::read(&data).unwrap();
+        let turn = Usage {
+            input: 100,
+            cached: 80,
+            output: 10,
+            cost: Some(0.5),
+            context: Some(60),
+            window: Some(1000),
+        };
+        let mut end = |usage, compacted| {
+            let ended = Ended {
+                instance: "pi",
+                session: None,
+                usage,
+                compacted,
+                unread: false,
+                rewind_over: false,
+            };
+            roster.end_turn(&data, "b", "t", &ended).unwrap();
+            roster.bot("b").unwrap().record().unwrap()["tasks"][0]["usage"].clone()
+        };
+        end(Some(&turn), false);
+        let mut told = end(Some(&turn), false);
+        let last = json!({ "input": 100, "output": 10, "cachedInput": 80, "costUsd": 0.5 });
+        assert_eq!(
+            told,
+            json!({
+                "input": 205, "output": 21, "cachedInput": 160, "costUsd": 1.0, "turns": 3,
+                "lastTurn": last, "context": { "tokens": 60, "window": 1000 },
+            })
+        );
+        told.as_object_mut().unwrap().remove("context");
+        assert_eq!(end(None, true), told);
         std::fs::remove_dir_all(&data).unwrap();
     }
 

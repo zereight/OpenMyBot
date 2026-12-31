@@ -55,6 +55,8 @@ pub struct Pi {
     steering: Steering,
     stdout: BufReader<ChildStdout>,
     private: PathBuf,
+    /// How much the model it runs can read at once.
+    window: Option<u64>,
 }
 
 /// Puts a message into the run while it goes on (`steer` in server/drivers/pi.ts).
@@ -183,10 +185,34 @@ pub enum Said<'a> {
     },
 }
 
-#[derive(Default)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Usage {
+    /// Everything the model read, `cached` included.
     pub input: u64,
+    pub cached: u64,
     pub output: u64,
+    /// What Pi makes of its price list; none for a model it has no price of.
+    pub cost: Option<f64>,
+    /// What the last model call read and wrote, as Pi counts it; none once Pi summarized the session after it.
+    pub context: Option<u64>,
+    pub window: Option<u64>,
+}
+
+impl Usage {
+    fn add(&mut self, spent: &Value) {
+        let count = |name: &str| spent[name].as_u64().unwrap_or(0);
+        let cached = count("cacheRead");
+        let read = count("input") + cached + count("cacheWrite");
+        self.input += read;
+        self.cached += cached;
+        self.output += count("output");
+        if let Some(cost) = spent["cost"]["total"].as_f64().filter(|cost| *cost > 0.0) {
+            self.cost = Some(self.cost.unwrap_or(0.0) + cost);
+        }
+        if read > 0 {
+            self.context = Some(read + count("output"));
+        }
+    }
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -417,6 +443,7 @@ impl Launch {
             stdout: BufReader::new(child.stdout.take().expect("stdout was piped")),
             child,
             private,
+            window: None,
         })
     }
 }
@@ -537,6 +564,7 @@ impl Pi {
             {
                 return Err("Pi did not confirm the selected model".into());
             }
+            self.window = model["contextWindow"].as_u64().filter(|size| *size > 0);
             return frame["data"]["sessionFile"]
                 .as_str()
                 .map(str::to_owned)
@@ -568,7 +596,10 @@ impl Pi {
             asked["images"] = pictures.into();
         }
         self.send(&asked)?;
-        let mut usage = Usage::default();
+        let mut usage = Usage {
+            window: self.window,
+            ..Usage::default()
+        };
         let mut failure = None;
         loop {
             let frame = self.next()?;
@@ -606,7 +637,12 @@ impl Pi {
                     result: &frame["partialResult"],
                 })?,
                 "compaction_start" => said(Said::Summarizing(true))?,
-                "compaction_end" => said(Said::Summarizing(false))?,
+                "compaction_end" => {
+                    if frame["result"].is_object() {
+                        usage.context = None;
+                    }
+                    said(Said::Summarizing(false))?;
+                }
                 "auto_retry_start" => said(Said::Retrying {
                     attempt: frame["attempt"].as_u64().unwrap_or(1),
                     delay: frame["delayMs"].as_u64().unwrap_or(0),
@@ -623,8 +659,7 @@ impl Pi {
                         Value::Null => &frame["usage"],
                         spent => spent,
                     };
-                    usage.input += spent["input"].as_u64().unwrap_or(0);
-                    usage.output += spent["output"].as_u64().unwrap_or(0);
+                    usage.add(spent);
                     failure = matches!(message["stopReason"].as_str(), Some("error" | "failed"))
                         .then(|| {
                             let why = message["errorMessage"].as_str().unwrap_or("pi turn failed");
@@ -642,11 +677,7 @@ impl Pi {
                         frame: &frame,
                     })?;
                 }
-                "agent_end"
-                    if frame["isTerminal"] != false
-                        && frame["willRetry"] != true
-                        && self.steering.may_end() =>
-                {
+                "agent_end" if frame["isTerminal"] == true && self.steering.may_end() => {
                     break;
                 }
                 "agent_settled" => break,
@@ -678,16 +709,34 @@ mod tests {
     }
 
     #[test]
-    fn only_the_listed_environment_reaches_the_engine() {
-        let root = std::env::temp_dir().join(format!("omb-env-{}", uuid()));
-        private_dir(&root).unwrap();
+    fn a_turn_counts_what_was_read_again_and_what_it_cost() {
+        let mut usage = Usage::default();
+        for (input, read, write, cost) in [(2, 0, 100, 0.5), (3, 100, 10, 0.25)] {
+            usage.add(&serde_json::json!({
+                "input": input, "output": 7, "cacheRead": read, "cacheWrite": write,
+                "cost": { "total": cost },
+            }));
+        }
+        let read = Usage {
+            input: 215,
+            cached: 100,
+            output: 14,
+            cost: Some(0.75),
+            context: Some(120),
+            window: None,
+        };
+        assert_eq!(usage, read);
+        usage.add(&serde_json::json!({ "input": 0, "output": 0, "cost": { "total": 0 } }));
+        assert_eq!(usage, read, "a call that failed changes nothing");
+    }
+
+    fn scripted(root: &Path, script: &str, environment: Vec<(String, String)>) -> Launch {
         let cli = root.join("cli");
-        fs::write(&cli, "#!/bin/sh\n/usr/bin/env > \"$SEEN\"\n").unwrap();
+        fs::write(&cli, format!("#!/bin/sh\n{script}")).unwrap();
         fs::set_permissions(&cli, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
-        let seen = root.join("seen");
-        let launch = Launch {
+        Launch {
             cli: cli.display().to_string(),
-            environment: vec![("SEEN".into(), seen.display().to_string())],
+            environment,
             agent_dir: None,
             session_dir: root.join("sessions"),
             resume: None,
@@ -698,11 +747,52 @@ mod tests {
             cwd: root.join("work"),
             own_folder: true,
             extension: root.join("extension.ts"),
-            limits: crate::limits::of(&root, &serde_json::json!({})).unwrap(),
+            limits: crate::limits::of(root, &serde_json::json!({})).unwrap(),
             agents: (0, String::new()),
             browser: false,
             servers: Map::new(),
-        };
+        }
+    }
+
+    #[test]
+    fn a_run_goes_on_until_pi_has_summarized_after_the_answer() {
+        let root = std::env::temp_dir().join(format!("omb-settled-{}", uuid()));
+        private_dir(&root).unwrap();
+        let frames = [
+            json!({ "type": "response", "command": "prompt", "success": true }),
+            json!({ "type": "turn_end", "message": { "usage": { "input": 90, "output": 10 } } }),
+            json!({ "type": "agent_end", "willRetry": false }),
+            json!({ "type": "compaction_start" }),
+            json!({ "type": "compaction_end", "result": { "tokensBefore": 100 } }),
+            json!({ "type": "agent_settled" }),
+        ];
+        let frames = frames.map(|frame| frame.to_string()).join("\n");
+        let script = format!("read -r asked\ncat <<'END'\n{frames}\nEND\n");
+        let mut pi = scripted(&root, &script, Vec::new()).spawn().unwrap();
+        let mut summarizing = Vec::new();
+        let usage = pi.prompt("hi", &[], |said| {
+            if let Said::Summarizing(on) = said {
+                summarizing.push(on);
+            }
+            Ok(())
+        });
+        pi.close();
+        let usage = usage.unwrap();
+        assert_eq!(summarizing, [true, false]);
+        assert_eq!((usage.input, usage.context), (90, None));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn only_the_listed_environment_reaches_the_engine() {
+        let root = std::env::temp_dir().join(format!("omb-env-{}", uuid()));
+        private_dir(&root).unwrap();
+        let seen = root.join("seen");
+        let launch = scripted(
+            &root,
+            "/usr/bin/env > \"$SEEN\"\n",
+            vec![("SEEN".into(), seen.display().to_string())],
+        );
         let mut pi = launch.spawn().unwrap();
         assert!(pi.next().is_err(), "it says nothing and ends");
         pi.close();
