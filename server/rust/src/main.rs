@@ -213,11 +213,12 @@ fn window_token() -> Result<String, String> {
     Ok(token.to_owned())
 }
 
-fn server(arguments: &Arguments, window: Option<String>) -> Result<Arc<Server>, String> {
+fn server(arguments: &Arguments) -> Result<Arc<Server>, String> {
     stored::check_format(&arguments.data)?;
     let environment = arguments.data.join("environment-id");
     let environment = std::fs::read_to_string(&environment)
         .map_err(|error| format!("{}: {error}", environment.display()))?;
+    let window = arguments.window_token.then(window_token).transpose()?;
     Ok(Arc::new(Server {
         gate: Gate {
             sessions: Sessions::read(&arguments.data)?,
@@ -257,8 +258,7 @@ fn server(arguments: &Arguments, window: Option<String>) -> Result<Arc<Server>, 
 
 async fn serve(arguments: &Arguments) -> Result<(), String> {
     programs::ask_login_shell();
-    let window = arguments.window_token.then(window_token).transpose()?;
-    let server = server(arguments, window)?;
+    let server = server(arguments)?;
     if arguments.own
         && let Err(error) = server.end_cut_turns()
     {

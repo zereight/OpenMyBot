@@ -1086,7 +1086,7 @@ mod tests {
             gate: None,
             window_token: false,
         };
-        let server = crate::server(&arguments, None).unwrap();
+        let server = crate::server(&arguments).unwrap();
         let body = json!({ "modelSelection": { "instanceId": "pi", "model": "a/b" } });
         let mut roster = server.held_roster();
         assert!(server.edit_bot(&mut roster, "b", &body, true).is_ok());
