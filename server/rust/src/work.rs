@@ -435,8 +435,14 @@ impl Work {
         })
     }
 
-    /// `threads` tells the conversations of a checkout, and whether it is the main one.
-    fn told(&self, repo: &Path, threads: impl Fn(&Path, bool) -> Value) -> Result<Value, String> {
+    /// `threads` tells the conversations of a checkout, and whether it is the main one. `only` a checkout: its branch
+    /// and those in conflict with it, without what is not committed, which takes the longest to read.
+    fn told(
+        &self,
+        repo: &Path,
+        only: Option<&Path>,
+        threads: impl Fn(&Path, bool) -> Value,
+    ) -> Result<Value, String> {
         let until = Instant::now() + WAIT;
         let mut git = Git::open(repo, until)?;
         let objects = [
@@ -459,7 +465,10 @@ impl Work {
                 .base
                 .map(|(base, ahead, _)| self.standing(&git, &bases[base], &branch.tip, ahead));
             let standing = standing.transpose();
-            (standing, uncommitted(&branch.tree.path, until))
+            let uncommitted = only
+                .is_none()
+                .then(|| uncommitted(&branch.tree.path, until));
+            (standing, uncommitted)
         });
 
         let recent = now() - RECENT;
@@ -469,10 +478,12 @@ impl Work {
             (standing.state == State::Left && branches[at].at >= recent)
                 .then_some((base, &standing.files))
         };
+        let asked = |at: usize| only.is_none_or(|only| branches[at].tree.path == only);
         let mut pairs = Vec::new();
         for one in 0..branches.len() {
             for other in one + 1..branches.len() {
-                if let (Some((base, files)), Some((others, theirs))) = (live(one), live(other))
+                if (asked(one) || asked(other))
+                    && let (Some((base, files)), Some((others, theirs))) = (live(one), live(other))
                     && base == others
                     && !files.is_disjoint(theirs)
                 {
@@ -496,8 +507,9 @@ impl Work {
             }
         }
 
-        let told = branches.iter().zip(left).zip(conflicts);
-        let told = told.map(|((branch, (standing, uncommitted)), conflicts)| {
+        let told = branches.iter().zip(left).zip(conflicts).enumerate();
+        let told = told.filter(|(at, (_, conflicts))| asked(*at) || !conflicts.is_empty());
+        let told = told.map(|(_, ((branch, (standing, uncommitted)), conflicts))| {
             let unread = |why: String| {
                 eprintln!("omb-server: {} was not read: {why}", branch.name);
             };
@@ -505,7 +517,9 @@ impl Work {
             let standing = standing.ok().flatten();
             let state = standing.as_ref().map(|standing| standing.state);
             let with_base = standing.map(|standing| standing.conflicts);
-            let (changed, new) = uncommitted.map_err(unread).ok().unzip();
+            let (changed, new) = uncommitted
+                .and_then(|read| read.map_err(unread).ok())
+                .unzip();
             let main = branch.tree.path == trees[0].path;
             json!({
                 "branch": branch.name, "path": branch.tree.path, "main": main, "at": branch.at, "state": state,
@@ -549,7 +563,11 @@ impl Server {
         Ok(folders)
     }
 
-    pub(crate) fn work(&self, repo: Option<String>) -> Result<Reply, Refused> {
+    pub(crate) fn work(
+        &self,
+        repo: Option<String>,
+        checkout: Option<String>,
+    ) -> Result<Reply, Refused> {
         let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
         let folders = self.working_folders()?;
         let uses = {
@@ -570,7 +588,14 @@ impl Server {
             told.collect()
         };
         let repos = changed(&uses, |thread| spots.contains_key(thread));
-        let Some(asked) = repo else {
+        let only = checkout.map(|checkout| {
+            let checkout = PathBuf::from(checkout);
+            checkout.canonicalize().unwrap_or(checkout)
+        });
+        let of = only
+            .as_deref()
+            .map(|only| repository(only).unwrap_or_default());
+        let Some(asked) = of.or(repo.map(PathBuf::from)) else {
             let mut repos: Vec<_> = repos.into_iter().collect();
             repos.sort_by(|(a, (first, _)), (b, (then, _))| then.total_cmp(first).then(a.cmp(b)));
             let repos: Vec<Value> = repos
@@ -583,7 +608,7 @@ impl Server {
             return Ok(reply::json(StatusCode::OK, &json!({ "repos": repos })));
         };
         let (repo, _) = repos
-            .get_key_value(Path::new(&asked))
+            .get_key_value(&asked)
             .ok_or_else(|| missing("no conversation changed this repository"))?;
         let own = self.data.join("task-workspaces");
         let own = own.canonicalize().unwrap_or(own);
@@ -610,7 +635,10 @@ impl Server {
             });
             Value::Array(told.collect())
         };
-        let told = self.work.told(repo, threads).map_err(unread)?;
+        let told = self
+            .work
+            .told(repo, only.as_deref(), threads)
+            .map_err(unread)?;
         Ok(reply::json(StatusCode::OK, &told))
     }
 }
@@ -681,7 +709,11 @@ mod tests {
         }
 
         fn told(&self) -> HashMap<String, Value> {
-            let told = Work::default().told(&self.0.join("app"), |_, _| json!([]));
+            self.told_of(None)
+        }
+
+        fn told_of(&self, only: Option<&Path>) -> HashMap<String, Value> {
+            let told = Work::default().told(&self.0.join("app"), only, |_, _| json!([]));
             let told = told.unwrap()["branches"].as_array().unwrap().clone();
             let named = told.into_iter();
             named
@@ -717,6 +749,22 @@ mod tests {
         assert_eq!(with("apart"), json!([]));
         assert_eq!(told["one"]["state"], "left");
         assert_eq!(told["one"]["base"], "origin/main");
+    }
+
+    #[test]
+    fn one_checkout_is_told_with_those_it_conflicts_with_and_nothing_else() {
+        let repo = Repo::new("main");
+        repo.branch("one", "main", &[("a.txt", FIRST), ("b.txt", "one\n")]);
+        repo.branch("other", "main", &[("a.txt", "1\ntwo\nthree\nfour\nfive\n")]);
+        repo.branch("third", "main", &[("b.txt", "third\n")]);
+        let told = repo.told_of(Some(&repo.0.join("other")));
+        let over = |name: &str| json!([{ "branch": name, "files": ["a.txt"] }]);
+        assert_eq!(told.len(), 2);
+        assert_eq!(told["other"]["conflicts"], over("one"));
+        assert_eq!(told["one"]["conflicts"], over("other"));
+        assert_eq!(told["other"]["changed"], Value::Null);
+        let told = repo.told_of(Some(&repo.0.join("app")));
+        assert_eq!(told.keys().collect::<Vec<_>>(), ["main"]);
     }
 
     #[test]

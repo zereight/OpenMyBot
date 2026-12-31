@@ -8635,6 +8635,7 @@
   "changedFiles.none": "바뀐 파일이 없어요.",
   "changedFiles.noRepo": "이 대화에서 작업한 Git 저장소가 없어요.",
   "changedFiles.failed": "바뀐 내용을 읽지 못했어요. 다시 읽기를 눌러 주세요.",
+  "changedFiles.conflictsFailed": "다른 브랜치와 충돌하는지 확인하지 못했어요. 다시 읽기를 눌러 주세요.",
   "changedFiles.noBranch": "브랜치 없음",
   "changedFiles.against": "{branch}와 다른 파일 {count}개",
   "changedFiles.merged": "{branch}에 머지됨 · 바꾼 파일 {count}개",

@@ -311,7 +311,7 @@ impl Server {
             Route::ChangedFile(thread) => {
                 self.changed_file(thread, asked.raw("repo"), asked.raw("path"))
             }
-            Route::Work => self.work(asked.raw("repo")),
+            Route::Work => self.work(asked.raw("repo"), asked.raw("checkout")),
             Route::Picture(thread, id) => self.picture(thread, id),
             Route::Output(thread, id) => self.output(thread, id),
             Route::Page(thread, id) => {
