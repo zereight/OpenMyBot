@@ -1,12 +1,17 @@
-import { ChevronRight, GitBranch, GitPullRequest, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { ChevronRight, GitBranch, GitPullRequest, Loader2, RefreshCw, Square, Volume2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { cn } from "@/lib/cn";
 import { formatTime } from "@/lib/clock-time";
 import { leadComposerDraft } from "@/lib/drafts";
-import { t } from "@/lib/i18n";
+import { activeLocale, t } from "@/lib/i18n";
+import { deviceSpeaks } from "@/lib/local-voice";
+import { colourPatch, type ColouredLine, type PatchLine } from "@/lib/patch-colours";
+import { speaker } from "@/lib/tts";
+import { useSpeech } from "@/lib/tts/useSpeech";
 import { api } from "@/state/api";
 import { currentTaskBot, type Bot } from "@/state/store";
 import { isNewChatThread } from "@/state/new-chat";
+import { plainPreviewText } from "../../shared/plain-preview";
 import { BesidePanel } from "./BesidePanel";
 
 interface ChangedFile {
@@ -95,7 +100,7 @@ function Repo({ botId, threadId, repo, at }: { botId: string; threadId: string; 
         {repo.against ? t(repo.merged ? "changedFiles.merged" : "changedFiles.against", { count, branch: repo.against }) : t("changedFiles.sinceCommit", { count })}
       </p>
       <ul className="overflow-hidden rounded-xl bg-card">
-        {repo.files.map((file) => <FileRow key={file.path} threadId={threadId} repo={repo.path} file={file} at={at} />)}
+        {repo.files.map((file) => <FileRow key={file.path} botId={botId} threadId={threadId} repo={repo.path} file={file} at={at} />)}
       </ul>
       {repo.more > 0 && <p className="pt-1.5 text-[12px] leading-4 text-ink-tertiary">{t("changedFiles.more", { count: repo.more })}</p>}
       {repo.hidden > 0 && <p className="pt-1.5 text-[12px] leading-4 text-ink-tertiary">{t("changedFiles.hidden", { count: repo.hidden })}</p>}
@@ -119,29 +124,62 @@ function pullRequestAsk(path: string, branch: string | null, against: string): s
     : t("changedFiles.askBranch", { path, branch, against });
 }
 
-function FileRow({ threadId, repo, file, at }: { threadId: string; repo: string; file: ChangedFile; at: number }) {
+function FileRow({ botId, threadId, repo, file, at }: { botId: string; threadId: string; repo: string; file: ChangedFile; at: number }) {
   const [open, setOpen] = useState(false);
   const cut = file.path.lastIndexOf("/") + 1;
+  const { told, reading, speaking, toggle } = useExplained({ botId, threadId, repo, path: file.path }, at);
   return (
     <li data-changed-file={file.path} className="border-b-[0.5px] border-hairline last:border-b-0">
-      <button type="button" aria-expanded={open} title={file.path} onClick={() => setOpen(!open)}
-        className="flex w-full items-center gap-2 px-2.5 py-1.5 text-start hover:bg-ink/[0.04] focus-visible:bg-ink/[0.06]">
-        <ChevronRight size={14} aria-hidden="true" className={cn("shrink-0 text-ink-tertiary transition-transform motion-reduce:transition-none rtl:-scale-x-100", open && "rotate-90")} />
-        <span className="min-w-0 flex-1">
-          <span dir="ltr" className={cn("block truncate text-ink rtl:text-end", file.state === "deleted" && "line-through")}>{file.path.slice(cut)}</span>
-          {cut > 0 && <span dir="ltr" className="block truncate text-[12px] leading-4 text-ink-tertiary rtl:text-end">{file.path.slice(0, cut - 1)}</span>}
-        </span>
-        {file.state !== "changed" && <span className="shrink-0 text-[12px] leading-4 text-ink-secondary">{t(`changedFiles.${file.state}`)}</span>}
-        {file.added !== null && file.removed !== null && (
-          <span dir="ltr" className="shrink-0 text-[12px] leading-4 tabular-nums">
-            {file.added > 0 && <span className="text-success">+{file.added}</span>}{" "}
-            {file.removed > 0 && <span className="text-danger">−{file.removed}</span>}
+      <div className="flex items-center">
+        <button type="button" aria-expanded={open} title={file.path} onClick={() => setOpen(!open)}
+          className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-1.5 text-start hover:bg-ink/[0.04] focus-visible:bg-ink/[0.06]">
+          <ChevronRight size={14} aria-hidden="true" className={cn("shrink-0 text-ink-tertiary transition-transform motion-reduce:transition-none rtl:-scale-x-100", open && "rotate-90")} />
+          <span className="min-w-0 flex-1">
+            <span dir="ltr" className={cn("block truncate text-ink rtl:text-end", file.state === "deleted" && "line-through")}>{file.path.slice(cut)}</span>
+            {cut > 0 && <span dir="ltr" className="block truncate text-[12px] leading-4 text-ink-tertiary rtl:text-end">{file.path.slice(0, cut - 1)}</span>}
           </span>
+          {file.state !== "changed" && <span className="shrink-0 text-[12px] leading-4 text-ink-secondary">{t(`changedFiles.${file.state}`)}</span>}
+          {file.added !== null && file.removed !== null && (
+            <span dir="ltr" className="shrink-0 text-[12px] leading-4 tabular-nums">
+              {file.added > 0 && <span className="text-success">+{file.added}</span>}{" "}
+              {file.removed > 0 && <span className="text-danger">−{file.removed}</span>}
+            </span>
+          )}
+        </button>
+        {deviceSpeaks() && (
+          <button type="button" className="ui-icon-button me-1 shrink-0" aria-label={t(speaking || reading ? "changedFiles.stop" : "changedFiles.explain", { name: file.path.slice(cut) })}
+            title={t(speaking || reading ? "chat.speak.stop" : "changedFiles.explainShort")} aria-busy={reading} onClick={toggle}>
+            {reading ? <Loader2 size={14} aria-hidden="true" className="animate-spin motion-reduce:animate-none" /> : speaking ? <Square size={14} aria-hidden="true" className="fill-current text-accent" /> : <Volume2 size={14} aria-hidden="true" />}
+          </button>
         )}
-      </button>
+      </div>
+      {told && <p role={told === "failed" ? "alert" : "status"} dir="auto" data-explained="" className={cn("px-2.5 pb-2 [overflow-wrap:anywhere]", told === "failed" ? "text-danger" : "text-ink")}>{told === "failed" ? t("changedFiles.explainFailed") : told.text}</p>}
       {open && <Patch key={at} threadId={threadId} repo={repo} path={file.path} />}
     </li>
   );
+}
+
+/** What changed in a file and why, told by AI when asked and read out; kept until the changes are read again. */
+function useExplained(file: { botId: string; threadId: string; repo: string; path: string }, at: number) {
+  const id = `change:${file.repo}:${file.path}`;
+  const speech = useSpeech();
+  const mine = speech.messageId === id;
+  const [kept, setKept] = useState<{ at: number; told: { text: string } | "failed" } | null>(null);
+  const told = kept?.at === at ? kept.told : null;
+  useEffect(() => () => { if (speaker.isSpeaking(id)) speaker.stop(); }, [id, at]);
+  const toggle = () => {
+    if (speaker.isSpeaking(id)) return speaker.stop();
+    speaker.speakOnDevice(async (signal) => {
+      if (told && told !== "failed") return told.text;
+      setKept(null);
+      const { text } = await api<{ text: string }>("/api/explain-change", { method: "POST", body: JSON.stringify({ ...file, language: activeLocale() }), signal });
+      const plain = plainPreviewText(text);
+      signal.throwIfAborted();
+      setKept({ at, told: { text: plain } });
+      return plain;
+    }, activeLocale(), id).catch(() => setKept({ at, told: "failed" }));
+  };
+  return { told, reading: mine && speech.status === "preparing", speaking: mine && speech.status === "speaking", toggle };
 }
 
 function Patch({ threadId, repo, path }: { threadId: string; repo: string; path: string }) {
@@ -152,19 +190,26 @@ function Patch({ threadId, repo, path }: { threadId: string; repo: string; path:
       .then(setRead, () => { if (!leave.signal.aborted) setRead("failed"); });
     return () => leave.abort();
   }, [threadId, repo, path]);
+  const patch = read === null || read === "failed" ? "" : read.patch;
+  const lines = useMemo(() => patchLines(patch), [patch]);
+  const [coloured, setColoured] = useState<ColouredLine[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    void colourPatch(path, lines, () => live).then((made) => { if (live) setColoured(made); }, () => {});
+    return () => { live = false; };
+  }, [path, lines]);
   if (read === null || read === "failed") {
     return <p role="status" className={cn("px-2.5 pb-2", read ? "text-danger" : "text-ink-secondary")}>{t(read ? "changedFiles.failed" : "changedFiles.reading")}</p>;
   }
-  const lines = patchLines(read.patch);
   return (
     <div className="border-t-[0.5px] border-hairline pb-1 text-[12px]">
       {lines.length === 0 && <p className="px-2.5 pt-1.5 text-ink-secondary">{t("changedFiles.noText")}</p>}
-      <div dir="ltr" className="font-mono leading-[17px]">
+      <div dir="ltr" className="font-mono leading-[17px] [color-scheme:var(--code-color-scheme)]">
         {lines.map((line, index) => line.kind === "hunk"
           ? <p key={index} dir="auto" className="px-2.5 pb-0.5 pt-1.5 font-sans text-ink-tertiary">{t("changedFiles.line", { line: line.text })}</p>
           : <div key={index} data-line={line.kind} className={cn("flex min-h-[17px] px-2.5", LINE[line.kind])}>
             <span className="w-3 shrink-0">{SIGN[line.kind]}</span>
-            <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{line.text}</span>
+            <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{coloured?.[index]?.map((part, at) => <span key={at} style={{ color: part.colour }}>{part.text}</span>) ?? line.text}</span>
           </div>)}
       </div>
       {!read.whole && <p className="px-2.5 pt-1.5 text-ink-tertiary">{t("changedFiles.cut")}</p>}
@@ -176,7 +221,7 @@ const LINE = { added: "bg-success/10 text-ink", removed: "bg-danger/10 text-ink"
 const SIGN = { added: "+", removed: "−", same: "" };
 
 /** A patch's lines from its first hunk on, a hunk told by where it starts in the file as it is now. */
-export function patchLines(patch: string): { kind: "hunk" | "added" | "removed" | "same"; text: string }[] {
+export function patchLines(patch: string): PatchLine[] {
   const start = patch.search(/^@@ /m);
   if (start < 0) return [];
   return patch.slice(start).replace(/\n$/, "").split("\n").flatMap((line) => {

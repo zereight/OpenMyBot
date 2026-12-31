@@ -17,6 +17,7 @@ mod context;
 mod engine;
 mod envelope;
 mod events;
+mod explain;
 mod fields;
 mod first_start;
 mod followups;

@@ -246,11 +246,19 @@ element's job and never a pixel value:
   chat's folder and each worktree its tool calls name, with what it holds that
   the main or release branch it came from does not, and names that branch.
   Once a merge commit has brought all of it there, it lists what the branch
-  brought and says it is merged. A file opens its lines below it. It is read
+  brought and says it is merged. A file opens its lines below it, coloured by
+  its language as a code block is; a file no grammar fits stays plain. It is read
   when it opens and when Read again is pressed, never by itself, and asks no
-  AI. Ask for a pull request writes the request in the message box and the
-  person sends it: the bot commits and pushes by its own rules, the app never
-  does.
+  AI. A file's speaker is the one exception: pressed, it has AI tell from the
+  file's commits, its lines and this chat what changed and why, shows that under
+  the file and reads it out with this computer's own voice. Ask for a pull
+  request writes the request in the message box and the person sends it: the bot
+  commits and pushes by its own rules, the app never does.
+- **A reply's speaker explains it.** With no voice service set up, the speaker
+  under a bot's reply has AI put the reply in easier words when pressed and reads
+  that out with this computer's own voice. Nothing is added to the chat, and it
+  stops when the chat is left. With a voice service the speaker reads the reply
+  itself.
 - **A bot's way of working is drawn beside its chat.** Way of working, in the
   bot panel under Instructions (Advanced: in the same section), opens in the
   side chat's place (a pop-up in a narrow window) and draws who the bot is, the

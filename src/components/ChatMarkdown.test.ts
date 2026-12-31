@@ -67,8 +67,8 @@ vi.mock("shiki/core", () => ({
     loadLanguage: (grammar: unknown) => shiki.loadLanguage(grammar),
   }),
 }));
-vi.mock("shiki/engine/javascript", () => ({
-  createJavaScriptRegexEngine: () => ({}),
+vi.mock("shiki/engine/oniguruma", () => ({
+  createOnigurumaEngine: async () => ({}),
 }));
 // These tests pin how a block is coloured, not when: without an observer a block counts as near the screen at once.
 // Tests below undo every stubbed global, so the observer is deleted instead.

@@ -1,6 +1,7 @@
 {
  "de": {
   "server.notify.done": "{who} ist fertig",
+  "server.notify.incident": "{who} hatte ein Problem",
   "server.notify.question": "{who} hat eine Frage",
   "server.notify.routineFailed": "Routine von {who} ist fehlgeschlagen",
   "server.notify.wait": "{who} muss nicht mehr warten",
@@ -27,6 +28,7 @@
  },
  "en": {
   "server.notify.done": "{who} finished",
+  "server.notify.incident": "{who} hit a problem",
   "server.notify.question": "{who} has a question",
   "server.notify.routineFailed": "{who}'s routine failed",
   "server.notify.wait": "{who}'s wait is over",
@@ -57,6 +59,7 @@
  },
  "es": {
   "server.notify.done": "{who} terminó",
+  "server.notify.incident": "{who} tuvo un problema",
   "server.notify.question": "{who} tiene una pregunta",
   "server.notify.routineFailed": "La rutina de {who} falló",
   "server.notify.wait": "{who} ya no tiene que esperar",
@@ -79,6 +82,7 @@
  },
  "fa": {
   "server.notify.done": "{who} تمام شد",
+  "server.notify.incident": "{who} به مشکل خورد",
   "server.notify.question": "{who} سؤالی دارد",
   "server.notify.routineFailed": "روتین {who} شکست خورد",
   "server.notify.wait": "انتظار {who} تمام شد",
@@ -105,6 +109,7 @@
  },
  "fr": {
   "server.notify.done": "{who} a terminé",
+  "server.notify.incident": "{who} a rencontré un problème",
   "server.notify.question": "{who} a une question",
   "server.notify.routineFailed": "La routine de {who} a échoué",
   "server.notify.wait": "L'attente de {who} est terminée",
@@ -127,6 +132,7 @@
  },
  "hi": {
   "server.notify.done": "{who} ने काम पूरा किया",
+  "server.notify.incident": "{who} को एक समस्या आई",
   "server.notify.question": "{who} का एक सवाल है",
   "server.notify.routineFailed": "{who} का रूटीन विफल रहा",
   "server.notify.wait": "{who} का इंतज़ार खत्म हुआ",
@@ -149,6 +155,7 @@
  },
  "id": {
   "server.notify.done": "{who} selesai",
+  "server.notify.incident": "{who} mengalami masalah",
   "server.notify.question": "{who} punya pertanyaan",
   "server.notify.routineFailed": "Rutinitas {who} gagal",
   "server.notify.wait": "Waktu tunggu {who} sudah selesai",
@@ -179,6 +186,7 @@
  },
  "it": {
   "server.notify.done": "{who} ha finito",
+  "server.notify.incident": "{who} ha avuto un problema",
   "server.notify.question": "{who} ha una domanda",
   "server.notify.routineFailed": "La routine di {who} non è riuscita",
   "server.notify.wait": "L'attesa di {who} è finita",
@@ -209,6 +217,7 @@
  },
  "ja": {
   "server.notify.done": "{who} が完了しました",
+  "server.notify.incident": "{who} で問題が発生しました",
   "server.notify.question": "{who} から質問があります",
   "server.notify.routineFailed": "{who} のルーティンが失敗しました",
   "server.notify.wait": "{who} の待機が終わりました",
@@ -239,6 +248,7 @@
  },
  "ko": {
   "server.notify.done": "{who}이(가) 작업을 마쳤어요",
+  "server.notify.incident": "{who}에서 문제가 생겼어요",
   "server.notify.question": "{who}에게 질문이 있어요",
   "server.notify.routineFailed": "{who}의 루틴이 실패했어요",
   "server.notify.wait": "{who}의 대기가 끝났어요",
@@ -261,6 +271,7 @@
  },
  "pl": {
   "server.notify.done": "{who} skończył",
+  "server.notify.incident": "{who} napotkał problem",
   "server.notify.question": "{who} ma pytanie",
   "server.notify.routineFailed": "Rutyna bota {who} nie powiodła się",
   "server.notify.wait": "{who} nie musi już czekać",
@@ -283,6 +294,7 @@
  },
  "pt-br": {
   "server.notify.done": "{who} terminou",
+  "server.notify.incident": "{who} encontrou um problema",
   "server.notify.question": "{who} tem uma pergunta",
   "server.notify.routineFailed": "A rotina de {who} falhou",
   "server.notify.wait": "A espera de {who} terminou",
@@ -313,6 +325,7 @@
  },
  "ru": {
   "server.notify.done": "{who} закончил",
+  "server.notify.incident": "У бота {who} возникла проблема",
   "server.notify.question": "У бота {who} есть вопрос",
   "server.notify.routineFailed": "Процедура бота {who} завершилась ошибкой",
   "server.notify.wait": "Ожидание бота {who} закончилось",
@@ -335,6 +348,7 @@
  },
  "th": {
   "server.notify.done": "{who} ทำงานเสร็จแล้ว",
+  "server.notify.incident": "{who} พบปัญหา",
   "server.notify.question": "{who} มีคำถาม",
   "server.notify.routineFailed": "routine ของ {who} ล้มเหลว",
   "server.notify.wait": "{who} รอครบกำหนดแล้ว",
@@ -365,6 +379,7 @@
  },
  "tr": {
   "server.notify.done": "{who} işini bitirdi",
+  "server.notify.incident": "{who} bir sorunla karşılaştı",
   "server.notify.question": "{who} bir soru soruyor",
   "server.notify.routineFailed": "{who} botunun rutini başarısız oldu",
   "server.notify.wait": "{who} botunun beklemesi bitti",
@@ -387,6 +402,7 @@
  },
  "uk": {
   "server.notify.done": "{who} завершив",
+  "server.notify.incident": "У бота {who} виникла проблема",
   "server.notify.question": "У бота {who} є запитання",
   "server.notify.routineFailed": "Рутина бота {who} завершилася помилкою",
   "server.notify.wait": "Очікування бота {who} завершилося",
@@ -409,6 +425,7 @@
  },
  "vi": {
   "server.notify.done": "{who} đã xong",
+  "server.notify.incident": "{who} gặp sự cố",
   "server.notify.question": "{who} có một câu hỏi",
   "server.notify.routineFailed": "Tác vụ định kỳ của {who} đã thất bại",
   "server.notify.wait": "{who} đã chờ xong",
@@ -431,6 +448,7 @@
  },
  "zh-tw": {
   "server.notify.done": "{who} 已完成",
+  "server.notify.incident": "{who} 遇到了問題",
   "server.notify.question": "{who} 有一個問題",
   "server.notify.routineFailed": "{who} 的例行工作失敗了",
   "server.notify.wait": "{who} 的等待結束了",
@@ -461,6 +479,7 @@
  },
  "zh": {
   "server.notify.done": "{who} 已完成",
+  "server.notify.incident": "{who} 遇到了问题",
   "server.notify.question": "{who} 有一个问题",
   "server.notify.routineFailed": "{who} 的例行任务失败了",
   "server.notify.wait": "{who} 的等待结束了",

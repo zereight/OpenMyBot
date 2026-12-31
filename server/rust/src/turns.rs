@@ -221,6 +221,8 @@ impl Turns {
     }
 }
 
+const CLOSED: &str = "OpenMyBot closed before this answer was done";
+
 struct Turn {
     bot: String,
     thread: String,
@@ -1949,6 +1951,12 @@ impl Server {
         let thread = turn.thread.as_str();
         let mut roster = self.roster.write().unwrap_or_else(PoisonError::into_inner);
         let succeeded = outcome.is_ok() && !stopped;
+        let closed = stopped && self.turns.closing();
+        let trouble = match &outcome {
+            _ if closed => Some(CLOSED.to_owned()),
+            Err(why) if !stopped => Some(turn.plan.held.redact(why)),
+            _ => None,
+        };
         if turn.goal.is_some() {
             heard.words = goals::visible(&heard.private.join("\n"));
         }
@@ -1978,10 +1986,8 @@ impl Server {
         }
         if stopped {
             let mut message = row("bot", "activity", None);
-            let tool = match self.turns.closing() {
-                true => {
-                    json!({ "name": "OpenMyBot closed before this answer was done", "ok": false })
-                }
+            let tool = match closed {
+                true => json!({ "name": CLOSED, "ok": false }),
                 false => json!({ "name": "stopped: You stopped this.", "ok": true }),
             };
             message.insert("tool".into(), tool);
@@ -2027,8 +2033,12 @@ impl Server {
             .any(|one| one.thread == thread && one.is_owners());
         let work = turn.work.as_ref().map(|work| work.id.as_str());
         let goes_on = goes_on || (!stopped && self.awaits_teammates(work, &turn.id));
-        if let Some(said) = heard.said.as_ref().filter(|_| !goes_on && !quiet) {
-            self.notify(News::Done, bot, thread, said, &[])?;
+        let trouble = trouble
+            .as_deref()
+            .filter(|_| turn.goal.is_none() && turn.run.is_none());
+        let news = news_of(succeeded, trouble, heard.said.as_deref());
+        if let Some((news, detail)) = news.filter(|_| !goes_on && !quiet) {
+            self.notify(news, bot, thread, detail, &[])?;
         }
         Ok(heard.said)
     }
@@ -2037,6 +2047,17 @@ impl Server {
 fn named<'a>(messages: &'a [Value], id: Option<&Value>) -> Option<&'a Value> {
     let id = id?.as_str()?;
     messages.iter().find(|message| message["id"] == *id)
+}
+
+fn news_of<'a>(
+    succeeded: bool,
+    trouble: Option<&'a str>,
+    said: Option<&'a str>,
+) -> Option<(News, &'a str)> {
+    match trouble {
+        Some(why) => Some((News::Failed, why)),
+        None => said.filter(|_| succeeded).map(|said| (News::Done, said)),
+    }
 }
 
 /// Whether the owner has dealt with the card. What a bot answered in their place is still theirs to answer.
@@ -2080,6 +2101,15 @@ fn accepted(thread: &str, message: &RawValue) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_answer_that_is_whole_is_told_as_done() {
+        let (why, said) = (Some("overloaded"), Some("I started"));
+        assert!(news_of(true, None, said) == Some((News::Done, "I started")));
+        assert!(news_of(false, why, said) == Some((News::Failed, "overloaded")));
+        assert!(news_of(false, why, None) == Some((News::Failed, "overloaded")));
+        assert!(news_of(false, None, said).is_none());
+    }
 
     #[test]
     fn a_time_reads_as_javascript_writes_it() {
