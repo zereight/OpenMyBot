@@ -2585,6 +2585,7 @@
   "sidebar.menu.role.admin": "ผู้ดูแล",
   "sidebar.menu.role.member": "สมาชิก",
   "sidebar.nav.automations": "ระบบอัตโนมัติ",
+  "sidebar.nav.workflows": "เวิร์กโฟลว์",
   "sidebar.nav.connectedApps": "แอปที่เชื่อมต่อแล้ว",
   "sidebar.connectApps": "เชื่อมต่อแอป",
   "sidebar.tools": "เครื่องมือ",

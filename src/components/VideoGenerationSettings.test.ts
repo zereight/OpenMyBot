@@ -82,7 +82,7 @@ it("offers to connect the provider instead of asking for a key, keeps a saved mo
   expect(container.querySelector('input[type="password"]')).toBeNull();
   expect([...container.querySelectorAll("button:not([aria-haspopup=\"listbox\"])")].map((button) => button.textContent)).toEqual(["Connect OpenRouter"]);
   await act(async () => { container.querySelector<HTMLButtonElement>("[data-media-connection] button")!.click(); });
-  expect(fixture.go).toHaveBeenCalledWith("ai", "ai-keys");
+  expect(fixture.go).toHaveBeenCalledWith("ai", "keys-focus");
   const cap = container.querySelector<HTMLInputElement>('input[aria-label="Daily spend cap"]')!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(cap, "0");
@@ -150,7 +150,7 @@ it("makes clips with a ModelGo connection: the key's priced models, its key row,
   await act(async () => { [...container.querySelectorAll("button")].find((button) => button.textContent === "Test")!.click(); });
   expect(container.textContent).toContain("ModelGo has veo-3.1-lite, but not on an API MausBot can make clips with (it needs ModelGo's task API). Pick another model.");
   await act(async () => { [...container.querySelectorAll("button")].find((button) => button.textContent === "Change key")!.click(); });
-  expect(fixture.go).toHaveBeenCalledWith("ai", "ai-keys");
+  expect(fixture.go).toHaveBeenCalledWith("ai", "keys-focus");
   await act(async () => { root!.render(createElement(KeyFocusProbe)); });
   expect(asked).toMatchObject({ row: "modelgo" });
 });
