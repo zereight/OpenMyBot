@@ -1616,7 +1616,10 @@ impl Server {
                 && !deferred
                 && !self.awaits_teammates(work, &turn.id)
             {
-                let children = unfinished::live_children(pi.id(), &pi.mcp_pids());
+                let extra_pgids = pi.tracked_pgids();
+                let max_age = pi.started_at().elapsed().as_secs().saturating_add(2);
+                let children =
+                    unfinished::live_children(pi.id(), &extra_pgids, &pi.mcp_pids(), max_age);
                 let empty_reply =
                     heard.words.trim().is_empty() && heard.said.is_none() && !delivered;
                 if let Some(signal) = unfinished::Signal::of(children, empty_reply)
