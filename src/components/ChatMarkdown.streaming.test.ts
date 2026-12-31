@@ -27,10 +27,6 @@ vi.mock("mdast-util-from-markdown", async (importOriginal) => {
     },
   };
 });
-vi.mock("@/lib/highlighter", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@/lib/highlighter")>(),
-  getHighlighter: () => new Promise(() => {}),
-}));
 vi.mock("@/lib/interface-mode", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/interface-mode")>(),
   useAdvancedMode: () => true,

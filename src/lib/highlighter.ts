@@ -164,14 +164,12 @@ export function getHighlighter(): Promise<HighlighterCore> {
   const created = (async () => {
     const { createHighlighterCore } = await import("shiki/core");
     const { createOnigurumaEngine } = await import("shiki/engine/oniguruma");
-    return createHighlighterCore({
-      themes: [
-        import("shiki/themes/github-light-default.mjs").then((mod) => mod.default),
-        import("shiki/themes/github-dark-default.mjs").then((mod) => mod.default),
-      ],
-      langs: [],
-      engine: await createOnigurumaEngine(import("shiki/wasm")),
-    });
+    const [light, dark, engine] = await Promise.all([
+      import("shiki/themes/github-light-default.mjs"),
+      import("shiki/themes/github-dark-default.mjs"),
+      createOnigurumaEngine(import("shiki/wasm")),
+    ]);
+    return createHighlighterCore({ themes: [light.default, dark.default], langs: [], engine });
   })().catch((error: unknown) => {
     highlighterPromise = undefined;
     throw error;
