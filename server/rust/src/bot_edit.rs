@@ -27,7 +27,8 @@ const CROPS: [&str; 4] = ["mascot", "circle", "rounded", "square"];
 const FACES: [&str; 2] = ["white", "black"];
 const MATERIALS: [&str; 3] = ["fluffy", "matte", "metallic"];
 const SOUL_MAX: usize = 24_000;
-const KNOWN: [&str; 32] = [
+const KNOWN: [&str; 33] = [
+    "checkWork",
     "name",
     "title",
     "description",
@@ -202,6 +203,16 @@ fn look(asked: &Map<String, Value>, patch: &mut Patch) -> Result<(), String> {
             }
             patch.push((name, Some(value.clone())));
         }
+    }
+    if let Some(check) = asked.get("checkWork") {
+        let fits = check.as_object().is_some_and(|check| {
+            let named = check.get("checker").is_none_or(Value::is_string);
+            named && check.keys().all(|name| name == "checker")
+        });
+        if !(fits || check.is_null()) {
+            return Err("checkWork must be null or { checker? }, a bot's id".into());
+        }
+        patch.push(("checkWork", Some(check.clone())));
     }
     if asked.contains_key("pinned") && !asked.contains_key("pinnedInSection") {
         patch.push(("pinnedInSection", Some(false.into())));

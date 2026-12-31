@@ -62,7 +62,7 @@ pub(crate) fn clip(said: &str, max: usize) -> String {
     }
 }
 
-fn clip_middle(said: &str, head: usize, tail: usize) -> String {
+pub(crate) fn clip_middle(said: &str, head: usize, tail: usize) -> String {
     let length = utf16_len(said);
     if length <= head + tail {
         return said.to_owned();
@@ -163,7 +163,7 @@ pub(crate) fn context(
 }
 
 /// `stepLine`.
-fn step(message: &Value, printed: bool, live: Option<&str>) -> String {
+pub(crate) fn step(message: &Value, printed: bool, live: Option<&str>) -> String {
     let tool = &message["tool"];
     let mut told = Map::new();
     told.insert("tool".into(), clip(text(tool, "name"), STEP_CHARS).into());

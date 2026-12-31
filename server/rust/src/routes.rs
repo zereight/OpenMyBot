@@ -27,6 +27,7 @@ use crate::backup::Backups;
 use crate::board::Board;
 use crate::bot_edit;
 use crate::browser::{self, Browser};
+use crate::check_work::Checks;
 use crate::events::{Events, Form};
 use crate::fields::Fields;
 use crate::goals::Goals;
@@ -96,6 +97,7 @@ pub struct Server {
     pub ways: Ways,
     pub backups: Backups,
     pub preflight: crate::preflight::Preflight,
+    pub checks: Checks,
     pub voice: Voice,
     pub media: Links,
     pub memory: Memory,
@@ -1073,6 +1075,13 @@ impl Server {
                 None | Some(Value::Bool(_)) => {}
                 Some(_) => return Err(wrong(&format!("{name} must be true or false"))),
             }
+        }
+        if let Some(checker) = asked
+            .get("checkWork")
+            .and_then(|check| check["checker"].as_str())
+            && (checker == id || roster.bot(checker).is_none())
+        {
+            return Err(wrong("checkWork.checker must be another bot"));
         }
         let model = if asked.contains_key("modelSelection") {
             Some(self.new_default(roster, id, body, &before)?)

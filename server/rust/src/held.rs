@@ -72,7 +72,7 @@ struct AccessToken {
 }
 
 /// Longest first, so a value that contains another is masked whole.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Held(Vec<String>);
 
 fn percent(value: &str, kept: &str, space: &str) -> String {

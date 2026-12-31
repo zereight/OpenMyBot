@@ -42,10 +42,10 @@ describe("Check before done", () => {
     expect(fixture.dispatched).toEqual([{ type: "updateBot", botId: "nib", patch: { checkWork: {} } }]);
   });
 
-  it("offers every other visible bot, or a thread of its own on another AI, and turns off again", () => {
+  it("offers every other visible bot, or the backup model, and turns off again", () => {
     render(nib({ checker: "vera" }));
     expect(toggle().getAttribute("aria-checked")).toBe("true");
-    expect([...picker()!.options].map((option) => [option.value, option.text])).toEqual([["", "Its own thread on another AI"], ["vera", "Vera"]]);
+    expect([...picker()!.options].map((option) => [option.value, option.text])).toEqual([["", "The backup model, or else this bot's own"], ["vera", "Vera"]]);
     expect(picker()!.value).toBe("vera");
     picker()!.value = "";
     flushSync(() => picker()!.dispatchEvent(new Event("change", { bubbles: true })));

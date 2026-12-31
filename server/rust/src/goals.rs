@@ -10,6 +10,7 @@ use hyper::StatusCode;
 use omb_gate::json::{cut_at, is_js_space};
 use serde_json::{Map, Value, json};
 
+use crate::check_work::{self, Judged};
 use crate::engine::uuid;
 use crate::held::Held;
 use crate::lines;
@@ -379,6 +380,7 @@ impl Server {
         let name = &goal.name;
         let mut note = None;
         let mut misses = 0;
+        let (mut checked, mut report) = (0, None);
         let mut given: HashMap<String, u64> = HashMap::new();
         loop {
             let turn = goal.standing().turns + 1;
@@ -428,7 +430,41 @@ impl Server {
                     let status = ["completed", "needs-input", "blocked"]
                         .into_iter()
                         .find(|known| *known == status);
-                    return Some((status.expect("a note says one of these"), detail));
+                    let status = status.expect("a note says one of these");
+                    if status != "completed" || !self.checks_work(&goal.bot, &goal.thread) {
+                        return Some((status, detail));
+                    }
+                    checked += 1;
+                    let last = checked >= check_work::ROUNDS || turn >= MOST_TURNS;
+                    let judged = self.judge(
+                        (&goal.bot, &goal.thread, &goal.asked),
+                        (checked, last, report.as_deref()),
+                        check_work::ONE_CHECK,
+                        || !goal.standing().over && !self.turns.closing(),
+                    );
+                    if goal.standing().over || self.turns.closing() {
+                        return None;
+                    }
+                    let (told, back) = match judged {
+                        Judged::Over(told) => (told, None),
+                        Judged::Back(told, checker) => (told, Some(checker)),
+                    };
+                    let round = back.as_ref().map(|_| checked);
+                    if let Err(error) = self.tell_check(&goal.thread, &told, round) {
+                        eprintln!(
+                            "omb-server: a check of {} was not told: {error}",
+                            goal.thread
+                        );
+                    }
+                    let Some(checker) = back else {
+                        return Some(match told.report.is_empty() {
+                            true => (status, detail),
+                            false => ("blocked", told.line(self)),
+                        });
+                    };
+                    note = Some(check_work::fix_words(&checker, &told.report));
+                    report = Some(told.report);
+                    continue;
                 }
                 Some(Decision::Continue { next, instruction }) => (next, instruction),
                 None => {
