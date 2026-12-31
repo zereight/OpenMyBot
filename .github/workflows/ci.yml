@@ -93,6 +93,8 @@ jobs:
       - run: pnpm test:rust
       - run: swift test --package-path native/pointer
       - run: pnpm package
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
 
   control-plane:
     name: control-plane check + workerd tests + dry run
