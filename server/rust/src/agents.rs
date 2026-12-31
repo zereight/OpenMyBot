@@ -147,6 +147,7 @@ impl Server {
             "list_bots" => self.list_bots(&asker),
             "coordinate_bots" => self.coordinate(&asker, asked),
             "assignment_status" => self.assignment_status(&asker, asked),
+            "handoff" => self.handoff(&asker, asked),
             "attach_file" => self.attach_file(&asker, asked),
             "show_html" => self.show_html(&asker, asked),
             "show_widget" => self.show_widget(&asker, asked),

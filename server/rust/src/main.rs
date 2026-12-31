@@ -238,6 +238,7 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         turns: Turns::default(),
         cards: Default::default(),
         passing: Default::default(),
+        handing: Default::default(),
         noting: Default::default(),
         tidying: Default::default(),
         waits: Default::default(),

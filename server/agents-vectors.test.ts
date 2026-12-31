@@ -6,7 +6,7 @@ import { agentsToolList } from "./drivers/agents-mcp.ts";
 
 const LIST = fileURLToPath(new URL("./rust/src/agents.json", import.meta.url));
 /** The app's tools server/rust runs. */
-const PORTED = ["list_bots", "coordinate_bots", "assignment_status", "attach_file", "show_widget", "show_html", "session_search", "memory_update", "memory_log", "trigger", "trigger_info", "delete_trigger", "check_back", "wait_until", "list_waits", "cancel_wait", "skills_list", "skill_manage"];
+const PORTED = ["list_bots", "coordinate_bots", "assignment_status", "handoff", "attach_file", "show_widget", "show_html", "session_search", "memory_update", "memory_log", "trigger", "trigger_info", "delete_trigger", "check_back", "wait_until", "list_waits", "cancel_wait", "skills_list", "skill_manage"];
 
 it("lists the app's tools as the file server/rust lists them", () => {
   const tools = (agentsToolList({ OMB_BOT_ID: "b", OMB_THREAD_ID: "t", OMB_SKILL_AUTHORING_ENABLED: "1" }).available as ReadonlyArray<{ name: string }>).filter((tool) => PORTED.includes(tool.name));
