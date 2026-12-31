@@ -41,6 +41,7 @@ interface McpConfig {
   protectedPaths?: unknown;
   guardrailLog?: unknown;
   scopeReadyPath?: string;
+  mcpPidsPath?: string;
   approvalMode?: string;
   /** Register the ask_user tool: the driver sets it when the turn may ask. */
   askUser?: boolean;
@@ -130,6 +131,10 @@ export class StdioMcp {
   private readonly remote: boolean;
   private readonly startupMs: number;
   private listDeadline: number | undefined;
+
+  get pid(): number | undefined {
+    return this.child.pid;
+  }
 
   constructor(def: McpServerDef) {
     this.remote = def.directory === true;
@@ -770,6 +775,15 @@ export default async function (pi: PiExtensionApi): Promise<void> {
       }
     }),
   );
+
+  if (typeof config.mcpPidsPath === "string" && config.mcpPidsPath) {
+    const pids = mounts
+      .map((m) => (m.client instanceof StdioMcp ? m.client.pid : undefined))
+      .filter((pid): pid is number => typeof pid === "number" && pid > 0);
+    try {
+      writeFileSync(config.mcpPidsPath, JSON.stringify(pids), { mode: 0o600 });
+    } catch {}
+  }
 
   type Mounted = { serverName: string; def: McpServerDef; client: PiMcpClient };
   const run = async (mount: Mounted, toolName: string, params: unknown, target: string | undefined, input: unknown, signal: AbortSignal | undefined, ctx: PiToolContext) => {

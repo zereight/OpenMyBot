@@ -213,6 +213,22 @@ impl Usage {
             self.context = Some(read + count("output"));
         }
     }
+
+    pub fn merge(&mut self, other: Usage) {
+        self.input += other.input;
+        self.cached += other.cached;
+        self.output += other.output;
+        self.cost = match (self.cost, other.cost) {
+            (Some(a), Some(b)) => Some(a + b),
+            (a, b) => a.or(b),
+        };
+        if other.context.is_some() {
+            self.context = other.context;
+        }
+        if other.window.is_some() {
+            self.window = other.window;
+        }
+    }
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -385,6 +401,10 @@ impl Launch {
         if let Some(receipt) = &receipt {
             config.insert("scopeReadyPath".into(), receipt.to_string_lossy().into());
         }
+        config.insert(
+            "mcpPidsPath".into(),
+            private.join("mcp-pids.json").to_string_lossy().into(),
+        );
         let (port, token) = &self.agents;
         if *port > 0 {
             let program = std::env::current_exe().map_err(failed)?;
@@ -484,6 +504,13 @@ pub fn uuid() -> String {
 impl Pi {
     pub fn id(&self) -> u32 {
         self.child.id()
+    }
+
+    pub fn mcp_pids(&self) -> Vec<u32> {
+        let Ok(raw) = fs::read_to_string(self.private.join("mcp-pids.json")) else {
+            return Vec::new();
+        };
+        serde_json::from_str::<Vec<u32>>(&raw).unwrap_or_default()
     }
 
     fn send(&mut self, frame: &Value) -> Result<(), String> {
@@ -728,6 +755,29 @@ mod tests {
         assert_eq!(usage, read);
         usage.add(&serde_json::json!({ "input": 0, "output": 0, "cost": { "total": 0 } }));
         assert_eq!(usage, read, "a call that failed changes nothing");
+
+        let mut merged = Usage {
+            input: 100,
+            cached: 50,
+            output: 20,
+            cost: Some(0.1),
+            context: Some(120),
+            window: Some(200_000),
+        };
+        merged.merge(Usage {
+            input: 80,
+            cached: 40,
+            output: 10,
+            cost: Some(0.05),
+            context: Some(150),
+            window: Some(200_000),
+        });
+        assert_eq!(merged.input, 180);
+        assert_eq!(merged.cached, 90);
+        assert_eq!(merged.output, 30);
+        assert!((merged.cost.unwrap() - 0.15).abs() < 1e-9);
+        assert_eq!(merged.context, Some(150));
+        assert_eq!(merged.window, Some(200_000));
     }
 
     fn scripted(root: &Path, script: &str, environment: Vec<(String, String)>) -> Launch {
