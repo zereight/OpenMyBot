@@ -3262,6 +3262,7 @@
   "chat.voiceNote.transcript": "Transcript",
   "chat.activity.thinking": "Thinking",
   "chat.activity.summarizing": "Summarizing earlier messages…",
+  "chat.activity.retrying": "The model didn't answer. Trying again…",
   "chat.activity.connecting": "Connecting tools…",
   "chat.activity.working": "Working",
   "chat.typing": "Typing…",
