@@ -51,7 +51,7 @@ const XAI: &str = "xai";
 const INSTANCE: [&str; 4] = ["driver", "displayName", "config", "environment"];
 const INSTANCE_CONFIG: [&str; 2] = ["cli", "fullAuto"];
 /// `mcpServers` and `connectorTools` say which of the tools a turn may use that this server mounts none of.
-const BOT: [&str; 54] = [
+const BOT: [&str; 55] = [
     "installedPackage",
     "playbooks",
     "mcpServers",
@@ -106,6 +106,7 @@ const BOT: [&str; 54] = [
     "defaultBot",
     "managedSections",
     "rewound",
+    "memoryUpkeep",
 ];
 const THREAD: [&str; 39] = [
     "origin",

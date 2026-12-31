@@ -162,7 +162,7 @@ impl Server {
             plan.launch.model = model;
         }
         plan.launch.thinking = Some("off");
-        let answer = asides::ask(plan, words, WAIT);
+        let answer = asides::ask(plan, words, WAIT, || !self.turns.closing());
         let told = answer.and_then(|said| match said.trim_matches(is_js_space) {
             "" => Err("it was empty".into()),
             said => Ok(asides::clip(said, TOLD_CHARS)),

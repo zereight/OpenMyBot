@@ -269,7 +269,7 @@ impl Server {
         let (server, id) = (self.clone(), bot.to_owned());
         // Not one of the runtime's threads: the server may stop without waiting for a drawing.
         std::thread::spawn(move || {
-            let answer = asides::ask(plan, &question, WAIT);
+            let answer = asides::ask(plan, &question, WAIT, || !server.turns.closing());
             let way = answer.and_then(|said| {
                 drawn(&said, &sources).ok_or_else(|| format!("nothing in {said:?}"))
             });

@@ -70,6 +70,7 @@ mod stored;
 mod suggestions;
 mod team;
 mod teammates;
+mod tidy;
 mod tool_text;
 mod turns;
 mod waits;
@@ -86,6 +87,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
+use std::time::Duration;
 
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
@@ -233,6 +235,7 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         cards: Default::default(),
         passing: Default::default(),
         noting: Default::default(),
+        tidying: Default::default(),
         waits: Default::default(),
         apps: Default::default(),
         browser: Browser::new(arguments.browser.clone()),
@@ -256,6 +259,7 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         tokio::spawn(take_events(server.clone(), arguments.port));
         let waiting = server.clone();
         tokio::task::spawn_blocking(move || waiting.run_waits());
+        tokio::spawn(tidy_memories(server.clone()));
         let server = server.clone();
         tokio::task::spawn_blocking(move || {
             if let Err(error) = server.end_cut_goals() {
@@ -293,6 +297,18 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
     server.waits.close();
     server.browser.close();
     Ok(())
+}
+
+async fn tidy_memories(server: Arc<Server>) {
+    let mut rest = Duration::from_secs(60);
+    loop {
+        tokio::time::sleep(rest).await;
+        rest = Duration::from_secs(10 * 60);
+        let server = server.clone();
+        if let Err(error) = tokio::task::spawn_blocking(move || server.tidy_due()).await {
+            eprintln!("omb-server: a tidy-up of the memories broke off: {error}");
+        }
+    }
 }
 
 /// Outside events come in beside the app's own port, as on the Node server. The app works without them.
