@@ -87,6 +87,9 @@ fn status(config: &Value, off_the_grid: bool, do_not_track: bool) -> Value {
             out[group][name] = config[group][name].clone();
         }
     }
+    if config["automaticRecovery"].is_object() {
+        out["automaticRecovery"] = config["automaticRecovery"].clone();
+    }
     for (switch, name) in [
         ("autoArchive", "autoArchiveDays"),
         ("questionNudge", "questionNudgeMinutes"),

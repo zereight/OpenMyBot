@@ -144,7 +144,7 @@ fn schedule(asked: &Value) -> Result<Value, String> {
     }
 }
 
-fn said_by(refused: Refused) -> String {
+pub(crate) fn said_by(refused: Refused) -> String {
     match refused {
         Refused::Asked(_, why) => why,
         Refused::Told(_, body) => text(&body, "error").to_owned(),

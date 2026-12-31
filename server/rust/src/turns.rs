@@ -27,6 +27,7 @@ use crate::mcp;
 use crate::messages::Error;
 use crate::missed_rules;
 use crate::notifications::News;
+use crate::own_automations::said_by;
 use crate::pi_app;
 use crate::prompt;
 use crate::questions::{self, Question};
@@ -252,14 +253,14 @@ fn cut_row(turn: &str, asked: &str) -> Map<String, Value> {
     message
 }
 
-struct Turn {
-    bot: String,
-    thread: String,
-    id: String,
+pub(crate) struct Turn {
+    pub bot: String,
+    pub thread: String,
+    pub id: String,
     /// The owner's message this answers.
     asked: String,
     /// What Pi reads for it.
-    words: String,
+    pub words: String,
     plan: Plan,
     run: Option<RunOf>,
     work: Option<WorkOf>,
@@ -268,12 +269,14 @@ struct Turn {
     pictures: Vec<Value>,
     /// Its message is in the conversation, and waits for the answer there.
     waits: bool,
-    limited: u8,
+    pub limited: u8,
+    /// It took over from one the conversation's own model refused.
+    backup: bool,
 }
 
 impl Turn {
     fn is_owners(&self) -> bool {
-        (self.waits || self.limited > 0) && self.run.is_none() && self.goal.is_none()
+        (self.waits || self.limited > 0 || self.backup) && self.run.is_none() && self.goal.is_none()
     }
 
     /// Its words go to a chat or a bot elsewhere, so nothing here is news to the owner.
@@ -302,6 +305,16 @@ struct Heard {
     commands: HashMap<String, (Map<String, Value>, Vec<String>)>,
     /// The stored step of each tool call that has not ended.
     calls: HashMap<String, (String, Map<String, Value>)>,
+}
+
+impl Heard {
+    /// Whether a second run could do something twice.
+    fn has_begun(&self) -> bool {
+        self.counted.0 > 0
+            || !self.calls.is_empty()
+            || self.answer.is_some()
+            || !self.words.trim().is_empty()
+    }
 }
 
 pub(crate) fn row(role: &str, kind: &str, parent: Option<&str>) -> Map<String, Value> {
@@ -502,6 +515,8 @@ pub(crate) struct Line<'a> {
     pub unseen: bool,
     /// How many turns in a row, this one too, a usage limit has made start again.
     pub limited: u8,
+    /// The turn the conversation's own model refused, which it takes over.
+    pub refused: Option<&'a Turn>,
     /// The goal whose turn it starts.
     pub goal: Option<&'a Arc<Goal>>,
     /// The owner's earlier message it stands in place of.
@@ -524,6 +539,7 @@ impl<'a> Line<'a> {
             work: None,
             unseen: false,
             limited: 0,
+            refused: None,
             goal: None,
             instead_of: None,
         }
@@ -1131,6 +1147,13 @@ impl Server {
                 task["rewound"] = true.into();
             }
         }
+        let switch = self.backup_for(&record, thread);
+        if let Some(switch) = &switch {
+            let tasks = record["tasks"].as_array_mut().into_iter().flatten();
+            for task in tasks.filter(|task| task["threadId"] == *thread) {
+                task["modelSelection"] = switch.selection.clone();
+            }
+        }
         let mut plan = admission::plan(
             &self.data,
             extension,
@@ -1169,9 +1192,10 @@ impl Server {
                 None => read,
             },
         };
-        let (words, pictures) = match line.work.is_some() || line.unseen {
-            true => (words, Vec::new()),
-            false => self
+        let (words, pictures) = match line.refused {
+            Some(refused) => (words, refused.pictures.clone()),
+            None if line.work.is_some() || line.unseen => (words, Vec::new()),
+            None => self
                 .pictures(&words)
                 .map_err(|(status, why)| refused(status, why))?,
         };
@@ -1240,6 +1264,7 @@ impl Server {
             pictures,
             waits: shown && line.work.is_none(),
             limited: line.limited,
+            backup: line.refused.is_some(),
         };
         let at = message["at"].as_u64().expect("a row has a time");
         let cwd = turn.plan.launch.cwd.to_string_lossy().into_owned();
@@ -1272,6 +1297,9 @@ impl Server {
             if turn.waits {
                 self.mark(thread, &turn.asked, &[("requestPending", true.into())])?;
             }
+        }
+        if let Some(switch) = &switch {
+            self.tell_backup(thread, switch)?;
         }
         let answer = self.messages.message(thread, &turn.asked)?;
         let answer = answer.unwrap_or_else(|| "null".into());
@@ -1412,6 +1440,21 @@ impl Server {
                 eprintln!("omb-server: a rule for {} was not kept: {error}", turn.bot);
             }
         }
+        let launch = &turn.plan.launch;
+        let model = format!("{}/{}", launch.provider, launch.model);
+        let refused = error.as_deref().filter(|_| !stopped).is_some_and(|why| {
+            self.backups
+                .refused((turn.plan.instance.clone(), model), why)
+        });
+        let takes_over = refused
+            && turn.is_owners()
+            && !turn.backup
+            && !heard.has_begun()
+            && self
+                .roster()
+                .bot(&turn.bot)
+                .and_then(|bot| bot.record().ok())
+                .is_some_and(|record| self.backup_for(&record, &turn.thread).is_some());
         let calls = heard.counted;
         if turn.goal.is_some() {
             let mut words = std::mem::take(&mut heard.words);
@@ -1421,7 +1464,14 @@ impl Server {
             heard.private.push(words);
         }
         let private = heard.private.join("\n");
-        let settled = self.settle(&turn, heard, session.as_deref(), outcome, stopped);
+        let settled = self.settle(
+            &turn,
+            heard,
+            session.as_deref(),
+            outcome,
+            stopped,
+            takes_over,
+        );
         let said = settled.unwrap_or_else(|error| {
             eprintln!("omb-server: storing the turn of {}: {error}", turn.thread);
             let mut roster = self.roster.write().unwrap_or_else(PoisonError::into_inner);
@@ -1452,7 +1502,14 @@ impl Server {
             };
             self.run_ended(run, &ended);
         }
-        let again = (turn.is_owners() && error.is_some() && !stopped).then_some(turn.limited + 1);
+        let taken_over = takes_over
+            && self.take_over(&turn).unwrap_or_else(|refused| {
+                let why = said_by(refused);
+                eprintln!("omb-server: no backup took over {}: {why}", turn.thread);
+                false
+            });
+        let again = (turn.is_owners() && error.is_some() && !stopped && !taken_over)
+            .then_some(turn.limited + 1);
         if let Err(error) = self.limit_after_turn(&turn.bot, &turn.thread, again) {
             eprintln!(
                 "omb-server: {} does not wait for its usage limit: {error}",
@@ -2099,6 +2156,7 @@ impl Server {
         session: Option<&str>,
         outcome: Result<Usage, String>,
         stopped: bool,
+        takes_over: bool,
     ) -> Result<Option<String>, Error> {
         let thread = turn.thread.as_str();
         let mut roster = self.roster.write().unwrap_or_else(PoisonError::into_inner);
@@ -2182,7 +2240,7 @@ impl Server {
             .iter()
             .any(|one| one.thread == thread && one.is_owners());
         let work = turn.work.as_ref().map(|work| work.id.as_str());
-        let goes_on = goes_on || (!stopped && self.awaits_teammates(work, &turn.id));
+        let goes_on = goes_on || takes_over || (!stopped && self.awaits_teammates(work, &turn.id));
         let trouble = trouble
             .as_deref()
             .filter(|_| turn.goal.is_none() && turn.run.is_none());

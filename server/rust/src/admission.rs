@@ -13,8 +13,9 @@ use crate::{history, limits, pi_app, prompt, sessions, skill_tools, skills, team
 const CONFIG: [&str; 3] = ["instances", "language", "profile"];
 /// Settings of other engines, of tools this server mounts none of, and of the app around a turn. None of them limits
 /// what a Pi turn may do.
-const UNUSED_CONFIG: [&str; 32] = [
+const UNUSED_CONFIG: [&str; 33] = [
     "anthropic",
+    "automaticRecovery",
     "box",
     "browserEngine",
     "browserProfiles",
