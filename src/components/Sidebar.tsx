@@ -1088,7 +1088,8 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
   const everyoneGroup = visibleGroups.find((group) => !group.dm && group.defaultKind === "team"), { botChats, sectionedRooms, unsectionedRooms } = partitionSidebarGroups(everyoneGroup ? visibleGroups.filter((group) => group !== everyoneGroup) : visibleGroups);
 
   const sectionNames = sectionsInUse([...(onTeamSide ? oneList?.sections ?? state.sections ?? [] : []).filter((name) => !q || name.toLowerCase().includes(q.toLowerCase())), ...botDrag.pending], [...filed, ...sectionedRooms]);
-  const drops = botDrag.arrange({ enabled: (sections.interactive || density === "icons") && !phone, withinList: density === "icons", main: inPlace.unsectionedBots, sectioned: inPlace.sectionedBots.filter((bot) => !bot.pinned), departments: sectionNames, bots: state.bots, taken: departmentNames(state), floats, route: oneList?.route });
+  const rowsMovable = (sections.interactive || density === "icons") && !phone;
+  const drops = botDrag.arrange({ enabled: rowsMovable, withinList: density === "icons", main: inPlace.unsectionedBots, sectioned: inPlace.sectionedBots.filter((bot) => !bot.pinned), departments: sectionNames, bots: state.bots, taken: departmentNames(state), floats, route: oneList?.route });
   const naturalSectionIds = [
     ...(pinnedBots.length > 0 && !universalPins && !simpleDesk ? [PINNED_SECTION_ID] : []),
     ...(unsectionedRooms.length > 0 ? [CHANNELS_SECTION_ID] : []),
@@ -1109,6 +1110,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
   const inboxRunning = showAttention ? attentionHasRunningWork(attention) : hasCrossBotRunningWork(state.bots, state.pendingQueued, state.groups);
   const restoreBot = teamFeedback?.restoreBot, pendingUndo = teamFeedback?.undo ?? (restoreBot ? () => void undoBotArchive(restoreBot) : undefined);
   const botRow = (bot: Bot) => isPlacedBot(bot) ? botRowProps(state, otherPlaceDispatch(bot, dispatch), bot, { density, query: q, onMenu: openPlacedMenu, placeHere, ...drops.row(bot.id) }) : botRowProps(state, dispatch, bot, { density, query: q, onMenu: setMenu, placeHere, renameRequest: renameRequest?.botId === bot.id ? renameRequest.nonce : 0, ...drops.row(bot.id) });
+  const pinnedRoster = (bots: Bot[]) => <PinnedBotRoster bots={bots} density={density} circles={pinnedCircles} rowsMovable={rowsMovable} row={botRow} listItem={BotListItem} />;
   const railSearch = () => {
     if (collapseToIcons) return openCommandPalette();
     setSearchOpen(true);
@@ -1281,13 +1283,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
               {t("sidebar.section.pinned")}
             </div>
           )}
-          <PinnedBotRoster
-            bots={pinnedBots}
-            density={density}
-            circles={pinnedCircles}
-            row={botRow}
-            listItem={BotListItem}
-          />
+          {pinnedRoster(pinnedBots)}
         </SidebarPinnedArea>
       )}
 
@@ -1392,15 +1388,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
                     {id === BOTS_SECTION_ID && drops.slot}{departmentGroup && departmentRoomShown(departmentGroup, state.selectedId) && roomDrag.wrap(departmentGroup.id, groupRow(departmentGroup))}
                     {sectionChiefItems.map((bot) => <BotListItem key={bot.id} {...botRow(bot)} />)}
                     {sectionGroupItems.map((group) => group !== departmentGroup && roomDrag.wrap(group.id, groupRow(group)))}
-                    {id === PINNED_SECTION_ID ? (
-                      <PinnedBotRoster
-                        bots={sectionBotItems}
-                        density={density}
-                        circles={pinnedCircles}
-                        row={botRow}
-                        listItem={BotListItem}
-                      />
-                    ) : sectionBotItems.map((bot) => <BotListItem key={bot.id} {...botRow(bot)} />)}
+                    {id === PINNED_SECTION_ID ? pinnedRoster(sectionBotItems) : sectionBotItems.map((bot) => <BotListItem key={bot.id} {...botRow(bot)} />)}
                     {!remoteClient && onTeamSide && editable && canManageDepartment(editable) && layoutInteractive && !drops.naming(sectionName) && (!simple || sectionChiefItems.length + sectionGroupItems.length + sectionBotItems.length === 0) && (
                       <button onClick={() => void (oneList?.realize(editable) ?? Promise.resolve()).then(() => setMoveToTeam(editable), () => {})} aria-label={t(state.bots.some(bot => !bot.hidden && bot.section?.trim() === sectionName) ? "team.manageBotsIn" : "team.addBotsTo", { name: editable })}
                         className="mx-3 my-1 flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[12px] text-ink-secondary hover:bg-raised hover:text-ink">

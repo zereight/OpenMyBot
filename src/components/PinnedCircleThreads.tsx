@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type DragEvent, type KeyboardEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type DragEvent, type HTMLAttributes, type KeyboardEvent } from "react";
 import { ChevronRight, FolderPlus, Plus } from "lucide-react";
 import { openBotRow, visibleMessages, type Bot, type Message } from "@/state/store";
 import { avatarCropRadius, botAvatarProfile } from "../../shared/bot-avatar";
@@ -16,6 +16,7 @@ import { setPinnedCircleOrder, usePinnedCircleOrder, type SidebarDensity } from 
 import { PINNED_CIRCLE_DRAG_TYPE, pinnedCircleDropPlace, rankPinnedCircles, reorderPinnedCircles, type PinnedCircleDrop, type PinnedCircleDropPlace } from "@/lib/pinned-circle-order";
 import { sidebarSectionAttention } from "@/lib/sidebar-attention";
 import { SidebarSectionHeader } from "./SidebarSectionHeader";
+import type { BotRowDrag } from "./SidebarBotDrag";
 import { BotListItem, BotThreadList, type BotRowProps } from "./Sidebar";
 import { useBotUnread } from "./unread-notice";
 import { rowSelectedSurface } from "./SidebarRowMarkers";
@@ -87,6 +88,11 @@ export type PinnedCircleDragProps = { drag?: PinnedCircleDrag; dragging?: boolea
 const circleDropPlace = (event: DragEvent<HTMLElement>) =>
   pinnedCircleDropPlace(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect(), document.documentElement.dir === "rtl");
 
+const rowDropPlace = (event: DragEvent<HTMLElement>): Omit<PinnedCircleDrop, "id"> => {
+  const { top, height } = event.currentTarget.getBoundingClientRect();
+  return { place: event.clientY < top + height / 2 ? "before" : "after", axis: "y" };
+};
+
 const isCircleDrag = (event: DragEvent<HTMLElement>) => event.dataTransfer.types.includes(PINNED_CIRCLE_DRAG_TYPE);
 
 function pinnedCircleDropClass({ axis, place }: PinnedCircleDrop): string {
@@ -98,8 +104,7 @@ export function pinnedCircleDragClass({ drag, dragging = false, drop = null }: P
   return cn(drag && "cursor-pointer select-none active:cursor-grabbing", dragging && "opacity-40", drop && !dragging && pinnedCircleDropClass(drop));
 }
 
-export function pinnedCircleDragHandlers(botId: string, { drag, dragging = false, prevId, nextId }: PinnedCircleDragProps) {
-  if (!drag) return {};
+function pinnedDropHandlers(botId: string, drag: PinnedCircleDrag, dragging: boolean, dropPlace: typeof circleDropPlace) {
   return {
     onDragStart: (event: DragEvent<HTMLElement>) => {
       event.stopPropagation();
@@ -112,17 +117,24 @@ export function pinnedCircleDragHandlers(botId: string, { drag, dragging = false
       event.preventDefault();
       event.stopPropagation();
       event.dataTransfer.dropEffect = "move";
-      drag.setDrop(dragging ? null : { id: botId, ...circleDropPlace(event) });
+      drag.setDrop(dragging ? null : { id: botId, ...dropPlace(event) });
     },
     onDrop: (event: DragEvent<HTMLElement>) => {
       if (!isCircleDrag(event)) return;
       event.preventDefault();
       event.stopPropagation();
-      drag.reorder(event.dataTransfer.getData(PINNED_CIRCLE_DRAG_TYPE), botId, circleDropPlace(event).place);
+      drag.reorder(event.dataTransfer.getData(PINNED_CIRCLE_DRAG_TYPE), botId, dropPlace(event).place);
       drag.setDragging(null);
       drag.setDrop(null);
     },
     onDragEnd: () => { drag.setDragging(null); drag.setDrop(null); },
+  };
+}
+
+export function pinnedCircleDragHandlers(botId: string, { drag, dragging = false, prevId, nextId }: PinnedCircleDragProps): HTMLAttributes<HTMLElement> {
+  if (!drag) return {};
+  return {
+    ...pinnedDropHandlers(botId, drag, dragging, circleDropPlace),
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
       if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       const target = event.key === "ArrowUp" ? prevId : event.key === "ArrowDown" ? nextId : undefined;
@@ -159,12 +171,27 @@ export function usePinnedCircleDrag(bots: Bot[], lead?: string, fewest = 2) {
     const index = ranked.indexOf(bot);
     return { drag, dragging: draggingId === bot.id, drop: drop?.id === bot.id ? drop : null, prevId: ranked[index - 1]?.id, nextId: ranked[index + 1]?.id };
   };
+  const rowDrag = useMemo<BotRowDrag>(() => ({
+    row: (botId) => ({ draggable: true, ...pinnedDropHandlers(botId, drag, false, rowDropPlace) }),
+    step: (botId, direction) => {
+      const { shown } = latest.current;
+      const target = shown[shown.findIndex((bot) => bot.id === botId) + direction];
+      if (!target) return;
+      drag.reorder(botId, target.id, direction < 0 ? "before" : "after");
+      requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-sidebar-bot-row="${CSS.escape(botId)}"]`)?.focus());
+    },
+  }), [drag]);
+  const rowDragProps = (bot: Bot): Pick<BotRowProps, "botDrag" | "botDrop" | "botDragging"> => {
+    if (ranked.length < fewest) return {};
+    const botDragging = draggingId === bot.id;
+    return { botDrag: rowDrag, botDragging, botDrop: drop?.id === bot.id && !botDragging ? drop.place : null };
+  };
   const frameProps = {
     onDragOver: (event: DragEvent<HTMLElement>) => { if (isCircleDrag(event)) { event.preventDefault(); event.stopPropagation(); } },
     onDrop: (event: DragEvent<HTMLElement>) => { if (isCircleDrag(event)) { event.preventDefault(); event.stopPropagation(); setDraggingId(null); setDrop(null); } },
     onDragLeave: (event: DragEvent<HTMLElement>) => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDrop(null); },
   };
-  return { ranked, saved, dragProps, frameProps, moved };
+  return { ranked, saved, dragProps, rowDragProps, frameProps, moved };
 }
 
 export const PinnedBotCircle = memo(function PinnedBotCircle({
@@ -319,19 +346,21 @@ export function PinnedBotRoster({
   bots,
   density,
   circles,
+  rowsMovable,
   row,
   listItem: ListItem,
 }: {
   bots: Bot[];
   density: SidebarDensity;
   circles: boolean;
+  rowsMovable: boolean;
   row: (bot: Bot) => BotRowProps;
   listItem: ComponentType<BotRowProps>;
 }) {
   const frame = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const circleLayout = circles && density !== "icons";
-  const { ranked, dragProps: circleDrag, frameProps, moved } = usePinnedCircleDrag(bots);
+  const { ranked, dragProps: circleDrag, rowDragProps, frameProps, moved } = usePinnedCircleDrag(bots);
   const showThreads = useShowThreads();
   const items = ranked.map(row);
   const query = items[0]?.query.trim() ?? "";
@@ -357,9 +386,10 @@ export function PinnedBotRoster({
   }, [circleLayout]);
   if (!circleLayout) {
     return (
-      <>
-        {items.map((item) => <ListItem key={item.bot.id} {...item} />)}
-      </>
+      <div className="contents" {...frameProps}>
+        {items.map((item) => <ListItem key={item.bot.id} {...item} {...(rowsMovable ? rowDragProps(item.bot) : {})} />)}
+        <span role="status" className="sr-only">{moved}</span>
+      </div>
     );
   }
   const columns = width > 0 ? pinnedCircleColumns(width) : 0;

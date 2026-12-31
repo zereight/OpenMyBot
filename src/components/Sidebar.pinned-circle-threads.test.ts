@@ -185,7 +185,7 @@ describe("pinned circle order", () => {
   const beacon = bot({ id: "beacon", threadId: "thread-beacon", name: "Beacon" });
   const comet = bot({ id: "comet", threadId: "thread-comet", name: "Comet" });
   const names = (markup: string) => ["Atlas", "Beacon", "Comet"].sort((a, b) => markup.indexOf(`title="${a}"`) - markup.indexOf(`title="${b}"`));
-  const roster = (circles: boolean) => createElement(PinnedBotRoster, { bots: [atlas, beacon, comet], density: "comfortable", circles, row: (candidate) => row(candidate), listItem: BotListItem });
+  const roster = (circles: boolean) => createElement(PinnedBotRoster, { bots: [atlas, beacon, comet], density: "comfortable", circles, rowsMovable: true, row: (candidate) => row(candidate), listItem: BotListItem });
   type Props = { children?: ReactNode; [key: string]: unknown };
   const find = (tree: ReactNode, match: (props: Props) => boolean): ReactElement<Props> | undefined => {
     for (const child of Children.toArray(tree)) {

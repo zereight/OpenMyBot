@@ -22,6 +22,8 @@ vi.mock("@/lib/cloud-guest", () => ({ useCanWriteIn: () => true }));
 const { Sidebar } = await import("./Sidebar");
 const { BotEditorStore, initialState } = await import("@/state/store");
 const { setLocale } = await import("@/lib/i18n");
+const { loadPinnedCircleOrder, setPinnedCircleOrder, setPinnedCircles } = await import("@/lib/sidebar-preferences");
+const { PINNED_CIRCLE_DRAG_TYPE } = await import("@/lib/pinned-circle-order");
 const BOT_TYPE = "application/x-openmausbot-sidebar-bot";
 
 const bot = (id: string, extra: Partial<Bot> = {}): Bot => ({
@@ -78,13 +80,13 @@ afterEach(() => {
 
 const order = () => [...document.querySelectorAll<HTMLElement>("[data-sidebar-bot-row]")].map((row) => row.dataset.sidebarBotRow);
 /** Drags `moving` onto the top or bottom edge of `onto`'s row and lets go. */
-function dragOnto(moving: string, onto: string, edge: "top" | "bottom") {
+function dragOnto(moving: string, onto: string, edge: "top" | "bottom", type = BOT_TYPE) {
   const from = dragHost(moving), target = dragHost(onto);
   expect(from, `${moving} is draggable`).not.toBeNull();
   expect(target, `${onto} is draggable`).not.toBeNull();
   const transfer = dataTransfer();
   fire(from!, "dragstart", transfer);
-  expect(transfer.types).toContain(BOT_TYPE);
+  expect(transfer.types).toContain(type);
   const box = target!.getBoundingClientRect();
   const y = edge === "top" ? box.top + 2 : box.bottom - 2;
   fire(target!, "dragover", transfer, y);
@@ -146,3 +148,40 @@ for (const advanced of [false, true]) {
     });
   });
 }
+
+describe("dragging a pinned bot shown as a row in Advanced mode", () => {
+  const pinned = () => ["alpha", "bravo", "charlie"].map((id) => bot(id, { pinned: true }));
+  beforeEach(() => {
+    mode.advanced = true;
+    setPinnedCircles(false);
+    setPinnedCircleOrder([]);
+  });
+
+  it("moves it among the pinned bots and keeps the order on this device", () => {
+    render([...pinned(), bot("delta")]);
+    dragOnto("charlie", "alpha", "top", PINNED_CIRCLE_DRAG_TYPE);
+    expect(order()).toEqual(["charlie", "alpha", "bravo", "delta"]);
+    dragOnto("charlie", "alpha", "bottom", PINNED_CIRCLE_DRAG_TYPE);
+    expect(order()).toEqual(["alpha", "charlie", "bravo", "delta"]);
+    expect(loadPinnedCircleOrder()).toEqual(["alpha", "charlie", "bravo"]);
+    expect(saved()).toEqual([]);
+  });
+
+  it("moves it with Alt+arrow and stops at the last pinned bot", () => {
+    render([...pinned(), bot("delta")]);
+    const down = () => flushSync(() => document.querySelector('[data-sidebar-bot-row="bravo"]')!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true, cancelable: true })));
+    down();
+    expect(order()).toEqual(["alpha", "charlie", "bravo", "delta"]);
+    expect(document.body.textContent).toContain("Bravo moved to position 3 of 3");
+    down();
+    expect(order()).toEqual(["alpha", "charlie", "bravo", "delta"]);
+  });
+
+  it("ignores a pinned bot dropped on one that is not pinned", () => {
+    render([...pinned(), bot("delta"), bot("echo")]);
+    dragOnto("alpha", "delta", "bottom", PINNED_CIRCLE_DRAG_TYPE);
+    expect(order()).toEqual(["alpha", "bravo", "charlie", "delta", "echo"]);
+    expect(saved()).toEqual([]);
+  });
+});
