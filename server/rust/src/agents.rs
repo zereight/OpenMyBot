@@ -166,8 +166,17 @@ impl Server {
             "check_back" => self.check_back(&asker, asked),
             other => Err(format!("Unknown tool: {other}")),
         };
-        if done.is_ok() && missed_rules::saves(text(call, "name"), asked) {
-            self.turns.rule_saved(&asker.thread);
+        if done.is_ok() {
+            let name = text(call, "name");
+            if missed_rules::saves(name, asked) {
+                self.turns.rule_saved(&asker.thread);
+            }
+            if matches!(name, "show_widget" | "show_html" | "attach_file") {
+                self.turns.mark_delivered(&asker.thread);
+            }
+            if matches!(name, "wait_until" | "check_back") {
+                self.turns.mark_deferred(&asker.thread);
+            }
         }
         Some(match done {
             Ok(said) => json!({ "text": said }),

@@ -30,6 +30,7 @@ use crate::missed_rules;
 use crate::notifications::News;
 use crate::own_automations::said_by;
 use crate::pi_app;
+use crate::preflight::{self, Cause, IncidentKey, LoopbackCheck};
 use crate::prompt;
 use crate::questions::{self, Question};
 use crate::replies;
@@ -43,6 +44,7 @@ use crate::stored;
 use crate::teammates::{Asker, WorkEnd, WorkOf};
 use crate::tidy;
 use crate::tool_text;
+use crate::unfinished;
 use crate::usage_limit;
 use crate::widget;
 use crate::widgets::Press;
@@ -95,8 +97,9 @@ struct Running {
     asker: Option<Asker>,
     token: String,
     attached: usize,
-    /// What the owner said for good, until the bot saves something.
     rule: Option<String>,
+    delivered: bool,
+    deferred: bool,
 }
 
 impl Turns {
@@ -159,6 +162,15 @@ impl Turns {
         !self.state().running.is_empty()
     }
 
+    pub fn is_stopped(&self, thread: &str) -> bool {
+        let state = self.state();
+        state.closing
+            || state
+                .running
+                .get(thread)
+                .is_none_or(|running| running.stopped)
+    }
+
     /// An automation's own turn runs there.
     pub fn is_run(&self, thread: &str) -> bool {
         let state = self.state();
@@ -204,11 +216,34 @@ impl Turns {
         running.asker.clone()
     }
 
-    /// What the owner said for good in this turn is saved.
     pub fn rule_saved(&self, thread: &str) {
         if let Some(running) = self.state().running.get_mut(thread) {
             running.rule = None;
         }
+    }
+
+    pub fn mark_delivered(&self, thread: &str) {
+        if let Some(running) = self.state().running.get_mut(thread) {
+            running.delivered = true;
+        }
+    }
+
+    pub fn mark_deferred(&self, thread: &str) {
+        if let Some(running) = self.state().running.get_mut(thread) {
+            running.deferred = true;
+        }
+    }
+
+    pub fn turn_flags(&self, thread: &str) -> (bool, bool, bool) {
+        let state = self.state();
+        let Some(running) = state.running.get(thread) else {
+            return (true, false, false);
+        };
+        (
+            state.closing || running.stopped,
+            running.delivered,
+            running.deferred,
+        )
     }
 
     pub fn closing(&self) -> bool {
@@ -308,6 +343,7 @@ struct Heard {
     commands: HashMap<String, (Map<String, Value>, Vec<String>)>,
     /// The stored step of each tool call that has not ended.
     calls: HashMap<String, (String, Map<String, Value>)>,
+    retried: bool,
 }
 
 impl Heard {
@@ -1431,20 +1467,60 @@ impl Server {
             .tell(&json!({ "kind": "runtime", "event": event }));
     }
 
-    /// Runs the engine to the end and stores what came of it.
     fn run(self: &Arc<Self>, turn: Turn) {
         self.runtime(&turn, "turn.started", json!({}));
         let mut heard = Heard::default();
         let mut session = None;
-        self.memory.turn_starts(&self.data, &turn.bot);
         let launch = &turn.plan.launch;
         if launch.own_folder {
             let _ = engine::private_dir(&launch.cwd);
         }
         let watched = self.watch_folder(&turn.bot, &turn.thread, &launch.cwd);
-        let outcome = self.ask(&turn, &mut heard, &mut session);
+        let target = preflight::loopback_target(launch.agent_dir.as_deref(), &launch.provider);
+        let target_label = target.as_ref().map(|(host, port)| format!("{host}:{port}"));
+        let delay = preflight::retry_delay();
+        let mut preflight_retried = false;
+        let mut outcome = match &target {
+            Some(addr) => {
+                match preflight::check_loopback(addr, delay, || self.turns.is_stopped(&turn.thread))
+                {
+                    LoopbackCheck::Connected | LoopbackCheck::RecoveredAfterRetry => {
+                        if let Some(label) = target_label.as_deref() {
+                            self.preflight.clear_target(label);
+                        }
+                        self.memory.turn_starts(&self.data, &turn.bot);
+                        let res = self.ask(&turn, &mut heard, &mut session);
+                        self.memory.turn_ends(&self.data, &turn.bot, &turn.thread);
+                        res
+                    }
+                    LoopbackCheck::Refused => {
+                        preflight_retried = true;
+                        let label = target_label.as_deref().unwrap_or("127.0.0.1");
+                        Err(format!("ECONNREFUSED: cannot connect to {label}"))
+                    }
+                    LoopbackCheck::Stopped => Err("stopped".into()),
+                }
+            }
+            None => {
+                self.memory.turn_starts(&self.data, &turn.bot);
+                let res = self.ask(&turn, &mut heard, &mut session);
+                self.memory.turn_ends(&self.data, &turn.bot, &turn.thread);
+                res
+            }
+        };
+        if let Err(ref why) = outcome
+            && !preflight_retried
+            && !heard.has_begun()
+            && !heard.retried
+            && !self.turns.is_stopped(&turn.thread)
+            && preflight::classify(why, now() as i64) == Some(Cause::ConnectionRefused)
+            && preflight::wait_interruptible(delay, || self.turns.is_stopped(&turn.thread))
+        {
+            self.memory.turn_starts(&self.data, &turn.bot);
+            outcome = self.ask(&turn, &mut heard, &mut session);
+            self.memory.turn_ends(&self.data, &turn.bot, &turn.thread);
+        }
         let watched = watched.and_then(|watched| watched.turn_ended(&turn.thread, &turn.id));
-        self.memory.turn_ends(&self.data, &turn.bot, &turn.thread);
         let (stopped, rule) = {
             let mut state = self.turns.state();
             let running = state.running.get_mut(&turn.thread);
@@ -1452,19 +1528,28 @@ impl Server {
                 (running.stopped, running.rule.take())
             })
         };
-        let error = outcome.as_ref().err().cloned();
-        if let Some(rule) = rule.filter(|_| !stopped && error.is_none()) {
+        let raw_error = outcome.as_ref().err().cloned();
+        if let Some(rule) = rule.filter(|_| !stopped && raw_error.is_none()) {
             let said = turn.plan.held.redact(&rule);
             if let Err(error) = missed_rules::keep(&self.data, &turn.bot, &said, now()) {
                 eprintln!("omb-server: a rule for {} was not kept: {error}", turn.bot);
             }
         }
-        let launch = &turn.plan.launch;
+        if !stopped && raw_error.is_none() {
+            if let Some(label) = target_label.as_deref() {
+                self.preflight.clear_target(label);
+            }
+            self.preflight
+                .clear_model(&turn.plan.instance, &launch.provider, &launch.model);
+        }
         let model = format!("{}/{}", launch.provider, launch.model);
-        let refused = error.as_deref().filter(|_| !stopped).is_some_and(|why| {
-            self.backups
-                .refused((turn.plan.instance.clone(), model), why)
-        });
+        let refused = raw_error
+            .as_deref()
+            .filter(|_| !stopped)
+            .is_some_and(|why| {
+                self.backups
+                    .refused((turn.plan.instance.clone(), model), why)
+            });
         let takes_over = refused
             && turn.is_owners()
             && !turn.backup
@@ -1474,6 +1559,33 @@ impl Server {
                 .bot(&turn.bot)
                 .and_then(|bot| bot.record().ok())
                 .is_some_and(|record| self.backup_for(&record, &turn.thread).is_some());
+        let classified = raw_error
+            .as_deref()
+            .filter(|_| !stopped)
+            .and_then(|why| preflight::classify(why, now() as i64));
+        let suppress_notify = match (classified, takes_over) {
+            (Some(cause), false) => {
+                let key = IncidentKey::of(
+                    cause,
+                    target_label.as_deref(),
+                    &turn.plan.instance,
+                    &launch.provider,
+                    &launch.model,
+                );
+                !self.preflight.record_failure(key)
+            }
+            _ => false,
+        };
+        let shown_error = match (raw_error.as_deref(), classified) {
+            (Some(raw), Some(cause)) if !stopped => Some(preflight::format_with_guidance(
+                &lines::language(&self.data),
+                cause,
+                target_label.as_deref(),
+                raw,
+            )),
+            (Some(raw), _) => Some(raw.to_owned()),
+            (None, _) => None,
+        };
         let calls = heard.counted;
         if turn.goal.is_some() {
             let mut words = std::mem::take(&mut heard.words);
@@ -1488,8 +1600,10 @@ impl Server {
             heard,
             session.as_deref(),
             outcome,
+            shown_error.as_deref(),
             stopped,
             takes_over,
+            suppress_notify,
         );
         let said = settled.unwrap_or_else(|error| {
             eprintln!("omb-server: storing the turn of {}: {error}", turn.thread);
@@ -1500,7 +1614,7 @@ impl Server {
         });
         self.browser.turn_ended(&self.data, &turn.thread, &turn.id);
         let said = said.as_deref().unwrap_or_default();
-        let error = error.map(|error| turn.plan.held.redact(&error));
+        let error = shown_error.map(|error| turn.plan.held.redact(&error));
         let error = error.as_deref();
         let work = turn.work.as_ref().map_or(&*turn.id, |work| &*work.id);
         self.work_ended(
@@ -1518,6 +1632,8 @@ impl Server {
                 stopped,
                 error,
                 hands_on: self.awaits_teammates(Some(work), &turn.id),
+                no_retry: classified.is_some(),
+                suppress_notify,
             };
             self.run_ended(run, &ended);
         }
@@ -1600,10 +1716,37 @@ impl Server {
                 None => turn.words.clone(),
             };
             let text = format!("{}\n\n{text}", turn.plan.clock);
-            pi.prompt(&text, &turn.pictures, |said| {
+            let mut usage = pi.prompt(&text, &turn.pictures, |said| {
                 self.hear(turn, heard, said)
                     .map_err(|error| format!("the turn could not be stored: {error}"))
-            })
+            })?;
+            let (stopped, delivered, deferred) = self.turns.turn_flags(&turn.thread);
+            let work = turn.work.as_ref().map(|work| work.id.as_str());
+            if turn.goal.is_none()
+                && !stopped
+                && !deferred
+                && !self.awaits_teammates(work, &turn.id)
+            {
+                let extra_pgids = pi.tracked_pgids();
+                let max_age = pi.started_at().elapsed().as_secs().saturating_add(2);
+                let children =
+                    unfinished::live_children(pi.id(), &extra_pgids, &pi.mcp_pids(), max_age);
+                let empty_reply =
+                    heard.words.trim().is_empty() && heard.said.is_none() && !delivered;
+                if let Some(signal) = unfinished::Signal::of(children, empty_reply)
+                    && !self.turns.is_stopped(&turn.thread)
+                {
+                    self.keep_words(turn, heard)
+                        .map_err(|error| format!("the turn could not be stored: {error}"))?;
+                    let nudge = unfinished::nudge_prompt(&signal);
+                    let more = pi.prompt(&nudge, &[], |said| {
+                        self.hear(turn, heard, said)
+                            .map_err(|error| format!("the turn could not be stored: {error}"))
+                    })?;
+                    usage.merge(more);
+                }
+            }
+            Ok(usage)
         })();
         if let Some(running) = self.turns.state().running.get_mut(&turn.thread) {
             running.pid = None;
@@ -1658,6 +1801,7 @@ impl Server {
                 delay,
                 why,
             } => {
+                heard.retried = true;
                 let why = turn.plan.held.redact(why);
                 let more =
                     json!({ "attempt": attempt, "delayMs": delay, "reason": cut_at(&why, 200) });
@@ -1736,6 +1880,7 @@ impl Server {
             }
             Said::Asked { request, frame } => {
                 self.keep_words(turn, heard)?;
+                self.turns.mark_delivered(&turn.thread);
                 match Question::of(frame, &turn.plan.held) {
                     Some(question) => self.show_question(turn, request, question)?,
                     None => self.approve(turn, request, frame)?,
@@ -2178,14 +2323,17 @@ impl Server {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn settle(
         &self,
         turn: &Turn,
         mut heard: Heard,
         session: Option<&str>,
         outcome: Result<Usage, String>,
+        shown_error: Option<&str>,
         stopped: bool,
         takes_over: bool,
+        suppress_notify: bool,
     ) -> Result<Option<String>, Error> {
         let thread = turn.thread.as_str();
         let mut roster = self.roster.write().unwrap_or_else(PoisonError::into_inner);
@@ -2193,7 +2341,7 @@ impl Server {
         let closed = stopped && self.turns.closing();
         let trouble = match &outcome {
             _ if closed => Some(lines::line(&lines::language(&self.data), CUT, &[])),
-            Err(why) if !stopped => Some(turn.plan.held.redact(why)),
+            Err(why) if !stopped => Some(turn.plan.held.redact(shown_error.unwrap_or(why))),
             _ => None,
         };
         if turn.goal.is_some() {
@@ -2212,7 +2360,8 @@ impl Server {
             && !stopped
         {
             let mut message = row("bot", "activity", None);
-            let name = turn.plan.held.redact(&format!("error: {why}"));
+            let shown = shown_error.unwrap_or(why);
+            let name = turn.plan.held.redact(&format!("error: {shown}"));
             let mut tool = json!({ "name": name, "ok": false });
             if let Some(resets) = usage_limit::resets_at(why, now() as i64) {
                 tool["limitResetsAt"] = resets.into();
@@ -2282,7 +2431,8 @@ impl Server {
             .as_deref()
             .filter(|_| turn.goal.is_none() && turn.run.is_none());
         let news = news_of(succeeded, trouble, heard.said.as_deref());
-        if let Some((news, detail)) = news.filter(|_| !goes_on && !quiet) {
+        let muted = suppress_notify && matches!(news, Some((News::Failed, _)));
+        if let Some((news, detail)) = news.filter(|_| !goes_on && !quiet && !muted) {
             self.notify(news, bot, thread, detail, &[])?;
         }
         Ok(heard.said)

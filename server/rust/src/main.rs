@@ -1,3 +1,6 @@
+#[macro_use]
+mod log;
+
 mod about;
 mod access;
 mod admission;
@@ -51,6 +54,7 @@ mod passed_files;
 mod peer;
 mod pi_app;
 mod pi_models;
+mod preflight;
 mod programs;
 mod progress;
 mod prompt;
@@ -80,6 +84,7 @@ mod teammates;
 mod tidy;
 mod tool_text;
 mod turns;
+mod unfinished;
 mod usage_limit;
 mod voice;
 mod waits;
@@ -254,6 +259,7 @@ fn server(arguments: &Arguments) -> Result<Arc<Server>, String> {
         sides: Sides::default(),
         ways: Ways::default(),
         backups: Default::default(),
+        preflight: Default::default(),
         checks: Default::default(),
         folders: Default::default(),
         voice: Default::default(),
@@ -394,6 +400,12 @@ fn run(arguments: &Arguments) -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
+    let ended = answer_command();
+    log::finish(Duration::from_secs(1));
+    ended
+}
+
+fn answer_command() -> ExitCode {
     let first = std::env::args().nth(1).unwrap_or_default();
     if let Some(tools) = agents::Tools::named(&first) {
         return match agents::serve(tools) {

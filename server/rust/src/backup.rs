@@ -19,8 +19,8 @@ const MINUTE: i64 = 60_000;
 const UNNAMED: i64 = 30 * MINUTE;
 /// A model is asked again after this at the latest: credits may have been bought meanwhile.
 const LONGEST: i64 = 6 * 60 * MINUTE;
-const LIMITS: [&str; 3] = ["usage limit", "quota", "not included in your weekly usage"];
-const SIGN_INS: [&str; 12] = [
+pub(crate) const LIMITS: [&str; 3] = ["usage limit", "quota", "not included in your weekly usage"];
+pub(crate) const SIGN_INS: [&str; 12] = [
     "authentication required",
     "could not authenticate",
     "not authenticated",
