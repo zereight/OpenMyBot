@@ -491,6 +491,7 @@ impl Server {
             Change::Fork(..)
             | Change::SideQuestion
             | Change::Progress
+            | Change::Explain
             | Change::Way(_)
             | Change::OrderBots
             | Change::OrderSections
@@ -502,6 +503,7 @@ impl Server {
             Change::Fork(bot, thread) => return self.fork(bot, thread, body),
             Change::SideQuestion => return self.side_question(body),
             Change::Progress => return self.progress(body),
+            Change::Explain => return self.explain_change(body),
             Change::Way(bot) => return self.way_of_working(bot, body),
             Change::SuggestReply => return self.suggest_reply(body),
             Change::RefreshModels(id) => {
@@ -617,6 +619,7 @@ impl Server {
             | Change::Fork(..)
             | Change::SideQuestion
             | Change::Progress
+            | Change::Explain
             | Change::Way(_)
             | Change::SuggestReply
             | Change::RefreshModels(_)
@@ -1888,6 +1891,7 @@ enum Change {
     Fork(String, String),
     SideQuestion,
     Progress,
+    Explain,
     Way(String),
     SuggestReply,
     RefreshModels(String),
@@ -1941,6 +1945,7 @@ impl Change {
             }
             ("POST", ["side-question"]) => return Some(Self::SideQuestion),
             ("POST", ["side-question", "progress"]) => return Some(Self::Progress),
+            ("POST", ["explain-change"]) => return Some(Self::Explain),
             ("POST", ["bots", bot, "way-of-working"]) => return word(bot).map(Self::Way),
             ("DELETE", ["side-question", id]) => return word(id).map(Self::DropSide),
             ("PUT", ["bots", "order"]) => return Some(Self::OrderBots),

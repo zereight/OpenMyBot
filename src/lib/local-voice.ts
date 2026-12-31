@@ -43,6 +43,11 @@ export function localSystemVoicesAvailable(): boolean {
   );
 }
 
+/** Whether this window can speak by itself, with no voice service. */
+export function deviceSpeaks(): boolean {
+  return typeof window !== "undefined" && "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
+}
+
 export function remoteVoiceProvider(): RemoteVoiceProvider {
   const provider = read().provider;
   return provider === "host" ? "host" : "system";
