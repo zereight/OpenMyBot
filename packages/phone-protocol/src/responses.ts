@@ -187,6 +187,7 @@ export interface SignedInSessionResponse {
   expiresAt: number;
   via: "bearer" | "cookie" | "ticket";
   environmentId: string;
+  person?: string;
   email?: string;
   owner?: string;
   hosted?: true;
