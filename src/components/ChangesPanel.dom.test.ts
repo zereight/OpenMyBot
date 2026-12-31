@@ -119,6 +119,7 @@ it("keeps lines that look like a patch's own marks, and drops its notes", () => 
 
 it("tells a file's change out loud when asked, once, and stops the request with the voice", async () => {
   const said: { text: string; lang: string; onstart?: () => void; onend?: () => void }[] = [];
+  vi.stubGlobal("fetch", async () => new Response("{}", { status: 503 }));
   vi.stubGlobal("SpeechSynthesisUtterance", class { lang = ""; constructor(public text: string) {} });
   vi.stubGlobal("speechSynthesis", { cancel: vi.fn(), getVoices: () => [], speak: (one: (typeof said)[number]) => { said.push(one); one.onstart?.(); } });
   api.mockResolvedValueOnce({ repos: [repo], checkouts: 1 });

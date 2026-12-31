@@ -58,6 +58,40 @@ describe("Speaker lifecycle", () => {
     expect(speaker.state).toEqual({ status: "idle" });
   });
 
+  it("reads an explanation sentence by sentence in the natural voice, and in the system's when that is missing", async () => {
+    const asked: unknown[] = [];
+    const said: string[] = [];
+    let installed = true;
+    vi.stubGlobal("SpeechSynthesisUtterance", class { onend?: () => void; constructor(public text: string) {} });
+    vi.stubGlobal("window", {
+      SpeechSynthesisUtterance,
+      speechSynthesis: { cancel() {}, speak: (one: { text: string; onend?: () => void }) => { said.push(one.text); one.onend?.(); } },
+    });
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      asked.push([String(input), JSON.parse(String(init?.body))]);
+      return installed ? new Response(new Blob(["wav"]), { status: 200 }) : new Response("{}", { status: 503 });
+    });
+    const speaker = new Speaker();
+    const text = "네. 앱이 3.2초에서 0.4초로 빨라졌다는 뜻이에요. 다시 켜는 것은 아직 확인하지 못했어요.";
+    const reading = speaker.speakOnDevice(async () => text, "ko", "m1");
+    await vi.waitFor(() => expect(speaker.state.status).toBe("speaking"));
+    const first = FakeAudio.latest!;
+    first.onended?.();
+    await vi.waitFor(() => expect(FakeAudio.latest).not.toBe(first));
+    FakeAudio.latest!.onended?.();
+    await reading;
+    expect(asked).toEqual([
+      ["/api/read-out", { text: "네. 앱이 3.2초에서 0.4초로 빨라졌다는 뜻이에요. ", language: "ko" }],
+      ["/api/read-out", { text: "다시 켜는 것은 아직 확인하지 못했어요.", language: "ko" }],
+    ]);
+    expect(said).toEqual([]);
+
+    installed = false;
+    await speaker.speakOnDevice(async () => text, "ko", "m1");
+    expect(said).toEqual([text]);
+    expect(speaker.state).toEqual({ status: "idle" });
+  });
+
   it("aborts preparation when stopped instead of leaving a request alive", async () => {
     let signal: AbortSignal | undefined;
     vi.stubGlobal(

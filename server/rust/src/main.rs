@@ -75,6 +75,7 @@ mod tidy;
 mod tool_text;
 mod turns;
 mod usage_limit;
+mod voice;
 mod waits;
 mod way;
 mod way_sources;
@@ -246,6 +247,7 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         goals: Goals::default(),
         sides: Sides::default(),
         ways: Ways::default(),
+        voice: Default::default(),
         media: Default::default(),
         memory: Memory::default(),
         board: Board::open(&arguments.data, arguments.own)?,

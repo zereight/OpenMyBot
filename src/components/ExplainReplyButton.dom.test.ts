@@ -25,6 +25,7 @@ beforeEach(() => {
   api.mockReset();
   dispatch.mockReset();
   said = [];
+  vi.stubGlobal("fetch", async () => new Response("{}", { status: 503 }));
   vi.stubGlobal("SpeechSynthesisUtterance", class { lang = ""; constructor(public text: string) {} });
   vi.stubGlobal("speechSynthesis", { cancel: vi.fn(), getVoices: () => [], speak: (one: (typeof said)[number]) => { said.push(one); one.onstart?.(); } });
   host = document.body.appendChild(document.createElement("div"));
