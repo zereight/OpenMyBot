@@ -3471,6 +3471,8 @@
   "work.more": "{count} more",
   "work.moreFiles": "{count} more",
   "work.fewer": "Show fewer",
+  "work.handOn": "Ask to continue",
+  "work.handOnAsk": "Continue the work on the branch {branch} in {path}.",
   "work.noThread": "No chat in the last 14 days",
   "work.openThread": "Open {title}",
   "work.detached": "Folders on no branch, left out: {count}",

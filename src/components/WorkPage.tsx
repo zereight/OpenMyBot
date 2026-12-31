@@ -2,10 +2,14 @@ import { ChevronRight, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
 import { cn } from "@/lib/cn";
 import { formatTime } from "@/lib/clock-time";
+import { leadComposerDraft } from "@/lib/drafts";
 import { intlLocale, t } from "@/lib/i18n";
 import { localizedRelativeTime } from "@/lib/relative-time";
+import { useShowThreads } from "@/lib/thread-preferences";
 import { api } from "@/state/api";
+import { useStoreRef } from "@/state/store-ref";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
+import { openThread } from "@/state/thread-navigation";
 import { Select } from "./Select";
 import { TOOL_PAGE_TITLE, ToolPage, ToolPageActions, ToolPageHeader } from "./ToolPageShell";
 import { ConflictLine, conflictsOf, ThreadPill, type WorkBranch } from "./work-branch";
@@ -168,13 +172,41 @@ function standing(branch: WorkBranch, done: boolean): string {
   return said.filter(Boolean).join(" · ");
 }
 
+function handOnAsk(branch: WorkBranch): string {
+  return [
+    t("work.handOnAsk", { branch: branch.branch, path: branch.path }),
+    ...conflictsOf(branch).map((conflict) => t("work.conflictsWith", { branch: conflict.branch, files: conflict.files.join(", ") })),
+  ].join("\n");
+}
+
+function HandOn({ branch }: { branch: WorkBranch }) {
+  const store = useStoreRef();
+  const showThreads = useShowThreads();
+  const bots = useStoreSelector((state) => state.bots);
+  const thread = branch.threads.find((one) => bots.some((bot) => bot.id === one.botId));
+  if (!thread?.botId) return null;
+  const { botId, threadId, title } = thread;
+  return (
+    <button type="button" className="ui-button ui-button-sm shrink-0" title={t("work.openThread", { title })}
+      onClick={() => {
+        leadComposerDraft(`bot:${botId}:${threadId}`, handOnAsk(branch));
+        openThread(store.dispatch, { botId, threadId }, store.state(), showThreads);
+      }}>
+      {t("work.handOn")}
+    </button>
+  );
+}
+
 function BranchRow({ branch, done }: { branch: WorkBranch; done: boolean }) {
   const [all, setAll] = useState(false);
   const threads = all ? branch.threads : branch.threads.slice(0, THREADS_SHOWN);
   const hidden = branch.threads.length - THREADS_SHOWN;
   return (
     <li data-work-branch={branch.branch} className="px-4 py-3">
-      <p dir="auto" title={`${branch.branch}\n${branch.path}`} className="truncate font-medium text-ink">{branch.branch}</p>
+      <div className="flex items-center gap-3">
+        <p dir="auto" title={`${branch.branch}\n${branch.path}`} className="min-w-0 flex-1 truncate font-medium text-ink">{branch.branch}</p>
+        {!done && <HandOn branch={branch} />}
+      </div>
       <p className="text-[12px] leading-4 text-ink-tertiary">{standing(branch, done)}</p>
       {conflictsOf(branch).map((conflict) => <ConflictLine key={conflict.branch} {...conflict} />)}
       <div className="mt-2 flex flex-wrap items-center gap-1.5">

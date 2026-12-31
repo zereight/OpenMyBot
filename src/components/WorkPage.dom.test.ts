@@ -17,6 +17,7 @@ const fixture = vi.hoisted(() => ({
 vi.mock("@/state/store", () => ({ useStore: () => ({ state: fixture.state, dispatch: fixture.dispatch }) }));
 vi.mock("@/state/api", () => ({ api: fixture.api }));
 
+const { getDraft, setDraft } = await import("@/lib/drafts");
 const { repoLabel, sortWork, WorkPage } = await import("./WorkPage");
 
 const branch = (name: string, more: Partial<WorkBranch> = {}): WorkBranch => ({
@@ -72,6 +73,27 @@ describe("what is under way in a repository", () => {
     expect(host.querySelector('[data-work-branch="login"]')!.textContent).toContain("Conflicts with signup: form.ts");
     act(() => host.querySelector<HTMLButtonElement>('[aria-label="Open Mira · Fix the login"]')!.click());
     expect(fixture.dispatch).toHaveBeenCalledWith({ type: "switchTask", botId: "mira", threadId: "login" });
+  });
+
+  it("hands a branch on to the bot that worked on it, ahead of what was being written there, and sends nothing", async () => {
+    const mira = { threadId: "login", botId: "mira", title: "Fix the login" };
+    fixture.api.mockImplementation(async (path: string) => path === "/api/work"
+      ? { repos: [{ path: "/work/app", name: "app" }] }
+      : { detached: 0, branches: [
+        branch("login", { conflicts: [{ branch: "signup", files: ["src/form.ts"] }], threads: [{ threadId: "room", botId: null, title: "Room" }, mira] }),
+        branch("room-only", { threads: [{ threadId: "room", botId: null, title: "Room" }] }),
+        branch("nobody"),
+        branch("landed", { state: "landed", threads: [mira] }),
+      ] });
+    setDraft(localStorage, "bot:mira:login", "Mind the tests.");
+    await act(async () => root.render(createElement(WorkPage)));
+    const buttons = [...host.querySelectorAll("button")].filter((button) => button.textContent === "Ask to continue");
+    expect(buttons.map((button) => button.closest<HTMLElement>("[data-work-branch]")!.dataset.workBranch)).toEqual(["login"]);
+    const asked = fixture.api.mock.calls.length;
+    act(() => buttons[0]!.click());
+    expect(getDraft(localStorage, "bot:mira:login")).toBe("Continue the work on the branch login in /work/login.\nConflicts with signup: src/form.ts\n\nMind the tests.");
+    expect(fixture.dispatch).toHaveBeenCalledWith({ type: "switchTask", botId: "mira", threadId: "login" });
+    expect(fixture.api.mock.calls.length).toBe(asked);
   });
 
   it("keeps what it read on screen when reading again fails", async () => {
