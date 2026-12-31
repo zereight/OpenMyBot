@@ -175,6 +175,7 @@ impl Server {
             instance: &plan.instance,
             session: done.as_deref().ok(),
             usage: None,
+            compacted: done.is_ok(),
             unread: false,
             rewind_over: false,
         };

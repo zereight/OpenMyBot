@@ -55,6 +55,8 @@ pub struct Pi {
     steering: Steering,
     stdout: BufReader<ChildStdout>,
     private: PathBuf,
+    /// How much the model it runs can read at once.
+    window: Option<u64>,
 }
 
 /// Puts a message into the run while it goes on (`steer` in server/drivers/pi.ts).
@@ -183,10 +185,34 @@ pub enum Said<'a> {
     },
 }
 
-#[derive(Default)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Usage {
+    /// Everything the model read, `cached` included.
     pub input: u64,
+    pub cached: u64,
     pub output: u64,
+    /// What Pi makes of its price list; none for a model it has no price of.
+    pub cost: Option<f64>,
+    /// What the last model call read; none once Pi summarized the session after it.
+    pub context: Option<u64>,
+    pub window: Option<u64>,
+}
+
+impl Usage {
+    fn add(&mut self, spent: &Value) {
+        let count = |name: &str| spent[name].as_u64().unwrap_or(0);
+        let cached = count("cacheRead");
+        let read = count("input") + cached + count("cacheWrite");
+        self.input += read;
+        self.cached += cached;
+        self.output += count("output");
+        if let Some(cost) = spent["cost"]["total"].as_f64().filter(|cost| *cost > 0.0) {
+            self.cost = Some(self.cost.unwrap_or(0.0) + cost);
+        }
+        if read > 0 {
+            self.context = Some(read);
+        }
+    }
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -417,6 +443,7 @@ impl Launch {
             stdout: BufReader::new(child.stdout.take().expect("stdout was piped")),
             child,
             private,
+            window: None,
         })
     }
 }
@@ -537,6 +564,7 @@ impl Pi {
             {
                 return Err("Pi did not confirm the selected model".into());
             }
+            self.window = model["contextWindow"].as_u64().filter(|size| *size > 0);
             return frame["data"]["sessionFile"]
                 .as_str()
                 .map(str::to_owned)
@@ -568,7 +596,10 @@ impl Pi {
             asked["images"] = pictures.into();
         }
         self.send(&asked)?;
-        let mut usage = Usage::default();
+        let mut usage = Usage {
+            window: self.window,
+            ..Usage::default()
+        };
         let mut failure = None;
         loop {
             let frame = self.next()?;
@@ -606,7 +637,12 @@ impl Pi {
                     result: &frame["partialResult"],
                 })?,
                 "compaction_start" => said(Said::Summarizing(true))?,
-                "compaction_end" => said(Said::Summarizing(false))?,
+                "compaction_end" => {
+                    if frame["result"].is_object() {
+                        usage.context = None;
+                    }
+                    said(Said::Summarizing(false))?;
+                }
                 "auto_retry_start" => said(Said::Retrying {
                     attempt: frame["attempt"].as_u64().unwrap_or(1),
                     delay: frame["delayMs"].as_u64().unwrap_or(0),
@@ -623,8 +659,7 @@ impl Pi {
                         Value::Null => &frame["usage"],
                         spent => spent,
                     };
-                    usage.input += spent["input"].as_u64().unwrap_or(0);
-                    usage.output += spent["output"].as_u64().unwrap_or(0);
+                    usage.add(spent);
                     failure = matches!(message["stopReason"].as_str(), Some("error" | "failed"))
                         .then(|| {
                             let why = message["errorMessage"].as_str().unwrap_or("pi turn failed");
@@ -675,6 +710,28 @@ mod tests {
         assert_eq!(&id[14..15], "4");
         assert!("89ab".contains(&id[19..20]), "{id}");
         assert_ne!(id, uuid());
+    }
+
+    #[test]
+    fn a_turn_counts_what_was_read_again_and_what_it_cost() {
+        let mut usage = Usage::default();
+        for (input, read, write, cost) in [(2, 0, 100, 0.5), (3, 100, 10, 0.25)] {
+            usage.add(&serde_json::json!({
+                "input": input, "output": 7, "cacheRead": read, "cacheWrite": write,
+                "cost": { "total": cost },
+            }));
+        }
+        let read = Usage {
+            input: 215,
+            cached: 100,
+            output: 14,
+            cost: Some(0.75),
+            context: Some(113),
+            window: None,
+        };
+        assert_eq!(usage, read);
+        usage.add(&serde_json::json!({ "input": 0, "output": 0, "cost": { "total": 0 } }));
+        assert_eq!(usage, read, "a call that failed changes nothing");
     }
 
     #[test]

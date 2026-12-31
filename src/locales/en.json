@@ -3227,7 +3227,7 @@
   "chat.keepWarm.lastCost": "last ping read {tokens} for {cost}",
   "chat.keepWarm.stopped": "keep-warm stopped: {reason}",
   "chat.usage.captionMetered": "billed to your API key",
-  "chat.usage.captionEngine": "as reported by the provider",
+  "chat.usage.captionEstimate": "estimated from list prices",
   "chat.find.placeholder": "Find in this conversation",
   "chat.find.searching": "Searching…",
   "chat.find.position": "{index} of {count}",

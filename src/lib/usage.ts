@@ -140,5 +140,5 @@ export function usageChip(u: TaskUsage): string {
 export function costCaption(billing: "metered" | "subscription" | undefined): string {
   if (billing === "subscription") return t("chat.usage.captionSubscription");
   if (billing === "metered") return t("chat.usage.captionMetered");
-  return t("chat.usage.captionEngine");
+  return t("chat.usage.captionEstimate");
 }

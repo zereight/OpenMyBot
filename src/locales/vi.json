@@ -1722,7 +1722,6 @@
   "chat.keepWarm.lastCost": "lần ping gần nhất đã đọc {tokens} với chi phí {cost}",
   "chat.keepWarm.stopped": "đã dừng duy trì bộ nhớ đệm: {reason}",
   "chat.usage.captionMetered": "tính phí vào khóa API của bạn",
-  "chat.usage.captionEngine": "theo báo cáo của nhà cung cấp",
   "chat.find.placeholder": "Tìm trong cuộc trò chuyện này",
   "chat.find.searching": "Đang tìm kiếm…",
   "chat.find.position": "{index}/{count}",

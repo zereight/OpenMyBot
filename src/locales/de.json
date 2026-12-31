@@ -1194,7 +1194,6 @@
   "chat.usage.out": "{tokens} raus",
   "chat.usage.captionSubscription": "entspricht — über dein Abo, nicht berechnet",
   "chat.usage.captionMetered": "über deinen API-Schlüssel abgerechnet",
-  "chat.usage.captionEngine": "wie vom Anbieter gemeldet",
   "chat.find.placeholder": "In dieser Unterhaltung suchen",
   "chat.find.searching": "Suche…",
   "chat.find.position": "{index} von {count}",

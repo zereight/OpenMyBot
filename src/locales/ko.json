@@ -2352,7 +2352,7 @@
   "chat.keepWarm.lastCost": "마지막 핑에서 {tokens} 읽음, 비용 {cost}",
   "chat.keepWarm.stopped": "캐시 유지 중지됨: {reason}",
   "chat.usage.captionMetered": "내 API 키로 청구됨",
-  "chat.usage.captionEngine": "제공자가 보고한 값",
+  "chat.usage.captionEstimate": "정가 기준 추정치",
   "chat.find.placeholder": "이 대화에서 찾기",
   "chat.find.searching": "검색 중…",
   "chat.find.position": "{count}개 중 {index}번째",

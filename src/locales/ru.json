@@ -2213,7 +2213,6 @@
   "chat.keepWarm.lastCost": "последний пинг прочитал {tokens} за {cost}",
   "chat.keepWarm.stopped": "поддержание кэша остановлено: {reason}",
   "chat.usage.captionMetered": "списывается с вашего API-ключа",
-  "chat.usage.captionEngine": "по данным провайдера",
   "chat.find.placeholder": "Найти в этой беседе",
   "chat.find.searching": "Ищем…",
   "chat.find.position": "{index} из {count}",

@@ -1730,7 +1730,6 @@
   "chat.keepWarm.lastCost": "son ping {cost} karşılığında {tokens} okudu",
   "chat.keepWarm.stopped": "sıcak tutma durdu: {reason}",
   "chat.usage.captionMetered": "API anahtarınıza faturalandırılır",
-  "chat.usage.captionEngine": "sağlayıcı tarafından bildirildiği gibi",
   "chat.find.placeholder": "Bu sohbette bul",
   "chat.find.searching": "Aranıyor…",
   "chat.find.position": "{count} içinden {index}",

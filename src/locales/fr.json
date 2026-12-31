@@ -954,7 +954,6 @@
   "chat.usage.out": "{tokens} en sortie",
   "chat.usage.captionSubscription": "équivalent — compris dans votre abonnement, non facturé",
   "chat.usage.captionMetered": "facturé sur votre clé API",
-  "chat.usage.captionEngine": "tel que rapporté par le fournisseur",
   "chat.find.placeholder": "Rechercher dans cette conversation",
   "chat.find.searching": "Recherche…",
   "chat.find.position": "{index} sur {count}",

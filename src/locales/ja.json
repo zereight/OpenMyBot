@@ -3050,7 +3050,6 @@
   "chat.keepWarm.lastCost": "前回のpingで{tokens}を読み取り（{cost}）",
   "chat.keepWarm.stopped": "保温を停止しました：{reason}",
   "chat.usage.captionMetered": "API キーに請求されます",
-  "chat.usage.captionEngine": "プロバイダーの報告どおり",
   "chat.find.placeholder": "この会話内を検索",
   "chat.find.searching": "検索中…",
   "chat.find.position": "{count} 件中 {index} 件目",

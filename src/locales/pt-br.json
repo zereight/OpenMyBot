@@ -3002,7 +3002,7 @@
   "chat.keepWarm.lastCost": "último ping leu {tokens} por {cost}",
   "chat.keepWarm.stopped": "aquecimento do cache parado: {reason}",
   "chat.usage.captionMetered": "cobrado na sua chave de API",
-  "chat.usage.captionEngine": "segundo o provedor",
+  "chat.usage.captionEstimate": "estimado pelos preços de tabela",
   "chat.find.placeholder": "Buscar nesta conversa",
   "chat.find.searching": "Buscando…",
   "chat.find.position": "{index} de {count}",

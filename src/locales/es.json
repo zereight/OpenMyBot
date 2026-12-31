@@ -2018,7 +2018,6 @@
   "chat.keepWarm.lastCost": "el último ping leyó {tokens} por {cost}",
   "chat.keepWarm.stopped": "caché caliente detenida: {reason}",
   "chat.usage.captionMetered": "se cobra a tu clave de API",
-  "chat.usage.captionEngine": "según lo informa el proveedor",
   "chat.find.placeholder": "Buscar en esta conversación",
   "chat.find.searching": "Buscando…",
   "chat.find.position": "{index} de {count}",

@@ -130,7 +130,7 @@ describe("usage formatting", () => {
   it("captions cost by billing", () => {
     expect(costCaption("subscription")).toMatch(/not billed/);
     expect(costCaption("metered")).toMatch(/API key/);
-    expect(costCaption(undefined)).toMatch(/reported/);
+    expect(costCaption(undefined)).toMatch(/estimated/);
   });
 
   it("keeps aggregate token counters distinct from input-only chat chips", () => {

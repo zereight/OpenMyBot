@@ -2672,7 +2672,6 @@
   "chat.keepWarm.lastCost": "上次 ping 讀取了 {tokens}，費用 {cost}",
   "chat.keepWarm.stopped": "已停止保溫：{reason}",
   "chat.usage.captionMetered": "依你的 API 金鑰計費",
-  "chat.usage.captionEngine": "依供應商回報的數值",
   "chat.find.placeholder": "在這段對話中尋找",
   "chat.find.searching": "搜尋中…",
   "chat.find.position": "第 {index} 筆，共 {count} 筆",
