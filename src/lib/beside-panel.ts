@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 /** What sits beside the chat, besides the panels the store keeps: one at a time. */
-export type BesidePanelKind = "chat" | "changes";
+export type BesidePanelKind = "chat" | "changes" | "way";
 
 /** Per device, so it is still there after a restart. */
 export const BESIDE_PANEL_KEY = "omb-beside-panel";
@@ -9,7 +9,7 @@ export const BESIDE_PANEL_KEY = "omb-beside-panel";
 function remembered(): BesidePanelKind | null {
   try {
     const kept = localStorage.getItem(BESIDE_PANEL_KEY);
-    return kept === "chat" || kept === "changes" ? kept : null;
+    return kept === "chat" || kept === "changes" || kept === "way" ? kept : null;
   } catch {
     return null;
   }

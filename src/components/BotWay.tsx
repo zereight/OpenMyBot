@@ -1,15 +1,20 @@
 import { Ban, Check, Hand, RefreshCw, Workflow, type LucideIcon } from "lucide-react";
-import { useId, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
-import { formatTime } from "@/lib/clock-time";
 import { t } from "@/lib/i18n";
+import { showBesidePanel } from "@/lib/page-open";
+import { whenLabel } from "@/lib/schedule-label";
+import { SIDEBAR_INLINE, useMediaQuery } from "@/lib/use-media-query";
 import { wayLanes } from "@/lib/way-lanes";
-import { drawBotWay, useBotWay, type WayOfWorking, type WayRuleKind } from "@/state/bot-way";
+import { api } from "@/state/api";
 import { isNewChatThread } from "@/state/new-chat";
 import type { Bot } from "@/state/store";
 import { useStoreActions } from "@/state/store-select";
+import { BesidePanel } from "./BesidePanel";
 import { NavRow } from "./bot-panel/rows";
 import { SettingPopup } from "./bot-panel/SettingPopup";
+
+type WayRuleKind = "always" | "never" | "ask";
 
 const LANE_WIDTH = 14;
 const ARRIVES_Y = 9;
@@ -21,45 +26,99 @@ const RULES: Record<WayRuleKind, { icon: LucideIcon; tone: string }> = {
   ask: { icon: Hand, tone: "text-warning" },
 };
 
+interface Sourcing { /** The file a line comes from; empty for the instructions. */ file: string; text: string }
+
+export interface WayOfWorking {
+  who: string;
+  steps: { text: string; source: Sourcing }[];
+  /** `from` and `to` are places in `steps`; `to` is null where the work ends. */
+  jumps: { from: number; to: number | null; text: string; source: Sourcing }[];
+  rules: { kind: WayRuleKind; text: string; source: Sourcing }[];
+  /** The place in `steps` the conversation had reached. */
+  at: number | null;
+}
+
+/** The last drawing, which the server keeps. */
+export interface KeptWay {
+  way: WayOfWorking | null;
+  /** The conversation `way.at` is about. */
+  threadId?: string | null;
+  drawnAt?: number;
+  /** What it was drawn from is different by now. */
+  changed?: boolean;
+  drawing: boolean;
+  failed: boolean;
+}
+
+const LOOK_AGAIN_MS = 2_000;
+
+/** Opens beside the chat; over the page where there is no room for that. */
 export function BotWayRow({ bot }: { bot: Bot }) {
+  const { dispatch } = useStoreActions();
+  const fits = useMediaQuery(SIDEBAR_INLINE, false);
   const [open, setOpen] = useState(false);
   return (
     <>
-      <NavRow data-panel-row="way" icon={Workflow} title={t("botWay.title")} onClick={() => setOpen(true)} />
-      {open && <SettingPopup data-setting-popup="way" title={t("botWay.title")} grows onClose={() => setOpen(false)}><BotWay bot={bot} /></SettingPopup>}
+      <NavRow data-panel-row="way" icon={Workflow} title={t("botWay.title")} onClick={() => (fits ? showBesidePanel("way", dispatch) : setOpen(true))} />
+      {open && !fits && <SettingPopup data-setting-popup="way" title={t("botWay.title")} grows onClose={() => setOpen(false)}><BotWay bot={bot} /></SettingPopup>}
     </>
   );
 }
 
-/** A bot's way of working, drawn from its instructions when asked. */
+export function BotWayPanel({ bot }: { bot: Bot }) {
+  return (
+    <BesidePanel title={t("botWay.title")} note={bot.name} closeLabel={t("botWay.close")} data-way-panel="">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3"><BotWay key={bot.id} bot={bot} /></div>
+    </BesidePanel>
+  );
+}
+
+/** A bot's way of working, drawn from its instructions when asked. The server draws and keeps it, so it can be closed
+ * meanwhile. */
 export function BotWay({ bot }: { bot: Bot }) {
   const { flushBotPatches } = useStoreActions();
-  const state = useBotWay(bot.id);
-  const { way = null, asking = false, failed = false } = state ?? {};
-  const soul = bot.soul ?? "";
+  const [kept, setKept] = useState<KeptWay | null>(null);
+  const [unreachable, setUnreachable] = useState(false);
+  const soul = bot.soul ?? "", path = `/api/bots/${bot.id}/way-of-working`;
   const threadId = isNewChatThread(bot.threadId) ? null : bot.threadId;
+  const drawing = kept?.drawing === true;
+  const ask = useCallback(async (request: () => Promise<KeptWay>) => {
+    try {
+      setKept(await request());
+      setUnreachable(false);
+    } catch {
+      setUnreachable(true);
+    }
+  }, []);
+  useEffect(() => { void ask(() => api<KeptWay>(path)); }, [ask, path, soul]);
+  useEffect(() => {
+    if (!drawing) return;
+    const timer = setInterval(() => void ask(() => api<KeptWay>(path)), LOOK_AGAIN_MS);
+    return () => clearInterval(timer);
+  }, [ask, path, drawing]);
+  const way = kept?.way ?? null;
   if (!soul.trim() && !way) return <p className="px-1 text-[13px] leading-[18px] text-ink-secondary">{t("botWay.noInstructions", { name: bot.name })}</p>;
-  const draw = async () => {
+  const draw = () => ask(async () => {
     await flushBotPatches(bot.id);
-    await drawBotWay(bot.id, threadId, soul);
-  };
-  const drawnAt = way && state ? t(state.soul === soul ? "botWay.asOf" : "botWay.changed", { time: formatTime(state.drawnAt) }) : "";
-  const status = asking ? t("botWay.reading")
-    : failed ? <><span className="text-danger">{t("botWay.failed")}</span> {drawnAt}</>
+    return api<KeptWay>(path, { method: "POST", body: JSON.stringify(threadId ? { threadId } : {}) });
+  });
+  const drawnAt = way && kept?.drawnAt ? t(kept.changed ? "botWay.changed" : "botWay.asOf", { time: whenLabel(kept.drawnAt) }) : "";
+  const status = drawing ? t("botWay.reading")
+    : unreachable || kept?.failed ? <><span className="text-danger">{t("botWay.failed")}</span> {drawnAt}</>
     : drawnAt || t("botWay.hint");
   return (
     <div data-bot-way="" className="flex flex-col gap-3 text-[13px] leading-[18px]">
       <div className="flex items-center gap-3 px-1">
         <div className="grid min-w-0 flex-1 items-center text-ink-secondary [&>*]:[grid-area:1/1]">
-          <p aria-hidden="true" className="invisible">{t("botWay.hint")}</p>
-          <p aria-live="polite">{status}</p>
+          <p aria-hidden="true" className="invisible">{t("botWay.reading")}</p>
+          <p aria-live="polite">{kept || unreachable ? status : null}</p>
         </div>
-        <button type="button" className="ui-button ui-button-sm shrink-0" disabled={asking || !soul.trim()} aria-busy={asking} onClick={() => void draw()}>
-          <RefreshCw size={14} aria-hidden="true" className={cn(asking && "animate-spin motion-reduce:animate-none")} />
-          {t("botWay.draw")}
+        <button type="button" className="ui-button ui-button-sm shrink-0" disabled={drawing || !soul.trim()} aria-busy={drawing} onClick={() => void draw()}>
+          <RefreshCw size={14} aria-hidden="true" className={cn(drawing && "animate-spin motion-reduce:animate-none")} />
+          {t(way ? "botWay.redraw" : "botWay.draw")}
         </button>
       </div>
-      {way && <Way way={way} here={state?.threadId === threadId} />}
+      {way && <Way way={way} here={kept?.threadId === threadId} />}
     </div>
   );
 }
@@ -87,7 +146,7 @@ function Way({ way, here }: { way: WayOfWorking; here: boolean }) {
   );
 }
 
-function Steps({ way: { steps, jumps, working }, at }: { way: WayOfWorking; at: number | null }) {
+function Steps({ way: { steps, jumps }, at }: { way: WayOfWorking; at: number | null }) {
   const arcs = jumps.flatMap(({ from, to }) => (to === null ? [] : [{ from, to }]));
   const lanes = wayLanes(arcs);
   const laneCount = arcs.length ? Math.max(...lanes) + 1 : 0;
@@ -104,7 +163,7 @@ function Steps({ way: { steps, jumps, working }, at }: { way: WayOfWorking; at: 
             <div className={cn("min-w-0 flex-1", index < steps.length - 1 && "pb-2.5")}>
               <Sourced source={step.source} strong={current}>
                 {step.text}
-                {current && <span className="ms-2 inline-block rounded-full bg-accent/15 px-2 text-[12px] font-medium leading-[18px] text-accent-text">{t(working ? "botWay.now" : "botWay.reached")}</span>}
+                {current && <span className="ms-2 inline-block rounded-full bg-accent/15 px-2 text-[12px] font-medium leading-[18px] text-accent-text">{t("botWay.reached")}</span>}
               </Sourced>
               {jumps.filter((jump) => jump.from === index).map((jump, key) => (
                 <Sourced key={key} source={jump.source} quiet>{jump.to === null ? t("botWay.stop", { when: jump.text }) : t("botWay.jump", { when: jump.text, step: jump.to + 1 })}</Sourced>
@@ -126,7 +185,7 @@ function Steps({ way: { steps, jumps, working }, at }: { way: WayOfWorking; at: 
   );
 }
 
-function Sourced({ source, strong = false, quiet = false, children }: { source: string; strong?: boolean; quiet?: boolean; children: ReactNode }) {
+function Sourced({ source, strong = false, quiet = false, children }: { source: Sourcing; strong?: boolean; quiet?: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   return (
@@ -135,7 +194,10 @@ function Sourced({ source, strong = false, quiet = false, children }: { source: 
         className={cn("-mx-1.5 block w-[calc(100%+12px)] rounded-md px-1.5 py-[3px] text-start [overflow-wrap:anywhere] transition-colors duration-[120ms] hover:bg-ink/[0.06] active:bg-ink/[0.08] motion-reduce:transition-none", quiet ? "text-[12px] leading-4 text-ink-secondary" : "text-ink", strong && "font-medium")}>
         {children}
       </button>
-      <blockquote id={id} hidden={!open} dir="auto" aria-label={t("botWay.source")} className="my-1 rounded-md bg-ink/[0.05] px-2 py-1.5 text-[12px] leading-4 text-ink-secondary [overflow-wrap:anywhere]">{source}</blockquote>
+      <blockquote id={id} hidden={!open} dir="auto" aria-label={source.file || t("botWay.source")} className="my-1 rounded-md bg-ink/[0.05] px-2 py-1.5 text-[12px] leading-4 text-ink-secondary [overflow-wrap:anywhere]">
+        {source.file && <span className="block font-medium">{source.file}</span>}
+        {source.text}
+      </blockquote>
     </>
   );
 }

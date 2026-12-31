@@ -259,14 +259,17 @@ element's job and never a pixel value:
   that out with this computer's own voice. Nothing is added to the chat, and it
   stops when the chat is left. With a voice service the speaker reads the reply
   itself.
-- **A bot's way of working is drawn beside its instructions.** Way of working,
-  in the bot panel under Instructions (Advanced: in the same section), opens a
-  pop-up that draws who the bot is, the steps it works in with the jumps between
-  them, its rules, and where this chat is in the steps. Only its Draw button
-  asks an AI, and what is above the drawing holds still when it comes. Every
-  step and rule opens the line of the instructions it comes from; one with no
-  such line is not drawn, and instructions with no order show their rules
-  alone. It is a picture to read: changes are made in the instructions.
+- **A bot's way of working is drawn beside its chat.** Way of working, in the
+  bot panel under Instructions (Advanced: in the same section), opens in the
+  side chat's place (a pop-up in a narrow window) and draws who the bot is, the
+  steps it works in with the jumps between them, its rules, and where this chat
+  had got in the steps. It is drawn from the instructions, the skills they name
+  and the notes these lead to. Only its Draw button asks an AI. The drawing is
+  made behind the app, so the person works on or closes it meanwhile, and it
+  stays, through restarts too, until drawn again; when what it came from
+  changed, it says so. What is above the drawing holds still when it comes.
+  Every step and rule opens the line it comes from; one with no such line is not
+  drawn, and a bot with no order anywhere shows its rules alone. It is a picture to read: changes are made in the instructions.
 - **Simple's bot panel never moves the sidebar.** Opening or closing it leaves
   the sidebar's width and its pinned bots exactly as they were. The chat makes
   the room; under 970px, where the chat would get less than 320px beside the

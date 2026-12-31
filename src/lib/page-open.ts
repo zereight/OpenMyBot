@@ -86,7 +86,7 @@ const SIDE_PANELS = ["toggleComputer", "toggleSettings", "toggleInspector", "tog
 
 type SidePanelDispatch = (action: { type: (typeof SIDE_PANELS)[number]; open: false }) => void;
 
-/** Closes every panel on the chat's right side (Computer, bot settings, inspector, activity, notifications, inbox, side chat, changed files), so a
+/** Closes every panel on the chat's right side (Computer, bot settings, inspector, activity, notifications, inbox, side chat, changed files, way of working), so a
  * preview can take that side: the one rule every preview shares. */
 export function closeSidePanels(dispatch: SidePanelDispatch): void {
   for (const type of SIDE_PANELS) dispatch({ type, open: false });
@@ -94,7 +94,7 @@ export function closeSidePanels(dispatch: SidePanelDispatch): void {
   setBesidePanel(null);
 }
 
-/** Opens the side chat or the changed files beside the open conversation, in place of any other panel on that side. */
+/** Opens the side chat, the changed files or the way of working beside the open conversation, in place of any other panel on that side. */
 export function showBesidePanel(kind: BesidePanelKind, dispatch: (action: Parameters<SidePanelDispatch>[0] | { type: "closeForkPanel" }) => void): void {
   closeSidePanels(dispatch);
   dispatch({ type: "closeForkPanel" });

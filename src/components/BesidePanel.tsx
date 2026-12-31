@@ -9,7 +9,7 @@ import { useStoreSelector } from "@/state/store-select";
 import { useSidePanelLeave } from "./bot-panel/side-panel";
 import { PANEL_MIN_WIDTH, useComputerPanelResize } from "./computer-panel-resize";
 
-/** The frame of the side chat and of the changed files. One panel has that side at a time: this one gives way when
+/** The frame of the side chat, the changed files and the way of working. One panel has that side at a time: this one gives way when
  * another opens. */
 export function BesidePanel({ title, note, actions, closeLabel, onClosed, children, ...rest }: Omit<HTMLAttributes<HTMLElement>, "title"> & {
   title: string;
