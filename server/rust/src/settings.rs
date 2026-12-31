@@ -201,6 +201,7 @@ fn patch(data: &Path, body: &Value) -> Result<Map<String, Value>, Refusal> {
             "computerName" => checked(section, Kind::Trimmed(0, 63), value)?,
             "pinnedSkills" => checked(section, Kind::Pins, value)?,
             "defaultModelSelection" => model(data, value)?,
+            "automaticRecovery" => recovery(data, value)?,
             _ if MEMBERS.iter().any(|member| member.0 == section) => {
                 let members = value
                     .as_object()
@@ -249,6 +250,34 @@ fn model(data: &Path, value: &Value) -> Result<Value, Refusal> {
         return Err((StatusCode::NOT_IMPLEMENTED, why.into()));
     }
     Ok(kept.into())
+}
+
+/// The backup model, which stays saved while it is switched off.
+fn recovery(data: &Path, value: &Value) -> Result<Value, Refusal> {
+    let at = "automaticRecovery";
+    let enabled = checked(&format!("{at}.enabled"), Kind::Switch, &value["enabled"])?;
+    let Some(backup) = value.get("backup") else {
+        return match enabled == true {
+            true => Err(wrong(format!("{at}.backup must name a model"))),
+            false => Ok(json!({ "enabled": enabled })),
+        };
+    };
+    let word = |name: &str, most: usize| {
+        checked(
+            &format!("{at}.backup.{name}"),
+            Kind::Trimmed(1, most),
+            &backup[name],
+        )
+    };
+    let (engine, model) = (word("instanceId", 200)?, word("model", 500)?);
+    if !model.as_str().is_some_and(|model| model.contains('/')) {
+        return Err(wrong(format!("{at}.backup.model must be provider/model")));
+    }
+    if !pi_app::is_pi(data, engine.as_str().unwrap_or_default()) {
+        let why = "a backup that is not Pi's is not ported to omb-server";
+        return Err((StatusCode::NOT_IMPLEMENTED, why.into()));
+    }
+    Ok(json!({ "enabled": enabled, "backup": { "instanceId": engine, "model": model } }))
 }
 
 /// `defaultBotThreads`: one for each 2 GB of memory, from 3 to 16.

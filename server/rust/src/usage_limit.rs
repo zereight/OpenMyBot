@@ -69,17 +69,26 @@ fn span(said: &str) -> f64 {
     }
 }
 
+/// The longest wait the words, in lower case, ask for.
+fn longest(why: &str) -> f64 {
+    let spans = LEADS.iter().flat_map(|lead| {
+        why.match_indices(lead)
+            .map(|(at, lead)| span(&why[at + lead.len()..]))
+    });
+    spans.fold(0.0, f64::max)
+}
+
+pub(crate) fn names_a_time(why: &str) -> bool {
+    longest(why) > 0.0
+}
+
 /// When the limit that refused a turn resets, if its words tell. One that is over within a minute is no usage limit.
 pub fn resets_at(why: &str, now: i64) -> Option<i64> {
     let why = why.to_ascii_lowercase();
     if !NAMES.iter().any(|name| why.contains(name)) {
         return None;
     }
-    let spans = LEADS.iter().flat_map(|lead| {
-        why.match_indices(lead)
-            .map(|(at, lead)| span(&why[at + lead.len()..]))
-    });
-    let longest = spans.fold(0.0, f64::max);
+    let longest = longest(&why);
     (MINUTE..=LONGEST)
         .contains(&longest)
         .then_some(now + longest as i64)

@@ -7,6 +7,7 @@ mod apps;
 mod asides;
 mod attachments;
 mod automations;
+mod backup;
 mod board;
 mod bot_edit;
 mod browser;
@@ -250,6 +251,7 @@ fn server(arguments: &Arguments) -> Result<Arc<Server>, String> {
         goals: Goals::default(),
         sides: Sides::default(),
         ways: Ways::default(),
+        backups: Default::default(),
         voice: Default::default(),
         media: Default::default(),
         memory: Memory::default(),

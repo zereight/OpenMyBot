@@ -63,27 +63,23 @@ beforeEach(() => {
 });
 
 describe("AutomaticRecoverySettings", () => {
-  it("starts off with one short line and no Save; Learn more explains scope, no replay, provider charges and a bot's own backups", () => {
+  it("starts off with one short line and no Save; Learn more explains no replay, the way back and provider charges", () => {
     const view = render();
     expect(view.toggle.props.checked).toBe(false);
     // Off, the provider and model rows are not shown, and there is no Save: it saves as you go.
     expect(view.engine).toBeUndefined();
     expect(view.model).toBeUndefined();
     expect(view.save).toBeUndefined();
-    expect(view.html).toContain("If a provider fails before it starts, try a backup once.");
+    expect(view.html).toContain("When a model reaches its usage limit or is signed out, your backup carries on.");
     expect(view.html).toContain("Learn more");
-    expect(view.html).not.toContain("Channels are not included");
+    expect(view.html).not.toContain("can incur charges");
     expect(view.html).toContain('aria-describedby="automatic-recovery-help"');
     // Learn more (the fourth piece of state) opens the rest under the row.
     fixture.values[3] = true;
     const more = render().html;
-    expect(more).toContain("If an ACP model provider (such as Qwen or OpenCode) fails before starting, try a backup once. Work that may have already run is not replayed.");
-    expect(more).toContain("direct bot threads, including Chief and work handed on");
-    expect(more).toContain("Channels are not included");
-    expect(more).toContain("Only this thread switches; bot defaults stay unchanged.");
-    expect(more).toContain("Permissions stay unchanged; some provider switches need confirmation.");
+    expect(more).toContain("If work had already begun it is not repeated");
+    expect(more).toContain("keeps its own model and goes back to it");
     expect(more).toContain("can incur charges from its provider");
-    expect(more).toContain("Bots with backups of their own (Model → Backup models for this bot) use those instead, whether or not this is on.");
   });
 
   it("saves as soon as a ready backup is chosen, keeps the draft through broadcasts and a failed save, and saves once at a time", async () => {

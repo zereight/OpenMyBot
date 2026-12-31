@@ -58,13 +58,12 @@ export function AutomaticRecoverySettings() {
   return (
     <SettingsRows selectWidth={200}>
       <SettingRow title={t("settings.recovery.enable")}
-        subtitle={<span id="automatic-recovery-help">{t("settings.recovery.short")}{" "}<LearnMore onClick={() => setMore((open) => !open)} /></span>}
+        subtitle={<span id="automatic-recovery-help">{t("settings.recovery.when")}{" "}<LearnMore onClick={() => setMore((open) => !open)} /></span>}
         message={more || (!value.enabled && error) ? <span data-recovery-more="" className="flex flex-col gap-1">
           {more && <>
-            <span id="automatic-recovery-scope">{t("settings.recovery.help")}</span>
-            <span>{t("settings.recovery.scopeHanded")}</span>
-            <span id="automatic-recovery-own">{t("settings.recovery.ownBackups")}</span>
-            <span>{t("settings.recovery.charges")}</span>
+            <span id="automatic-recovery-scope">{t("settings.recovery.begun")}</span>
+            <span>{t("settings.recovery.back")}</span>
+            <span>{t("settings.recovery.cost")}</span>
           </>}
           {!value.enabled && error && <span role="alert" className="text-danger">{error}</span>}
         </span> : undefined}>

@@ -23,6 +23,7 @@ use crate::agents;
 use crate::apps::{self, Apps};
 use crate::asides::Sides;
 use crate::automations::{self, Runs};
+use crate::backup::Backups;
 use crate::board::Board;
 use crate::bot_edit;
 use crate::browser::{self, Browser};
@@ -93,6 +94,7 @@ pub struct Server {
     pub goals: Goals,
     pub sides: Sides,
     pub ways: Ways,
+    pub backups: Backups,
     pub voice: Voice,
     pub media: Links,
     pub memory: Memory,
@@ -976,6 +978,9 @@ impl Server {
         let refused = |(status, why)| Refused::Asked(status, why);
         pi_app::told(&self.data, &self.browser).map_err(refused)?;
         settings::save(&self.data, body).map_err(refused)?;
+        if body.get("automaticRecovery").is_some() {
+            self.backups.forget();
+        }
         let told = pi_app::told(&self.data, &self.browser).map_err(refused)?;
         let mut event = json!({ "kind": "config" });
         let members = event.as_object_mut().expect("it was just made");
