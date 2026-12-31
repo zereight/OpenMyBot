@@ -50,6 +50,7 @@ mod passed_files;
 mod peer;
 mod pi_app;
 mod pi_models;
+mod preflight;
 mod programs;
 mod progress;
 mod prompt;
@@ -252,6 +253,7 @@ fn server(arguments: &Arguments) -> Result<Arc<Server>, String> {
         sides: Sides::default(),
         ways: Ways::default(),
         backups: Default::default(),
+        preflight: Default::default(),
         voice: Default::default(),
         media: Default::default(),
         memory: Memory::default(),
