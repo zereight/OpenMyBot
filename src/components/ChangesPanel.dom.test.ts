@@ -10,6 +10,7 @@ vi.mock("./BesidePanel", () => ({ BesidePanel: ({ note, actions, children }: { n
 import { ChangesPanel, patchLines } from "./ChangesPanel";
 import { getDraft, setDraft } from "@/lib/drafts";
 import type { Bot } from "@/state/store";
+import { speaker } from "@/lib/tts";
 
 let host: HTMLDivElement;
 let root: Root;
@@ -80,4 +81,39 @@ it("keeps lines that look like a patch's own marks, and drops its notes", () => 
     { kind: "hunk", text: "1" }, { kind: "removed", text: "-- old" }, { kind: "added", text: "++ new" },
   ]);
   expect(patchLines("Binary files a/x and b/x differ\n")).toEqual([]);
+});
+
+it("tells a file's change out loud when asked, once, and stops the request with the voice", async () => {
+  const said: { text: string; lang: string; onstart?: () => void; onend?: () => void }[] = [];
+  vi.stubGlobal("SpeechSynthesisUtterance", class { lang = ""; constructor(public text: string) {} });
+  vi.stubGlobal("speechSynthesis", { cancel: vi.fn(), getVoices: () => [], speak: (one: (typeof said)[number]) => { said.push(one); one.onstart?.(); } });
+  api.mockResolvedValueOnce({ repos: [repo], checkouts: 1 });
+  show("t9");
+  await vi.waitFor(() => expect(host.textContent).toContain("a.ts"));
+  let asked: AbortSignal | undefined;
+  api.mockImplementationOnce((_path: string, init: { signal: AbortSignal }) => new Promise((_resolve, reject) => { asked = init.signal; asked.addEventListener("abort", () => reject(new Error("stopped"))); }));
+  press("Explain a.ts out loud");
+  press("Stop explaining a.ts");
+  expect(asked!.aborted).toBe(true);
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(host.querySelector("[data-explained]")).toBeNull();
+  api.mockRejectedValueOnce(new Error("down"));
+  press("Explain a.ts out loud");
+  await vi.waitFor(() => expect(host.querySelector("[data-explained][role=alert]")).not.toBeNull());
+  expect(speaker.state.status).toBe("idle");
+  api.mockResolvedValueOnce({ text: "It **waits** longer now." });
+  press("Explain a.ts out loud");
+  await vi.waitFor(() => expect(said).toHaveLength(1));
+  expect(said[0]).toMatchObject({ text: "It waits longer now.", lang: "en" });
+  expect(host.querySelector("[data-explained]")!.textContent).toBe("It waits longer now.");
+  const [path, init] = api.mock.calls.at(-1)!;
+  expect([path, JSON.parse(init.body)]).toEqual(["/api/explain-change", { botId: "bot", threadId: "t9", repo: "/w/app", path: "src/a.ts", language: "en" }]);
+  const calls = api.mock.calls.length;
+  press("Stop explaining a.ts");
+  press("Explain a.ts out loud");
+  await vi.waitFor(() => expect(said).toHaveLength(2));
+  expect(api).toHaveBeenCalledTimes(calls);
+  show("t10");
+  expect(speaker.state.status).toBe("idle");
+  vi.unstubAllGlobals();
 });

@@ -53,7 +53,9 @@ use crate::stored::Text;
 use crate::tidy::Tidying;
 use crate::turns::Turns;
 use crate::waits::Waits;
+use crate::way::Ways;
 use crate::webhooks::{Webhook, Webhooks};
+use crate::work::Work;
 
 const DEFAULT_PAGE: usize = 50;
 const PAGE_MAX: f64 = 200.0;
@@ -86,9 +88,11 @@ pub struct Server {
     pub webhooks: Webhooks,
     pub goals: Goals,
     pub sides: Sides,
+    pub ways: Ways,
     pub media: Links,
     pub memory: Memory,
     pub board: Board,
+    pub work: Work,
     pub port: u16,
 }
 
@@ -253,6 +257,7 @@ impl Server {
             let own_files = match &route {
                 Route::Memory(_, look) => *look != Look::Capacity,
                 Route::Changes(_) | Route::ChangedFile(_) => true,
+                Route::Way(_) | Route::Work => true,
                 Route::Learned | Route::McpServers | Route::Prompt(_) => true,
                 _ => false,
             };
@@ -302,9 +307,11 @@ impl Server {
             Route::Bot(id) => self.bot(id, &asked),
             Route::Messages(thread) => self.thread_messages(thread, &asked),
             Route::Changes(thread) => self.changes(thread),
+            Route::Way(bot) => self.way_of_working(bot),
             Route::ChangedFile(thread) => {
                 self.changed_file(thread, asked.raw("repo"), asked.raw("path"))
             }
+            Route::Work => self.work(asked.raw("repo")),
             Route::Picture(thread, id) => self.picture(thread, id),
             Route::Output(thread, id) => self.output(thread, id),
             Route::Page(thread, id) => {
@@ -493,6 +500,8 @@ impl Server {
             Change::Fork(..)
             | Change::SideQuestion
             | Change::Progress
+            | Change::Explain
+            | Change::TellReply
             | Change::Way(_)
             | Change::OrderBots
             | Change::OrderSections
@@ -504,7 +513,9 @@ impl Server {
             Change::Fork(bot, thread) => return self.fork(bot, thread, body),
             Change::SideQuestion => return self.side_question(body),
             Change::Progress => return self.progress(body),
-            Change::Way(bot) => return self.way_of_working(bot, body),
+            Change::Explain => return self.explain_change(body),
+            Change::TellReply => return self.explain_reply(body),
+            Change::Way(bot) => return self.draw_way(bot, body),
             Change::SuggestReply => return self.suggest_reply(body),
             Change::RefreshModels(id) => {
                 if !pi_app::is_pi(&self.data, id) {
@@ -619,6 +630,8 @@ impl Server {
             | Change::Fork(..)
             | Change::SideQuestion
             | Change::Progress
+            | Change::Explain
+            | Change::TellReply
             | Change::Way(_)
             | Change::SuggestReply
             | Change::RefreshModels(_)
@@ -1890,6 +1903,8 @@ enum Change {
     Fork(String, String),
     SideQuestion,
     Progress,
+    Explain,
+    TellReply,
     Way(String),
     SuggestReply,
     RefreshModels(String),
@@ -1943,6 +1958,8 @@ impl Change {
             }
             ("POST", ["side-question"]) => return Some(Self::SideQuestion),
             ("POST", ["side-question", "progress"]) => return Some(Self::Progress),
+            ("POST", ["explain-change"]) => return Some(Self::Explain),
+            ("POST", ["explain-reply"]) => return Some(Self::TellReply),
             ("POST", ["bots", bot, "way-of-working"]) => return word(bot).map(Self::Way),
             ("DELETE", ["side-question", id]) => return word(id).map(Self::DropSide),
             ("PUT", ["bots", "order"]) => return Some(Self::OrderBots),
@@ -2232,7 +2249,10 @@ enum Route {
     Messages(String),
     /// What the conversation's checkouts changed, and one file's patch.
     Changes(String),
+    Way(String),
     ChangedFile(String),
+    /// The repositories conversations worked in, or one's branches.
+    Work,
     Picture(String, String),
     Output(String, String),
     Notifications,
@@ -2340,6 +2360,7 @@ impl Route {
             "/api/org-library/skills" => return Some(Self::OrganizationSkills),
             "/api/skills-library" => return Some(Self::Library),
             "/api/profile/learned" => return Some(Self::Learned),
+            "/api/work" => return Some(Self::Work),
             _ => {}
         }
         if let Some(id) = path.strip_prefix("/api/bots/") {
@@ -2357,6 +2378,9 @@ impl Route {
             }
             if let Some(id) = id.strip_suffix("/frequent-skills") {
                 return word(id).map(Self::FrequentSkills);
+            }
+            if let Some(id) = id.strip_suffix("/way-of-working") {
+                return word(id).map(Self::Way);
             }
             if let Some((id, rest)) = id.split_once("/memory") {
                 let look = match rest {

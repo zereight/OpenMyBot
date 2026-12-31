@@ -22,6 +22,8 @@ interface SpeakOptions {
   botId?: string;
   messageId?: string;
   playbackRate?: number;
+  /** Speaks with this device's own voice for that language, whatever voice service is set up. */
+  onDevice?: { lang: string };
   /** A stream not yet ended has played every block pushed so far. */
   onDrained?: () => void;
 }
@@ -139,6 +141,20 @@ export class Speaker {
     await stream.end();
   }
 
+  /** Reads out what `write` makes; stopping meanwhile ends its request. Rejects when `write` fails, unless it was stopped. */
+  async speakOnDevice(write: (signal: AbortSignal) => Promise<string>, lang: string, messageId: string): Promise<void> {
+    const stream = this.begin({ messageId, onDevice: { lang } });
+    const { signal } = this.request!;
+    try {
+      stream.push(await write(signal));
+    } catch (error) {
+      if (signal.aborted) return;
+      stream.cancel();
+      throw error;
+    }
+    await stream.end();
+  }
+
   begin(opts: SpeakOptions = {}): SpeechStream {
     recordSpeakEnter(opts.messageId);
     this.stop();
@@ -148,7 +164,7 @@ export class Speaker {
     const live = () => this.token === mine && !controller.signal.aborted;
 
     this.set({ status: "preparing", botId: opts.botId, messageId: opts.messageId });
-    return localSystemVoiceActive()
+    return opts.onDevice || localSystemVoiceActive()
       ? this.localStream(opts, live, controller)
       : this.networkStream(opts, live, controller);
   }
@@ -336,6 +352,7 @@ export class Speaker {
     const synth = window.speechSynthesis;
     const utterance = new window.SpeechSynthesisUtterance(value);
     utterance.rate = opts.playbackRate ?? 1;
+    if (opts.onDevice) utterance.lang = opts.onDevice.lang;
     const selected = resolveLocalSystemVoice(remoteSystemVoice(opts.botId));
     if (selected) utterance.voice = selected;
     this.localUtterance = utterance;

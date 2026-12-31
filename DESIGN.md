@@ -249,17 +249,27 @@ element's job and never a pixel value:
   brought and says it is merged. A file opens its lines below it, coloured by
   its language as a code block is; a file no grammar fits stays plain. It is read
   when it opens and when Read again is pressed, never by itself, and asks no
-  AI. Ask for a pull request writes the request in the message box and the
-  person sends it: the bot commits and pushes by its own rules, the app never
-  does.
-- **A bot's way of working is drawn beside its instructions.** Way of working,
-  in the bot panel under Instructions (Advanced: in the same section), opens a
-  pop-up that draws who the bot is, the steps it works in with the jumps between
-  them, its rules, and where this chat is in the steps. Only its Draw button
-  asks an AI, and what is above the drawing holds still when it comes. Every
-  step and rule opens the line of the instructions it comes from; one with no
-  such line is not drawn, and instructions with no order show their rules
-  alone. It is a picture to read: changes are made in the instructions.
+  AI. A file's speaker is the one exception: pressed, it has AI tell from the
+  file's commits, its lines and this chat what changed and why, shows that under
+  the file and reads it out with this computer's own voice. Ask for a pull
+  request writes the request in the message box and the person sends it: the bot
+  commits and pushes by its own rules, the app never does.
+- **A reply's speaker explains it.** With no voice service set up, the speaker
+  under a bot's reply has AI put the reply in easier words when pressed and reads
+  that out with this computer's own voice. Nothing is added to the chat, and it
+  stops when the chat is left. With a voice service the speaker reads the reply
+  itself.
+- **A bot's way of working is drawn beside its chat.** Way of working, in the
+  bot panel under Instructions (Advanced: in the same section), opens in the
+  side chat's place (a pop-up in a narrow window) and draws who the bot is, the
+  steps it works in with the jumps between them, its rules, and where this chat
+  had got in the steps. It is drawn from the instructions, the skills they name
+  and the notes these lead to. Only its Draw button asks an AI. The drawing is
+  made behind the app, so the person works on or closes it meanwhile, and it
+  stays, through restarts too, until drawn again; when what it came from
+  changed, it says so. What is above the drawing holds still when it comes.
+  Every step and rule opens the line it comes from; one with no such line is not
+  drawn, and a bot with no order anywhere shows its rules alone. It is a picture to read: changes are made in the instructions.
 - **Simple's bot panel never moves the sidebar.** Opening or closing it leaves
   the sidebar's width and its pinned bots exactly as they were. The chat makes
   the room; under 970px, where the chat would get less than 320px beside the

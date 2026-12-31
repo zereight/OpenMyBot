@@ -20,17 +20,19 @@ use crate::reply::{self, Reply};
 use crate::routes::{Refused, Server, missing};
 use crate::{admission, programs};
 
-const WAIT: Duration = Duration::from_secs(20);
+pub(crate) const WAIT: Duration = Duration::from_secs(20);
 const DEPTH: usize = 2;
 const FOLDERS_MAX: usize = 2_000;
 const REPOS_MAX: usize = 12;
 const RELEASES_MAX: &str = "--count=8";
 const FILES_MAX: usize = 300;
-const LIST_BYTES: u64 = 4 * 1024 * 1024;
+pub(crate) const LIST_BYTES: u64 = 4 * 1024 * 1024;
 const PATCH_BYTES: u64 = 100 * 1024;
+const COMMITS_MAX: &str = "--max-count=20";
+const COMMITS_BYTES: u64 = 8 * 1024;
 const COUNTED_BYTES: u64 = 1024 * 1024;
 const NOT_LOOKED_IN: [&str; 6] = ["node_modules", "target", "dist", "build", "vendor", "venv"];
-const DIFF: [&str; 6] = [
+pub(crate) const DIFF: [&str; 6] = [
     "diff",
     "--no-ext-diff",
     "--no-textconv",
@@ -40,7 +42,7 @@ const DIFF: [&str; 6] = [
 ];
 
 /// A worktree's and a submodule's `.git` is a file.
-fn is_checkout(folder: &Path) -> bool {
+pub(crate) fn is_checkout(folder: &Path) -> bool {
     fs::symlink_metadata(folder.join(".git")).is_ok_and(|git| git.is_dir() || git.is_file())
 }
 
@@ -96,7 +98,7 @@ fn is_branch_worktree(folder: &Path) -> bool {
 }
 
 /// The full paths a tool call's input names.
-fn paths_in(input: &str, home: &Path) -> Vec<PathBuf> {
+pub(crate) fn paths_in(input: &str, home: &Path) -> Vec<PathBuf> {
     let ends = |c: char| c.is_whitespace() || "'\"\\;:,)(|&<>`$*{}".contains(c);
     let mut paths = Vec::new();
     let mut last = 0;
@@ -147,19 +149,22 @@ fn named_worktrees(messages: &[Value], home: &Path, others: &Path) -> Vec<PathBu
     named.into_iter().map(|named| named.0).collect()
 }
 
-struct Git<'a> {
+pub(crate) struct Git<'a> {
     repo: &'a Path,
     /// Set over what the repository says.
     config: Vec<(String, &'static str)>,
     until: Instant,
+    /// Where what git makes goes instead of the repository, and the repository's own objects.
+    pub(crate) scratch: Option<(PathBuf, PathBuf)>,
 }
 
 impl<'a> Git<'a> {
-    fn open(repo: &'a Path, until: Instant) -> Result<Self, String> {
+    pub(crate) fn open(repo: &'a Path, until: Instant) -> Result<Self, String> {
         let mut git = Self {
             repo,
             config: vec![("core.fsmonitor".into(), "false")],
             until,
+            scratch: None,
         };
         let asked = [
             "config",
@@ -167,7 +172,7 @@ impl<'a> Git<'a> {
             "--name-only",
             "-z",
             "--get-regexp",
-            r"^filter\.",
+            r"^(filter|merge)\..*\.",
         ];
         let (told, _) = git.run(&asked, LIST_BYTES, &[0, 1])?;
         let told = String::from_utf8_lossy(&told).into_owned();
@@ -175,19 +180,28 @@ impl<'a> Git<'a> {
         let own = words
             .chunks_exact(2)
             .filter(|pair| !["system", "global"].contains(&pair[0]));
-        let filters: BTreeSet<&str> = own
+        let drivers: BTreeSet<&str> = own
             .filter_map(|pair| Some(pair[1].rsplit_once('.')?.0))
             .collect();
-        for filter in filters {
-            for (key, value) in [("clean", ""), ("process", ""), ("required", "false")] {
-                git.config.push((format!("{filter}.{key}"), value));
+        for driver in drivers {
+            let set: &[_] = match driver.starts_with("merge.") {
+                true => &[("driver", "git merge-file -q %A %O %B")],
+                false => &[("clean", ""), ("process", ""), ("required", "false")],
+            };
+            for (key, value) in set {
+                git.config.push((format!("{driver}.{key}"), value));
             }
         }
         Ok(git)
     }
 
     /// What git says, at most `most` bytes of it, and whether that is all.
-    fn run(&self, args: &[&str], most: u64, fine: &[i32]) -> Result<(Vec<u8>, bool), String> {
+    pub(crate) fn run(
+        &self,
+        args: &[&str],
+        most: u64,
+        fine: &[i32],
+    ) -> Result<(Vec<u8>, bool), String> {
         let failed = |why: &str| format!("git {}: {why}", args[0]);
         let mut command = Command::new("git");
         for (name, _) in std::env::vars_os() {
@@ -212,6 +226,11 @@ impl<'a> Git<'a> {
             command
                 .env(format!("GIT_CONFIG_KEY_{at}"), key)
                 .env(format!("GIT_CONFIG_VALUE_{at}"), value);
+        }
+        if let Some((scratch, objects)) = &self.scratch {
+            command
+                .env("GIT_OBJECT_DIRECTORY", scratch)
+                .env("GIT_ALTERNATE_OBJECT_DIRECTORIES", objects);
         }
         let mut child = command.spawn().map_err(|why| failed(&why.to_string()))?;
         let out = child.stdout.take().expect("its output is piped");
@@ -239,18 +258,21 @@ impl<'a> Git<'a> {
         Ok((said, !cut))
     }
 
-    fn line(&self, args: &[&str]) -> Option<String> {
+    pub(crate) fn line(&self, args: &[&str]) -> Option<String> {
         let (said, _) = self.run(args, LIST_BYTES, &[0]).ok()?;
         let said = String::from_utf8_lossy(&said).trim().to_owned();
         (!said.is_empty()).then_some(said)
     }
 
-    fn base(&self) -> Result<Base, String> {
+    /// The names the remote's main branch may have, the likeliest first.
+    pub(crate) fn mains(&self) -> impl Iterator<Item = String> {
         let head = ["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"];
-        let mains = self.line(&head).into_iter();
-        let main = mains
-            .chain(["origin/main".into(), "origin/master".into()])
-            .find(|name| self.line(&["merge-base", name, "HEAD"]).is_some());
+        let told = self.line(&head).into_iter();
+        told.chain(["origin/main".into(), "origin/master".into()])
+    }
+
+    /// The remote's latest release branches.
+    pub(crate) fn releases(&self) -> Vec<String> {
         let releases = [
             "for-each-ref",
             "--sort=-committerdate",
@@ -259,7 +281,14 @@ impl<'a> Git<'a> {
             "refs/remotes/origin/release/",
         ];
         let releases = self.line(&releases).unwrap_or_default();
-        let names = main.into_iter().chain(releases.lines().map(str::to_owned));
+        releases.lines().map(str::to_owned).collect()
+    }
+
+    fn base(&self) -> Result<Base, String> {
+        let main = self
+            .mains()
+            .find(|name| self.line(&["merge-base", name, "HEAD"]).is_some());
+        let names = main.into_iter().chain(self.releases());
         let names: Vec<(usize, String)> = names
             .filter_map(|name| Some((self.count(&name)?, name)))
             .collect();
@@ -416,6 +445,53 @@ impl<'a> Git<'a> {
         };
         Ok((String::from_utf8_lossy(&said).into_owned(), whole))
     }
+
+    fn history(&self, path: &str) -> Result<FileHistory, String> {
+        let (patch, whole) = self.patch(path)?;
+        let base = self.base()?;
+        let commits = match base.against {
+            None => String::new(),
+            Some(_) => {
+                let since = format!("{}..HEAD", base.commit);
+                // A repository can name a program of its own to check signatures with.
+                let asked = [
+                    "log",
+                    "--no-show-signature",
+                    "--no-merges",
+                    COMMITS_MAX,
+                    "--format=%ad %s%n%b",
+                    "--date=short",
+                    &since,
+                    "--",
+                    path,
+                ];
+                let (said, _) = self.run(&asked, COMMITS_BYTES, &[0])?;
+                String::from_utf8_lossy(&said).trim().to_owned()
+            }
+        };
+        let since = [&DIFF[..], &["--name-only", "HEAD", "--", path]].concat();
+        let has_head = self
+            .line(&["rev-parse", "-q", "--verify", "HEAD"])
+            .is_some();
+        let new = !self.untracked(Some(path))?.is_empty();
+        let uncommitted = !has_head || new || !self.run(&since, LIST_BYTES, &[0])?.0.is_empty();
+        Ok(FileHistory {
+            commits,
+            patch,
+            whole,
+            uncommitted,
+        })
+    }
+}
+
+/// How one file came to differ from the branch its checkout left.
+pub(crate) struct FileHistory {
+    /// The newest first; empty when none touched it.
+    pub commits: String,
+    pub patch: String,
+    /// `patch` is all of it.
+    pub whole: bool,
+    pub uncommitted: bool,
 }
 
 /// What a checkout is compared with: where it left the remote's main branch, or the release branch it is nearer to, else
@@ -539,18 +615,40 @@ impl Server {
         repo: Option<String>,
         path: Option<String>,
     ) -> Result<Reply, Refused> {
-        let (_, found) = self.checkouts_of(thread)?;
-        let repo = found
-            .iter()
-            .find(|known| repo.as_deref().is_some_and(|repo| **known == *repo))
-            .ok_or_else(|| missing("this conversation has no such checkout"))?;
-        let path = path.filter(|path| !path.is_empty());
-        let path = path.ok_or_else(|| missing("no such file"))?;
-        let held = Held::read(&self.data).map_err(|why| unread(why.to_string()))?;
-        let git = Git::open(repo, Instant::now() + WAIT);
-        let (patch, whole) = git.and_then(|git| git.patch(&path)).map_err(unread)?;
+        let (repo, path) = (repo.unwrap_or_default(), path.unwrap_or_default());
+        let ((patch, whole), held) =
+            self.of_file(thread, &repo, &path, |git, path| git.patch(path))?;
         let body = json!({ "patch": held.redact(&patch), "whole": whole });
         Ok(reply::json(StatusCode::OK, &body))
+    }
+
+    pub(crate) fn file_history(
+        &self,
+        thread: &str,
+        repo: &str,
+        path: &str,
+    ) -> Result<(FileHistory, Held), Refused> {
+        self.of_file(thread, repo, path, |git, path| git.history(path))
+    }
+
+    /// What `read` finds of a file in a checkout of this conversation, and what has to be masked in it.
+    fn of_file<T>(
+        &self,
+        thread: &str,
+        repo: &str,
+        path: &str,
+        read: impl FnOnce(&Git<'_>, &str) -> Result<T, String>,
+    ) -> Result<(T, Held), Refused> {
+        let (_, found) = self.checkouts_of(thread)?;
+        let repo = found.iter().find(|known| **known == *repo);
+        let repo = repo.ok_or_else(|| missing("this conversation has no such checkout"))?;
+        if path.is_empty() {
+            return Err(missing("no such file"));
+        }
+        let held = Held::read(&self.data).map_err(|why| unread(why.to_string()))?;
+        let git = Git::open(repo, Instant::now() + WAIT);
+        let read = git.and_then(|git| read(&git, path)).map_err(unread)?;
+        Ok((read, held))
     }
 }
 
@@ -640,6 +738,13 @@ mod tests {
         assert!(whole && patch.ends_with(" one\n+two\n+three\n"), "{patch}");
         let (patch, _) = repo.open().patch("new[1].txt").unwrap();
         assert!(patch.contains("+a\n+b\n"), "{patch}");
+        let told = repo.open().history("한글 이름.txt").unwrap();
+        assert!(told.commits.ends_with(" second"), "{}", told.commits);
+        assert!(told.whole && told.uncommitted && told.patch.contains("+three"));
+        let gone = repo.open().history("gone.txt").unwrap();
+        assert!(!gone.uncommitted && gone.commits.ends_with(" second"));
+        let new = repo.open().history("new[1].txt").unwrap();
+        assert!(new.uncommitted && new.commits.is_empty());
         repo.git(&["switch", "-q", "--detach"]);
         assert_eq!(repo.told()["branch"], Value::Null);
     }
@@ -750,6 +855,39 @@ mod tests {
             let (patch, _) = repo.open().patch(path).unwrap();
             assert!(patch.ends_with("+b\n"), "{patch}");
         }
+        assert!(!ran.exists());
+    }
+
+    #[test]
+    fn no_program_a_repository_names_checks_a_signature() {
+        let repo = Folder::new("signed");
+        repo.git(&["init", "-q"]);
+        repo.git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+        repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        repo.write("new.txt", "b\n");
+        repo.git(&["add", "new.txt"]);
+        let ran = repo.0.join(".git/ran");
+        let program = |name: &str, does: &str| {
+            let path = repo.0.join(".git").join(name);
+            repo.write(&format!(".git/{name}"), &format!("#!/bin/sh\n{does}\n"));
+            let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+            fs::set_permissions(&path, runs).unwrap();
+            format!("gpg.program={}", path.display())
+        };
+        let signs = program(
+            "signs",
+            "cat >/dev/null; echo '[GNUPG:] SIG_CREATED ' >&2; echo '-----BEGIN PGP SIGNATURE-----'",
+        );
+        repo.git(&["-c", &signs, "commit", "-q", "-S", "-m", "signed"]);
+        let checks = program("checks", &format!("touch '{}'", ran.display()));
+        let (key, value) = checks.split_once('=').unwrap();
+        repo.git(&["config", key, value]);
+        repo.git(&["config", "log.showSignature", "true"]);
+        repo.git(&["log"]);
+        assert!(ran.exists());
+        fs::remove_file(&ran).unwrap();
+        let told = repo.open().history("new.txt").unwrap();
+        assert!(told.commits.ends_with(" signed"), "{}", told.commits);
         assert!(!ran.exists());
     }
 

@@ -17,6 +17,7 @@ mod context;
 mod engine;
 mod envelope;
 mod events;
+mod explain;
 mod fields;
 mod first_start;
 mod followups;
@@ -74,9 +75,11 @@ mod tool_text;
 mod turns;
 mod waits;
 mod way;
+mod way_sources;
 mod webhooks;
 mod widget;
 mod widgets;
+mod work;
 
 use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -107,6 +110,7 @@ use crate::routes::Server;
 use crate::runner::Runner;
 use crate::sessions::{Sessions, cookie_name};
 use crate::turns::Turns;
+use crate::way::Ways;
 use crate::webhooks::Webhooks;
 
 const HELP: &str = "Usage: omb-server --data <folder> --port <number> --pages <folder> [--own] [--pi-extension <file>] [--browser <file>] [--gate <file>] [--window-token-stdin]
@@ -239,9 +243,11 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         webhooks: Webhooks::default(),
         goals: Goals::default(),
         sides: Sides::default(),
+        ways: Ways::default(),
         media: Default::default(),
         memory: Memory::default(),
         board: Board::open(&arguments.data, arguments.own)?,
+        work: Default::default(),
         port: arguments.port,
     });
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, arguments.port));

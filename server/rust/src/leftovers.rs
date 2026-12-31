@@ -205,6 +205,7 @@ pub fn remove_bot(data: &Path, bot: &str) {
         format!("bots/{bot}"),
         format!("checkpoints/{bot}"),
         format!("box-uploads/{bot}"),
+        format!("ways/{bot}.json"),
     ] {
         remove_under(data, &data.join(name));
     }
