@@ -502,6 +502,7 @@ impl Server {
             | Change::Progress
             | Change::Explain
             | Change::TellReply
+            | Change::ContinueAfterLimit
             | Change::Way(_)
             | Change::OrderBots
             | Change::OrderSections
@@ -585,6 +586,7 @@ impl Server {
             Change::StopHandoff(thread, id) => return self.stop_handoff(thread, id),
             Change::DropAttachment(name) => return self.drop_attachment(name),
             Change::OpenFile(thread, id) => return self.message_file(thread, id, body),
+            Change::ContinueAfterLimit => return self.continue_after_limit(body),
             Change::CancelCheckBack(id) => {
                 let gone = missing("That check-back already ran or was cancelled.");
                 return match self.cancel_check_back(id)? {
@@ -619,6 +621,7 @@ impl Server {
             | Change::StopHandoff(..)
             | Change::OpenFile(..)
             | Change::CancelCheckBack(_)
+            | Change::ContinueAfterLimit
             | Change::Interrupt(_)
             | Change::Webhook(_)
             | Change::Automation(_)
@@ -1894,6 +1897,7 @@ enum Change {
     /// A file a message shows or links to: the path is in the body, so it never is in an address.
     OpenFile(String, String),
     CancelCheckBack(String),
+    ContinueAfterLimit,
     /// An earlier message of the owner's, said again.
     SayAgain(String, String),
     StartFresh(String),
@@ -2015,6 +2019,7 @@ impl Change {
             ("POST", ["threads", thread, "job", id, "stop"]) => {
                 return Some(Self::StopHandoff(word(thread)?, word(id)?));
             }
+            ("POST", ["limit-resets", "continue"]) => return Some(Self::ContinueAfterLimit),
             ("POST", ["check-backs", id, "cancel"]) => return word(id).map(Self::CancelCheckBack),
             _ => {}
         }
