@@ -27,6 +27,8 @@ Vendored sources of [Open Bot Avatar](https://github.com/DominikScholz/open-bot-
   shades of the body colour.
 - `renderAvatarSvg` writes no `<title>`, only `aria-label`, so the browser's tooltip never covers the one on
   the bot's row.
+- `renderAvatarSvg` writes each slice's outline in place, not as a `<use>` of a shared `<defs>` entry: WebKit never
+  frees a removed `<use>` whose id another avatar on the page carries too, so every remounted list stayed in memory.
 - Repaints only on change: `mountAvatar`'s `update` returns at once when the options it is handed equal what it
   shows (`sameOptions`), and a still with a lit finish is kept once painted (`dom/still-cache.ts`), so a list
   that remounts copies each look back instead of rendering it through WebGL again. `paintCanvas` returns

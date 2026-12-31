@@ -10,4 +10,10 @@ describe("avatar svg", () => {
     expect(svg).toContain('aria-label="Mug"');
     expect(svg).not.toContain("<title>");
   });
+
+  it.each(Object.keys(OBJECT_BODIES))("draws %s without <use>, which WebKit keeps in memory after the avatar is gone: write the outline in place", (id) => {
+    const svg = renderAvatarSvg(OBJECT_BODIES[id as keyof typeof OBJECT_BODIES]);
+    expect(svg).toContain("<path d=");
+    expect(svg).not.toContain("<use");
+  });
 });

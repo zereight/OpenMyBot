@@ -322,7 +322,6 @@ export function mountAvatar(host: HTMLElement, initial: AvatarOptions): MountedA
         }
         if (scene || surface) clear();
         const svg = renderAvatarSvg(p.definition, options);
-        // The engine derives SVG ids from geometry, so repeated avatars can share them safely.
         if (svg !== lastStill) {
           host.innerHTML = svg;
           lastStill = svg;
