@@ -10,6 +10,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use crate::browser;
+use crate::missed_rules;
 use crate::routes::Server;
 use crate::routines::text;
 
@@ -147,6 +148,7 @@ impl Server {
             "list_bots" => self.list_bots(&asker),
             "coordinate_bots" => self.coordinate(&asker, asked),
             "assignment_status" => self.assignment_status(&asker, asked),
+            "handoff" => self.handoff(&asker, asked),
             "attach_file" => self.attach_file(&asker, asked),
             "show_html" => self.show_html(&asker, asked),
             "show_widget" => self.show_widget(&asker, asked),
@@ -164,6 +166,9 @@ impl Server {
             "check_back" => self.check_back(&asker, asked),
             other => Err(format!("Unknown tool: {other}")),
         };
+        if done.is_ok() && missed_rules::saves(text(call, "name"), asked) {
+            self.turns.rule_saved(&asker.thread);
+        }
         Some(match done {
             Ok(said) => json!({ "text": said }),
             Err(why) => json!({ "text": why, "isError": true }),

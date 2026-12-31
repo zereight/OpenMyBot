@@ -36,6 +36,7 @@ use crate::mcp;
 use crate::media::Links;
 use crate::memory::{Edit, Look, Memory};
 use crate::messages::{Error, Messages, Page, Place, Reaction};
+use crate::missed_rules;
 use crate::new_bot;
 use crate::notifications;
 use crate::pages::Pages;
@@ -79,6 +80,8 @@ pub struct Server {
     pub cards: Mutex<()>,
     /// Held while the record of files that go between bots is read and changed.
     pub passing: Mutex<()>,
+    /// Held while a bot stops or continues what it handed on.
+    pub handing: Mutex<()>,
     /// Held while a bot changes its own notes.
     pub noting: Mutex<()>,
     pub tidying: Tidying,
@@ -1303,6 +1306,9 @@ impl Server {
         let (server, id) = (self.clone(), id.to_owned());
         tokio::task::spawn_blocking(move || {
             server.memory.forget(&id);
+            if let Err(error) = missed_rules::forget(&server.data, &id) {
+                eprintln!("omb-server: what {id} was told for good stayed behind: {error}");
+            }
             leftovers::remove_bot(&server.data, &id);
             server.forget_work(&gone);
             leftovers::remove(&server.data, &server.messages, &left);

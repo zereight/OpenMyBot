@@ -613,7 +613,6 @@
   "lending.action.website": "A ouvert un site web",
   "lending.action.invalid": "Demande mal formée",
   "lending.action.other": "Autre demande",
-  "memory.learnFromRooms.noModelSteps": "L’IA de ce bot ne peut pas faire l’appel de modèle en arrière-plan nécessaire, il n’apprendra donc rien des discussions de groupe.",
   "memory.upkeep.noModelSteps": "L’IA de ce bot ne peut pas faire l’appel de modèle rapide en arrière-plan qu’utilise l’entretien, il se contente donc d’archiver les notes expirées et de fusionner les doublons exacts.",
   "cloudIntent.title": "Que doit faire le Cloud pendant votre absence ?",
   "cloudIntent.later": "Vous pouvez y revenir à tout moment depuis « Configurer MausBot Cloud ».",

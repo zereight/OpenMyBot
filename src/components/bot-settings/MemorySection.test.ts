@@ -158,47 +158,6 @@ describe("MemoryUpkeepCard", () => {
     expect(markup).toContain("Tidy up now");
     expect(markup).toContain("archived 1 expired note, merged 2 duplicates");
     expect(markup).toContain("can't make the quick background model call");
-    const noticed = render(createElement(MemoryUpkeepCard, { enabled: true, status: { enabled: true, modelSteps: true, lastCapture: { at: Date.now() - 60_000, added: 1, topics: 2, aboutMe: 1 } }, tidying: false, onToggle: noop, onTidy: noop }));
-    expect(noticed).toContain("Last noticed 3 facts");
-  });
-
-  it("shows Learn from group chats beside upkeep, only while upkeep is on", () => {
-    const rooms = { enabled: false, saving: false, error: "", onToggle: noop };
-    const on = render(createElement(MemoryUpkeepCard, { enabled: true, status: null, tidying: false, onToggle: noop, onTidy: noop, rooms }));
-    expect(on).toContain("Learn from group chats");
-    expect(on).toContain("fewer people can see than the bot never feeds its memory");
-    expect(on).toContain('aria-label="Learn from group chats"');
-    const failed = render(createElement(MemoryUpkeepCard, { enabled: true, status: null, tidying: false, onToggle: noop, onTidy: noop, rooms: { ...rooms, error: "Could not save the group chat setting." } }));
-    expect(failed).toContain('role="alert"');
-    const off = render(createElement(MemoryUpkeepCard, { enabled: false, status: null, tidying: false, onToggle: noop, onTidy: noop, rooms }));
-    expect(off).not.toContain("Learn from group chats");
-  });
-
-  it("shows Learn facts into About me beside upkeep, only while upkeep is on", () => {
-    const aboutMe = { enabled: true, onToggle: noop };
-    const on = render(createElement(MemoryUpkeepCard, { enabled: true, status: null, tidying: false, onToggle: noop, onTidy: noop, aboutMe }));
-    expect(on).toContain("Learn facts into About me");
-    expect(on).toContain("this bot still keeps its own notes and tidies them");
-    expect(on).toContain('aria-label="Learn facts into About me"');
-    const unchecked = render(createElement(MemoryUpkeepCard, { enabled: true, status: null, tidying: false, onToggle: noop, onTidy: noop, aboutMe: { ...aboutMe, enabled: false } }));
-    expect(unchecked).toMatch(/<button(?=[^>]*aria-label="Learn facts into About me")(?=[^>]*aria-checked="false")[^>]*>/);
-    const off = render(createElement(MemoryUpkeepCard, { enabled: false, status: null, tidying: false, onToggle: noop, onTidy: noop, aboutMe }));
-    expect(off).not.toContain("Learn facts into About me");
-  });
-
-  it("says under Learn from group chats when this bot's engine can't make the background call, and only then", () => {
-    const rooms = { enabled: true, saving: false, error: "", onToggle: noop };
-    const line = "can't make the background model call this needs, so it won't learn anything from group chats";
-    const cannot = render(createElement(MemoryUpkeepCard, { enabled: true, status: { enabled: true, modelSteps: false }, tidying: false, onToggle: noop, onTidy: noop, rooms }));
-    expect(cannot).toContain(line);
-    expect(cannot.indexOf(line)).toBeLessThan(cannot.indexOf("can't make the quick background model call upkeep uses"));
-    expect(cannot).not.toContain("Claude and chat-model engines");
-    const can = render(createElement(MemoryUpkeepCard, { enabled: true, status: { enabled: true, modelSteps: true }, tidying: false, onToggle: noop, onTidy: noop, rooms }));
-    expect(can).toContain("Learn from group chats");
-    expect(can).not.toContain(line);
-    expect(can).not.toContain("can't make the quick background model call");
-    const off = render(createElement(MemoryUpkeepCard, { enabled: true, status: { enabled: true, modelSteps: false }, tidying: false, onToggle: noop, onTidy: noop, rooms: { ...rooms, enabled: false } }));
-    expect(off).toContain(line);
   });
 });
 

@@ -26,6 +26,7 @@ mod held;
 mod history;
 mod inbox;
 mod jobs;
+mod korean_numbers;
 mod lease;
 mod leftovers;
 mod limits;
@@ -37,6 +38,7 @@ mod media;
 mod memory;
 mod memory_notes;
 mod messages;
+mod missed_rules;
 mod new_bot;
 mod notes;
 mod notifications;
@@ -238,6 +240,7 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         turns: Turns::default(),
         cards: Default::default(),
         passing: Default::default(),
+        handing: Default::default(),
         noting: Default::default(),
         tidying: Default::default(),
         waits: Default::default(),
