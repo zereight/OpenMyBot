@@ -27,7 +27,7 @@ const CROPS: [&str; 4] = ["mascot", "circle", "rounded", "square"];
 const FACES: [&str; 2] = ["white", "black"];
 const MATERIALS: [&str; 3] = ["fluffy", "matte", "metallic"];
 const SOUL_MAX: usize = 24_000;
-const KNOWN: [&str; 30] = [
+const KNOWN: [&str; 31] = [
     "name",
     "title",
     "description",
@@ -58,6 +58,7 @@ const KNOWN: [&str; 30] = [
     "threadId",
     "keepThreadModels",
     "requireAvailableModel",
+    "memoryUpkeep",
 ];
 
 static BODIES: LazyLock<Vec<String>> = LazyLock::new(|| {
@@ -180,6 +181,7 @@ fn look(asked: &Map<String, Value>, patch: &mut Patch) -> Result<(), String> {
         "hidden",
         "sidebarHidden",
         "welcomed",
+        "memoryUpkeep",
     ] {
         if let Some(value) = asked.get(name) {
             if !value.is_boolean() {

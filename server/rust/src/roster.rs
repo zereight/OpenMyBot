@@ -251,6 +251,10 @@ impl Roster {
         self.threads.contains(thread)
     }
 
+    pub fn bot_ids(&self) -> Vec<String> {
+        self.bots.iter().map(|bot| bot.id().to_owned()).collect()
+    }
+
     pub fn bot(&self, id: &str) -> Option<&Bot> {
         self.bots.iter().find(|bot| bot.about.id == id)
     }

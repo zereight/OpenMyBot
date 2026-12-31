@@ -149,7 +149,7 @@ impl Server {
             live.is_some(),
             waits(&path).as_deref(),
         );
-        let answer = asides::ask(plan, &words, WAIT);
+        let answer = asides::ask(plan, &words, WAIT, || !self.turns.closing());
         let steps =
             answer.and_then(|said| drawn(&said).ok_or_else(|| format!("no steps in {said:?}")));
         match steps {

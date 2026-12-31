@@ -11,6 +11,8 @@ export interface CheckBackLine {
   note: string;
   /** When its turn started, epoch ms; later than `dueAt` when the computer was asleep or the app closed. */
   startedAt?: number;
+  /** It continues what a usage limit cut off, once that limit resets. */
+  limit?: true;
   /** Why it ended without a turn, one line. */
   why?: string;
 }

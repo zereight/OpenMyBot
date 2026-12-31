@@ -37,6 +37,7 @@ use crate::skills;
 use crate::stored;
 use crate::teammates::{Asker, WorkEnd, WorkOf};
 use crate::tool_text;
+use crate::usage_limit;
 use crate::widget;
 use crate::widgets::Press;
 
@@ -239,6 +240,7 @@ struct Turn {
     pictures: Vec<Value>,
     /// Its message is in the conversation, and waits for the answer there.
     waits: bool,
+    limited: u8,
 }
 
 impl Turn {
@@ -459,6 +461,8 @@ pub(crate) struct Line<'a> {
     pub work: Option<&'a WorkOf>,
     /// The app's own words, which the conversation does not show.
     pub unseen: bool,
+    /// How many turns in a row, this one too, a usage limit has made start again.
+    pub limited: u8,
     /// The goal whose turn it starts.
     pub goal: Option<&'a Arc<Goal>>,
     /// The owner's earlier message it stands in place of.
@@ -480,6 +484,7 @@ impl<'a> Line<'a> {
             run: None,
             work: None,
             unseen: false,
+            limited: 0,
             goal: None,
             instead_of: None,
         }
@@ -1187,6 +1192,7 @@ impl Server {
             goal: line.goal.cloned(),
             pictures,
             waits: shown && line.work.is_none(),
+            limited: line.limited,
         };
         let at = message["at"].as_u64().expect("a row has a time");
         let cwd = turn.plan.launch.cwd.to_string_lossy().into_owned();
@@ -1386,6 +1392,14 @@ impl Server {
                 hands_on: self.awaits_teammates(Some(work), &turn.id),
             };
             self.run_ended(run, &ended);
+        }
+        let owners = (turn.waits || turn.limited > 0) && turn.run.is_none() && turn.goal.is_none();
+        let again = (owners && error.is_some() && !stopped).then_some(turn.limited + 1);
+        if let Err(error) = self.limit_after_turn(&turn.bot, &turn.thread, again) {
+            eprintln!(
+                "omb-server: {} does not wait for its usage limit: {error}",
+                turn.thread
+            );
         }
         self.report_automations();
         self.drain();
@@ -1973,10 +1987,12 @@ impl Server {
             && !stopped
         {
             let mut message = row("bot", "activity", None);
-            message.insert(
-                "tool".into(),
-                json!({ "name": turn.plan.held.redact(&format!("error: {why}")), "ok": false }),
-            );
+            let name = turn.plan.held.redact(&format!("error: {why}"));
+            let mut tool = json!({ "name": name, "ok": false });
+            if let Some(resets) = usage_limit::resets_at(why, now() as i64) {
+                tool["limitResetsAt"] = resets.into();
+            }
+            message.insert("tool".into(), tool);
             message.insert("turnId".into(), turn.id.as_str().into());
             message.insert("requestMessageId".into(), turn.asked.as_str().into());
             message.insert("turnTerminal".into(), true.into());

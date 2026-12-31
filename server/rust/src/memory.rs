@@ -58,6 +58,7 @@ pub enum Edit {
     SaveThread(String),
     DeleteThread(String),
     Revert(String),
+    Tidy,
     Open,
 }
 
@@ -77,6 +78,14 @@ impl<'a> By<'a> {
         let (actor, via, thread) = ("bot", tool, Some(thread));
         Self { actor, via, thread }
     }
+
+    pub fn upkeep(via: &'a str) -> Self {
+        Self {
+            actor: "upkeep",
+            via,
+            thread: None,
+        }
+    }
 }
 
 const OWNER: By<'static> = By {
@@ -91,7 +100,7 @@ struct Doc {
     exists: bool,
 }
 
-fn hash(text: &str) -> String {
+pub fn hash(text: &str) -> String {
     let digest = Sha256::digest(text);
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
@@ -462,7 +471,7 @@ fn wrong(why: &str) -> Refused {
 }
 
 /// `factIdentity` in server/memory-entries.ts: two notes with the same one say the same.
-fn identity(text: &str) -> String {
+pub fn identity(text: &str) -> String {
     let text: String = text.nfc().collect();
     let bare = text.trim_start_matches(is_js_space);
     let digits = bare.trim_start_matches(|c: char| c.is_ascii_digit());
@@ -758,19 +767,7 @@ impl Server {
                 json!({ "entries": rows.collect::<Vec<_>>() })
             }
             Look::Thread(thread) => self.thread_doc(bot, thread)?,
-            Look::Upkeep => {
-                let kept = stored::read(&self.data, "memory-upkeep.json")?;
-                let kept: Value = kept
-                    .map_or(Ok(Value::Null), |text| stored::lossy(&text))
-                    .map_err(Error::from)?;
-                let mut told = json!({ "enabled": false, "modelSteps": false });
-                for name in ["lastTidy", "lastCapture", "lastDream"] {
-                    if let Some(last) = kept["bots"][bot].get(name) {
-                        told[name] = last.clone();
-                    }
-                }
-                told
-            }
+            Look::Upkeep => self.upkeep_told(bot)?,
         };
         Ok(reply::json(StatusCode::OK, &body))
     }
@@ -851,6 +848,12 @@ impl Server {
             Edit::Revert(id) => {
                 let (doc, row) = memory.revert(data, bot, id)?;
                 Ok(with(doc.wire(), told(row)?))
+            }
+            Edit::Tidy => {
+                let report = self.tidy(bot)?;
+                let view = overview(&folder, bot)?;
+                let told = json!({ "report": report, "overview": view });
+                Ok(reply::json(StatusCode::OK, &told))
             }
             Edit::Open => {
                 let target = body["target"].as_str().unwrap_or_default();
