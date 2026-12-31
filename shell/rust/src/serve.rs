@@ -191,6 +191,7 @@ mod tests {
         fs,
         os::unix::fs::PermissionsExt,
         path::{Path, PathBuf},
+        process::Command,
     };
 
     use serde_json::json;
@@ -230,12 +231,13 @@ mod tests {
     }
 
     fn runs(folder: &Path) -> bool {
-        let pid: i32 = fs::read_to_string(folder.join("pid"))
-            .unwrap()
-            .trim()
-            .parse()
+        let pid = fs::read_to_string(folder.join("pid")).unwrap();
+        let told = Command::new("/bin/ps")
+            .args(["-o", "stat=", "-p", pid.trim()])
+            .output()
             .unwrap();
-        unsafe { libc::kill(pid, 0) == 0 }
+        let state = String::from_utf8(told.stdout).unwrap();
+        !state.trim().is_empty() && !state.trim().starts_with('Z')
     }
 
     const SLEEP: &str = "while :; do sleep 0.1; done";
