@@ -87,6 +87,14 @@ describe("a thread's live turn", () => {
     expect(turnLive("t").ended, "a summary inside a running turn leaves it running").toBe(false);
   });
 
+  it("says the model is asked again until it answers", () => {
+    note({ type: "turn.started" } as Partial<RuntimeEvent>);
+    note({ type: "turn.retrying", attempt: 1, delayMs: 2000, reason: "overloaded" } as Partial<RuntimeEvent>);
+    expect(turnLive("t")).toMatchObject({ ended: false, status: { activity: "retrying" } });
+    note({ type: "content.delta", streamKind: "assistant_text", delta: "x" } as Partial<RuntimeEvent>);
+    expect(turnLive("t").status).toEqual({ activity: "reply" });
+  });
+
   it("counts each tool call once per turn and restarts on a new turn", () => {
     note({ type: "item.started", itemType: "tool", itemId: "a", title: "Read" } as Partial<RuntimeEvent>);
     expect(turnLive("t").toolSteps).toBe(1);
