@@ -611,7 +611,6 @@
   "lending.action.website": "एक वेबसाइट खोली",
   "lending.action.invalid": "गलत अनुरोध",
   "lending.action.other": "अन्य अनुरोध",
-  "memory.learnFromRooms.noModelSteps": "इस बॉट का AI इसके लिए ज़रूरी बैकग्राउंड मॉडल कॉल नहीं कर सकता, इसलिए यह ग्रुप चैट से कुछ नहीं सीखेगा।",
   "memory.upkeep.noModelSteps": "इस बॉट का AI रखरखाव के लिए इस्तेमाल होने वाली तेज़ बैकग्राउंड मॉडल कॉल नहीं कर सकता, इसलिए यह सिर्फ़ पुराने नोट संग्रहित करता है और एकदम एक जैसे डुप्लिकेट मिलाता है।",
   "cloudIntent.title": "आपकी गैरमौजूदगी में Cloud क्या करे?",
   "cloudIntent.later": "आप कभी भी “MausBot Cloud सेट अप करें” से इस पर लौट सकते हैं।",

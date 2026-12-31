@@ -850,7 +850,6 @@
   "lending.action.website": "Eine Website geöffnet",
   "lending.action.invalid": "Fehlerhafte Anfrage",
   "lending.action.other": "Andere Anfrage",
-  "memory.learnFromRooms.noModelSteps": "Die KI dieses Bots kann den dafür nötigen Modellaufruf im Hintergrund nicht ausführen, daher lernt er nichts aus Gruppenchats.",
   "memory.upkeep.noModelSteps": "Die KI dieses Bots kann den kurzen Modellaufruf im Hintergrund, den die Pflege nutzt, nicht ausführen, daher archiviert er nur abgelaufene Notizen und führt exakte Duplikate zusammen.",
   "cloudIntent.title": "Was soll die Cloud tun, während du weg bist?",
   "cloudIntent.later": "Du kannst jederzeit über „MausBot Cloud einrichten“ hierher zurückkommen.",
