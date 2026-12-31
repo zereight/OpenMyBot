@@ -334,6 +334,28 @@ describe("live events supervisor", () => {
     stop();
   });
 
+  it.each(["dropped", "stale"])("receives notifications after a %s stream recovers on a hidden desktop", async (loss) => {
+    const test = harness({ visible: false });
+    vi.stubGlobal("window", Object.assign(test.windowTarget, { ogb: { platform: "darwin" } }));
+    const onFrame = vi.fn();
+    const stop = openLiveEvents(
+      { onFrame, onSnapshotRequired: async () => true, staleMs: 1_000, retryMinMs: 100 },
+      test.platform,
+    );
+    try {
+      test.sources[0].open();
+      if (loss === "dropped") test.sources[0].error();
+      else test.setNow(1_000);
+      await vi.advanceTimersByTimeAsync(loss === "dropped" ? 100 : 500);
+      expect(test.sources).toHaveLength(2);
+      test.sources[1].open();
+      test.sources[1].message({ kind: "notify" });
+      expect(onFrame).toHaveBeenCalledWith({ kind: "notify" });
+    } finally {
+      stop();
+    }
+  });
+
   it("does not churn a suspended hidden stream and recovers once visible", () => {
     const test = harness({ visible: false });
     const stop = openLiveEvents(
@@ -695,7 +717,7 @@ describe("browser transport selection", () => {
     const streams: FakeEventSource[] = [];
     vi.stubGlobal("window", Object.assign(new FakeTarget(), {
       location: new URL(`https://example.test/${search}`),
-      ...(desktop ? { ogb: { platform: "linux" } } : {}),
+      ...(desktop ? { ogb: { platform: "darwin" } } : {}),
     }));
     vi.stubGlobal("WebSocket", class extends FakeEventSource {
       constructor(url: URL) { super(url.href); sockets.push(this); }
