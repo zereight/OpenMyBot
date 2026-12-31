@@ -206,6 +206,7 @@ impl Server {
             plan,
             &question(&record, soul, &context, live.is_some()),
             WAIT,
+            || !self.turns.closing(),
         );
         let way = answer
             .and_then(|said| drawn(&said, soul).ok_or_else(|| format!("nothing in {said:?}")));

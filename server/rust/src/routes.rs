@@ -50,6 +50,7 @@ use crate::settings;
 use crate::skills_page;
 use crate::startup;
 use crate::stored::Text;
+use crate::tidy::Tidying;
 use crate::turns::Turns;
 use crate::waits::Waits;
 use crate::webhooks::{Webhook, Webhooks};
@@ -77,6 +78,7 @@ pub struct Server {
     pub passing: Mutex<()>,
     /// Held while a bot changes its own notes.
     pub noting: Mutex<()>,
+    pub tidying: Tidying,
     pub waits: Waits,
     pub apps: Apps,
     pub browser: Browser,
@@ -1981,6 +1983,7 @@ impl Change {
                     ("PUT", ["thread", thread]) => Edit::SaveThread(word(thread)?),
                     ("DELETE", ["thread", thread]) => Edit::DeleteThread(word(thread)?),
                     ("POST", ["journal", id, "revert"]) => Edit::Revert(word(id)?),
+                    ("POST", ["tidy"]) => Edit::Tidy,
                     ("POST", ["open"]) => Edit::Open,
                     _ => return None,
                 };

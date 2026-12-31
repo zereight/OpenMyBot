@@ -20,7 +20,7 @@ use crate::teammates::Asker;
 
 const ENTRY_CHARS: usize = 1_000;
 const ENTRY_LINES: usize = 20;
-const ARCHIVE: &str = "memory/archive.md";
+pub const ARCHIVE: &str = "memory/archive.md";
 const NOT_ONCE: &str = "oldText must match exactly once in the latest memory (supersede also looks in memory/archive.md; replace and remove change MEMORY.md only). Re-read MEMORY.md and retry with a current, unique passage.";
 
 fn regex(source: &str, flags: &str) -> Regex {
@@ -60,25 +60,25 @@ fn bare(line: &str) -> &str {
     line.strip_suffix('\r').unwrap_or(line)
 }
 
-struct Entry<'a> {
-    from: usize,
-    to: usize,
-    raw: &'a str,
-    prefix: &'a str,
-    date: &'a str,
-    body: String,
+pub struct Entry<'a> {
+    pub from: usize,
+    pub to: usize,
+    pub raw: &'a str,
+    pub prefix: &'a str,
+    pub date: &'a str,
+    pub body: String,
     until: Option<&'a str>,
-    struck: bool,
+    pub struck: bool,
 }
 
 impl Entry<'_> {
-    fn expired(&self, today: &str) -> bool {
+    pub fn expired(&self, today: &str) -> bool {
         !self.struck && self.until.is_some_and(|until| until < today)
     }
 }
 
 /// `parseMemoryEntries`.
-fn entries(text: &str) -> Vec<Entry<'_>> {
+pub fn entries(text: &str) -> Vec<Entry<'_>> {
     let lines: Vec<&str> = text.split('\n').map(bare).collect();
     let fences = |line: &str| line.matches("```").count() % 2 == 1;
     let mut found = Vec::new();
@@ -122,7 +122,7 @@ fn entries(text: &str) -> Vec<Entry<'_>> {
 }
 
 /// Text on one line, but for a block of code (`normaliseEntryText`).
-fn plain(text: &str) -> String {
+pub fn plain(text: &str) -> String {
     let text = BULLET.replace(trimmed(text), "");
     if text.contains("```") {
         return text.replace('\n', "\n  ");
@@ -157,7 +157,7 @@ fn from(source: &str) -> String {
     }
 }
 
-fn added(base: &str, entry: &str) -> String {
+pub fn added(base: &str, entry: &str) -> String {
     let gap = if base.is_empty() || base.ends_with('\n') {
         ""
     } else {
@@ -264,6 +264,10 @@ fn edited(current: &str, edit: &Edit, stamp: &Stamp) -> Result<(String, Option<S
     Ok((replaced(&entry), Some(entry)))
 }
 
+pub fn is_core(said: &str) -> bool {
+    CORE.find(said).is_some()
+}
+
 fn is_over(text: &str) -> bool {
     line_count(text) > MAX_LINES || text.len() > MAX_BYTES
 }
@@ -281,9 +285,7 @@ fn room(text: &str, today: &str, keep: Option<&str>) -> (String, Vec<String>) {
         _ => 2,
     };
     let mut order = entries(text);
-    order.retain(|entry| {
-        Some(entry.raw) != keep && (rank(entry) < 2 || CORE.find(&entry.body).is_none())
-    });
+    order.retain(|entry| Some(entry.raw) != keep && (rank(entry) < 2 || !is_core(&entry.body)));
     order.sort_by_key(|entry| (rank(entry), entry.date, entry.from));
     let whole = |entry: &Entry| all[entry.from..entry.to].join("\n");
     let (mut lines, mut bytes) = (line_count(text), text.len());
@@ -425,7 +427,7 @@ fn few(lines: &[impl AsRef<str>]) -> String {
     shown.join("\n")
 }
 
-fn why(refused: Refused) -> String {
+pub fn why(refused: Refused) -> String {
     match refused {
         Refused::Asked(_, why) => why,
         Refused::Told(_, body) => text(&body, "error").to_owned(),

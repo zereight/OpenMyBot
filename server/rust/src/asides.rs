@@ -31,6 +31,7 @@ const OUTPUT_TAIL: usize = 400;
 const ANSWER_CHARS: usize = 20_000;
 const KEPT: Duration = Duration::from_secs(60 * 60);
 const ANSWER_WAIT: Duration = Duration::from_secs(120);
+const LOOK: Duration = Duration::from_millis(250);
 
 struct Side {
     bot: String,
@@ -186,15 +187,25 @@ fn step(message: &Value, printed: bool, live: Option<&str>) -> String {
 }
 
 /// Pi answers in words alone: no tools, and its session goes with the answer.
-pub fn ask(mut plan: Plan, asked: &str, wait: Duration) -> Result<String, String> {
+pub fn ask(
+    mut plan: Plan,
+    asked: &str,
+    wait: Duration,
+    goes_on: impl Fn() -> bool + Sync,
+) -> Result<String, String> {
     let session = std::env::temp_dir().join(format!("omb-aside-{}", uuid()));
     plan.launch.session_dir = session.clone();
-    let answer = answer(&mut plan, asked, wait);
+    let answer = answer(&mut plan, asked, wait, goes_on);
     let _ = std::fs::remove_dir_all(session);
     answer
 }
 
-fn answer(plan: &mut Plan, asked: &str, wait: Duration) -> Result<String, String> {
+fn answer(
+    plan: &mut Plan,
+    asked: &str,
+    wait: Duration,
+    goes_on: impl Fn() -> bool + Sync,
+) -> Result<String, String> {
     let launch = &mut plan.launch;
     launch.resume = None;
     launch.system = String::new();
@@ -203,23 +214,29 @@ fn answer(plan: &mut Plan, asked: &str, wait: Duration) -> Result<String, String
     let mut pi = launch.spawn()?;
     let pid = pi.id();
     let (done, over) = channel::<()>();
-    let watch = thread::spawn(move || {
-        if over.recv_timeout(wait) == Err(RecvTimeoutError::Timeout) {
-            engine::signal_group(pid, libc::SIGKILL);
-        }
-    });
     let mut answer = String::new();
-    let answered = pi.open(launch).and_then(|_| {
-        pi.prompt(asked, &[], |said| {
-            if let Said::Text(delta) = said {
-                answer.push_str(delta);
+    let answered = thread::scope(|scope| {
+        scope.spawn(|| {
+            let over = over;
+            let until = Instant::now() + wait;
+            while over.recv_timeout(LOOK) == Err(RecvTimeoutError::Timeout) {
+                if Instant::now() >= until || !goes_on() {
+                    engine::signal_group(pid, libc::SIGKILL);
+                    return;
+                }
             }
-            Ok(())
-        })
+        });
+        let answered = pi.open(launch).and_then(|_| {
+            pi.prompt(asked, &[], |said| {
+                if let Said::Text(delta) = said {
+                    answer.push_str(delta);
+                }
+                Ok(())
+            })
+        });
+        drop(done);
+        answered
     });
-    // The process is waited for only once nothing is left that could signal it.
-    drop(done);
-    let _ = watch.join();
     pi.close();
     answered.map(|_| plan.held.redact(answer.trim_matches(is_js_space)))
 }
@@ -383,7 +400,7 @@ impl Server {
             }
         };
         answering(true);
-        let answer = ask(plan, &words, ANSWER_WAIT);
+        let answer = ask(plan, &words, ANSWER_WAIT, || !self.turns.closing());
         answering(false);
         let failed = |why: String| {
             eprintln!("omb-server: a side question was not answered: {why}");

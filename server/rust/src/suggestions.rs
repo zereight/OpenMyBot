@@ -207,7 +207,7 @@ impl Server {
         if !writing().get_or_insert_default().insert(thread.to_owned()) {
             return told(None);
         }
-        let answer = asides::ask(plan, &question(&last), WAIT);
+        let answer = asides::ask(plan, &question(&last), WAIT, || !self.turns.closing());
         writing().get_or_insert_default().remove(thread);
         let answer = answer.inspect_err(|why| {
             eprintln!("omb-server: no reply was suggested: {why}");
