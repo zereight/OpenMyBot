@@ -4,13 +4,18 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const api = vi.hoisted(() => vi.fn());
-vi.mock("@/state/api", () => ({ api }));
+const { api, store } = vi.hoisted(() => ({
+  api: vi.fn(),
+  store: { dispatch: vi.fn(), state: { config: { features: { work: false } }, groups: [], bots: [{ id: "mira", name: "Mira", color: "blue", threadId: "main", tasks: [{ threadId: "main" }, { threadId: "login" }] }] } },
+}));
+vi.mock("@/state/api", async (original) => ({ ApiError: (await original<typeof import("@/state/api")>()).ApiError, api }));
+vi.mock("@/state/store", async (original) => ({ ...await original<object>(), useStore: () => store }));
 vi.mock("./BesidePanel", () => ({ BesidePanel: ({ note, actions, children }: { note: string; actions: unknown; children: unknown }) => createElement("aside", null, note, actions as never, children as never) }));
 import { ChangesPanel, patchLines } from "./ChangesPanel";
 import { getDraft, setDraft } from "@/lib/drafts";
 import type { Bot } from "@/state/store";
 import { speaker } from "@/lib/tts";
+import { ApiError } from "@/state/api";
 
 let host: HTMLDivElement;
 let root: Root;
@@ -20,6 +25,7 @@ const repo = { path: "/w/app", name: "app", branch: "feat/x", against: "origin/m
 
 beforeEach(() => {
   api.mockReset();
+  store.state.config.features.work = false;
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
 });
@@ -65,6 +71,34 @@ it("writes the request in the message box, once and before what is there, and se
   expect(ask(3)).toBeUndefined();
   expect(host.textContent).toContain("Merged into origin/main. Files it changed: 4");
   expect(api).toHaveBeenCalledTimes(1);
+});
+
+it("names the branch this one conflicts with and opens the other chat, never this one", async () => {
+  store.state.config.features.work = true;
+  const other = { threadId: "login", botId: "mira", title: "Fix the login" };
+  const mine = { threadId: "t5", botId: "bot", title: "Mine" };
+  const branch = (name: string, conflict: string, threads: object[]) => ({ branch: name, base: "origin/main", baseConflicts: [], conflicts: [{ branch: conflict, files: ["src/a.ts"] }], threads });
+  api.mockImplementation(async (path: string) => path === "/api/work?checkout=%2Fw%2Fapp"
+    ? { branches: [branch("feat/x", "feat/login", [mine]), branch("feat/login", "feat/x", [other, mine])] }
+    : { repos: [repo], checkouts: 1 });
+  show("t5");
+  await vi.waitFor(() => expect(host.querySelector("[data-conflict]")).not.toBeNull());
+  expect(host.querySelectorAll("[data-conflict]")).toHaveLength(1);
+  expect(host.querySelector("[data-conflict]")!.textContent).toBe("Conflicts with feat/login: a.tsFix the login");
+  press("Open Mira · Fix the login");
+  expect(store.dispatch).toHaveBeenCalledWith({ type: "switchTask", botId: "mira", threadId: "login" });
+});
+
+it("says when conflicts could not be checked, but not for a repository nothing is known of", async () => {
+  store.state.config.features.work = true;
+  let why: Error = new ApiError("git took too long", 502);
+  api.mockImplementation(async (path: string) => { if (path.startsWith("/api/work")) throw why; return { repos: [repo], checkouts: 1 }; });
+  show("t6");
+  await vi.waitFor(() => expect(host.querySelector('[role="alert"]')?.textContent).toContain("Couldn't check for conflicts"));
+  expect(host.textContent).toContain("a.ts");
+  why = new ApiError("unknown", 404);
+  press("Read again");
+  await vi.waitFor(() => expect(host.querySelector('[role="alert"]')).toBeNull());
 });
 
 it("says why there is nothing to show", async () => {

@@ -3429,6 +3429,7 @@
   "changedFiles.none": "Nothing has changed.",
   "changedFiles.noRepo": "This chat has not worked in a Git repository.",
   "changedFiles.failed": "Couldn't read the changes. Press Read again.",
+  "changedFiles.conflictsFailed": "Couldn't check for conflicts with other branches. Press Read again.",
   "changedFiles.noBranch": "No branch",
   "changedFiles.against": "Files different from {branch}: {count}",
   "changedFiles.merged": "Merged into {branch}. Files it changed: {count}",

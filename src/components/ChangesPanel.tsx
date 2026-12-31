@@ -8,11 +8,15 @@ import { deviceSpeaks } from "@/lib/local-voice";
 import { colourPatch, type ColouredLine, type PatchLine } from "@/lib/patch-colours";
 import { speaker } from "@/lib/tts";
 import { useSpeech } from "@/lib/tts/useSpeech";
-import { api } from "@/state/api";
+import { useFeature } from "@/lib/use-feature";
+import { api, ApiError } from "@/state/api";
 import { currentTaskBot, type Bot } from "@/state/store";
 import { isNewChatThread } from "@/state/new-chat";
 import { plainPreviewText } from "../../shared/plain-preview";
 import { BesidePanel } from "./BesidePanel";
+import { ConflictLine, conflictsOf, ThreadPill, type WorkBranch } from "./work-branch";
+
+const THREADS_SHOWN = 3;
 
 interface ChangedFile {
   path: string;
@@ -99,6 +103,7 @@ function Repo({ botId, threadId, repo, at }: { botId: string; threadId: string; 
       <p className="pb-1.5 text-[12px] leading-4 text-ink-tertiary">
         {repo.against ? t(repo.merged ? "changedFiles.merged" : "changedFiles.against", { count, branch: repo.against }) : t("changedFiles.sinceCommit", { count })}
       </p>
+      {repo.branch && !repo.merged && <Conflicts key={at} threadId={threadId} checkout={repo.path} branch={repo.branch} />}
       <ul className="overflow-hidden rounded-xl bg-card">
         {repo.files.map((file) => <FileRow key={file.path} botId={botId} threadId={threadId} repo={repo.path} file={file} at={at} />)}
       </ul>
@@ -115,6 +120,34 @@ function Repo({ botId, threadId, repo, at }: { botId: string; threadId: string; 
       )}
     </section>
   );
+}
+
+function Conflicts({ threadId, checkout, branch }: { threadId: string; checkout: string; branch: string }) {
+  const served = useFeature("work");
+  const [branches, setBranches] = useState<WorkBranch[]>([]);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!served) return;
+    const asked = new AbortController();
+    api<{ branches: WorkBranch[] }>(`/api/work?checkout=${encodeURIComponent(checkout)}`, { signal: asked.signal }).then(
+      (work) => { if (!asked.signal.aborted) setBranches(work.branches); },
+      (error) => { if (!asked.signal.aborted) setFailed(!(error instanceof ApiError && error.status === 404)); },
+    );
+    return () => asked.abort();
+  }, [served, checkout]);
+  if (failed) return <p role="alert" className="pb-1.5 text-[12px] leading-4 text-danger">{t("changedFiles.conflictsFailed")}</p>;
+  const own = branches.find((one) => one.branch === branch);
+  return own && conflictsOf(own).map((conflict) => {
+    const theirs = branches.find((one) => one.branch === conflict.branch)?.threads ?? [];
+    return (
+      <div key={conflict.branch} data-conflict={conflict.branch} className="pb-2">
+        <ConflictLine {...conflict} />
+        <div className="mt-1 flex flex-wrap gap-1.5 empty:hidden">
+          {theirs.filter((thread) => thread.threadId !== threadId).slice(0, THREADS_SHOWN).map((thread) => <ThreadPill key={thread.threadId} thread={thread} />)}
+        </div>
+      </div>
+    );
+  });
 }
 
 /** What the person sends the bot, which commits by its own rules: the app itself changes nothing in a checkout. */

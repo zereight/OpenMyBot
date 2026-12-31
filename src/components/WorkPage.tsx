@@ -1,42 +1,18 @@
-import { ChevronRight, RefreshCw, TriangleAlert } from "lucide-react";
+import { ChevronRight, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
 import { cn } from "@/lib/cn";
 import { formatTime } from "@/lib/clock-time";
 import { intlLocale, t } from "@/lib/i18n";
 import { localizedRelativeTime } from "@/lib/relative-time";
-import { useShowThreads } from "@/lib/thread-preferences";
 import { api } from "@/state/api";
-import { useStoreRef } from "@/state/store-ref";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
-import { openThread } from "@/state/thread-navigation";
-import { BotAvatar } from "./Avatar";
 import { Select } from "./Select";
 import { TOOL_PAGE_TITLE, ToolPage, ToolPageActions, ToolPageHeader } from "./ToolPageShell";
+import { ConflictLine, conflictsOf, ThreadPill, type WorkBranch } from "./work-branch";
 
 interface Repo {
   path: string;
   name: string;
-}
-
-interface WorkThread {
-  threadId: string;
-  botId: string | null;
-  title: string;
-}
-
-export interface WorkBranch {
-  branch: string;
-  path: string;
-  main: boolean;
-  at: number;
-  state: "left" | "landed" | "noCommits" | null;
-  base: string | null;
-  ahead: number | null;
-  changed: number | null;
-  new: number | null;
-  baseConflicts: string[];
-  conflicts: Array<{ branch: string; files: string[] }>;
-  threads: WorkThread[];
 }
 
 interface RepoWork {
@@ -47,7 +23,6 @@ interface RepoWork {
 type Read = { work: RepoWork; at: number };
 
 const THREADS_SHOWN = 3;
-const FILES_SHOWN = 3;
 
 const kept: { repos: Repo[] | null; repo: string | null; read: Map<string, Read> } = { repos: null, repo: null, read: new Map() };
 
@@ -197,12 +172,11 @@ function BranchRow({ branch, done }: { branch: WorkBranch; done: boolean }) {
   const [all, setAll] = useState(false);
   const threads = all ? branch.threads : branch.threads.slice(0, THREADS_SHOWN);
   const hidden = branch.threads.length - THREADS_SHOWN;
-  const conflicts = [...(branch.baseConflicts.length && branch.base ? [{ branch: branch.base, files: branch.baseConflicts }] : []), ...branch.conflicts];
   return (
     <li data-work-branch={branch.branch} className="px-4 py-3">
       <p dir="auto" title={`${branch.branch}\n${branch.path}`} className="truncate font-medium text-ink">{branch.branch}</p>
       <p className="text-[12px] leading-4 text-ink-tertiary">{standing(branch, done)}</p>
-      {conflicts.map((conflict) => <ConflictLine key={conflict.branch} {...conflict} />)}
+      {conflictsOf(branch).map((conflict) => <ConflictLine key={conflict.branch} {...conflict} />)}
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
         {threads.map((thread) => <ThreadPill key={thread.threadId} thread={thread} />)}
         {hidden > 0 && (
@@ -213,31 +187,5 @@ function BranchRow({ branch, done }: { branch: WorkBranch; done: boolean }) {
         {branch.threads.length === 0 && <span className="text-[12px] leading-4 text-ink-tertiary">{t("work.noThread")}</span>}
       </div>
     </li>
-  );
-}
-
-function ConflictLine({ branch, files }: { branch: string; files: string[] }) {
-  const names = files.slice(0, FILES_SHOWN).map((file) => file.slice(file.lastIndexOf("/") + 1));
-  const rest = files.length - names.length;
-  const told = rest > 0 ? [...names, t("work.moreFiles", { count: rest })] : names;
-  return (
-    <p title={files.join("\n")} className="mt-1 flex gap-1.5 text-ink-secondary">
-      <TriangleAlert size={14} aria-hidden="true" className="mt-0.5 shrink-0 text-warning" />
-      <span dir="auto" className="min-w-0 [overflow-wrap:anywhere]">{t("work.conflictsWith", { branch, files: told.join(", ") })}</span>
-    </p>
-  );
-}
-
-function ThreadPill({ thread }: { thread: WorkThread }) {
-  const store = useStoreRef();
-  const showThreads = useShowThreads();
-  const bot = useStoreSelector((state) => state.bots.find((one) => one.id === thread.botId));
-  const title = bot && bot.name !== thread.title ? `${bot.name} · ${thread.title}` : thread.title;
-  return (
-    <button type="button" className="ui-pill max-w-[min(280px,100%)]" title={title} aria-label={t("work.openThread", { title })}
-      onClick={() => openThread(store.dispatch, { botId: thread.botId ?? "", threadId: thread.threadId }, store.state(), showThreads)}>
-      {bot && <BotAvatar bot={bot} state="happy" size={16} motion="none" motionKey={0} animated={false} />}
-      <span dir="auto" className="min-w-0 truncate">{thread.title}</span>
-    </button>
   );
 }
