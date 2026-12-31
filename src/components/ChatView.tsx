@@ -95,7 +95,7 @@ import { ModelPicker } from "./ModelPicker"; import { useFailedTurnFix } from ".
 import { ChatHeaderMenu, ChatMoreMenu } from "./ChatMoreMenu"; import { sharedDepartmentName, TeamOwnHelperHeader, TeamPrivateFirstLine, TeamPrivateHeader, TeamSharedHeader } from "./TeamPrivateChatsLine"; import { ownChatStarted } from "@/state/team-chats"; import { isNewChatThread } from "@/state/new-chat"; import { useBesidePanel } from "@/lib/beside-panel"; import { useAskAbout } from "./SideQuestionDrawer"; import { NewChatUnsent } from "./NewChatUnsent";
 import { useChatFindRequests, useChatFindShortcut } from "@/lib/chat-find";
 import { CitationSelectionToolbar, SentCitations } from "./CitationUI";
-import { SpeakButton, speakReady } from "./SpeakButton";
+import { SpeakButton, speakReady } from "./SpeakButton"; import { explainable, ExplainReplyButton, useExplanationStops } from "./ExplainReplyButton";
 import { CallOverlay } from "./CallView";
 import { LiveCallBar } from "./LiveCallBar";
 import { BotExchangeLine } from "./BotExchangeLine";
@@ -315,14 +315,14 @@ const Bubble = memo(function Bubble({
   const speaking = speech.messageId === message.id && speech.status !== "idle";
   const rawText = peer ? peer.body : botLineText(message);
   const text = user ? rawText : stripLeakedSystemHarnessMessages(rawText);
-  const botMenu = useBotMessageMenu({
+  const readable = speakReady(tts, voiceId, localVoice), explains = !readable && !peer && Boolean(text) && explainable(message), botMenu = useBotMessageMenu({
     text,
     botId, threadId,
     messageId: message.id,
     voiceId, playbackRate,
     tts,
     localVoice,
-    canSpeak: message.kind === "text" && !peer,
+    canSpeak: message.kind === "text" && !peer && !explains,
     viewRaw,
     onToggleRaw: () => setViewRaw((raw) => !raw),
     onRegenerate,
@@ -390,7 +390,7 @@ const Bubble = memo(function Bubble({
       {canReact && !peer && <ReactAction threadId={threadId} message={message} />}
       {!simple && text && <CopyButton text={text} className={messageActionClass} />}
       {text && viewRaw && <RawToggleAction active onToggle={() => setViewRaw(false)} className={messageActionClass} />}
-      {text && (speaking || (message.kind === "text" && !peer && speakReady(tts, voiceId, localVoice))) && <SpeakButton text={text} botId={botId} messageId={message.id} voiceId={voiceId} playbackRate={playbackRate} tts={tts} localVoice={localVoice} className={cn(messageActionClass, speaking && "text-accent")} />}
+      {explains ? <ExplainReplyButton botId={botId} threadId={threadId} messageId={message.id} /> : text && (speaking || (message.kind === "text" && !peer && readable)) && <SpeakButton text={text} botId={botId} messageId={message.id} voiceId={voiceId} playbackRate={playbackRate} tts={tts} localVoice={localVoice} className={cn(messageActionClass, speaking && "text-accent")} />}
     </MessageActions>
   );
 
@@ -791,7 +791,7 @@ export const ChatView = memo(function ChatView({ bot: profile, inForkPanel = fal
   const focus = state.focusMessage?.threadId === bot.threadId ? state.focusMessage : null;
   const showToolCalls = showToolCallsEnabled(state.config) && (!advanced || activity.tools);
   const tts = state.config?.tts;
-  const localVoice = localSystemVoiceActive();
+  const localVoice = localSystemVoiceActive(); useExplanationStops(bot.threadId);
   const locale = activeLocale();
   const busy = Boolean(bot.busy);
   const stoppedAt = useStoppedAt(bot.threadId);

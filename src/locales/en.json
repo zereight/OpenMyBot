@@ -3251,6 +3251,8 @@
   "chat.speak.needsVoice": "Pick a voice in this agent's profile to read messages aloud",
   "chat.speak.stop": "Stop speaking",
   "chat.speak.read": "Read this aloud",
+  "chat.explainAloud": "Explain out loud",
+  "chat.explainAloudFailed": "Couldn't explain this reply. Press the speaker again.",
   "chat.voiceNote.play": "Play voice note",
   "chat.voiceNote.pause": "Pause voice note",
   "chat.voiceNote.seek": "Seek voice note",
