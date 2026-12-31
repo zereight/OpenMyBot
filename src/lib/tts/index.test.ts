@@ -92,6 +92,41 @@ describe("Speaker lifecycle", () => {
     expect(speaker.state).toEqual({ status: "idle" });
   });
 
+  it.each(["render", "play", "stop"])("reads an explanation at 1.5 times to its last sentence, unless stopped (%s)", async (ending) => {
+    const said: { text: string; rate: number }[] = [];
+    vi.stubGlobal("SpeechSynthesisUtterance", class { rate = 1; onend?: () => void; constructor(public text: string) {} });
+    vi.stubGlobal("window", {
+      SpeechSynthesisUtterance,
+      speechSynthesis: {
+        cancel() {},
+        speak: (one: { text: string; rate: number; onend?: () => void }) => { said.push({ text: one.text, rate: one.rate }); one.onend?.(); },
+      },
+    });
+    const sentences = ["첫 번째 문장은 자연스러운 목소리로 읽어요. ", "두 번째 문장에서 소리를 만들지 못했어요. ", "세 번째 문장도 빠지지 않고 읽어야 해요."];
+    vi.stubGlobal("fetch", async (_input: string | URL | Request, init?: RequestInit) => {
+      const broken = ending === "render" && JSON.parse(String(init?.body)).text === sentences[1];
+      return broken ? new Response("{}", { status: 503 }) : new Response(new Blob(["wav"]), { status: 200 });
+    });
+    const speaker = new Speaker();
+    const seen: string[] = [];
+    const reading = speaker.speakOnDevice(async () => sentences.join(""), "ko", "m1");
+    await vi.waitFor(() => expect(speaker.state.status).toBe("speaking"));
+    speaker.subscribe((state) => seen.push(state.error ?? state.status));
+    const first = FakeAudio.latest!;
+    expect(first.playbackRate * 1.05).toBeCloseTo(1.5);
+    expect(first.preservesPitch).toBe(true);
+    if (ending === "stop") speaker.stop();
+    else first.onended?.();
+    if (ending === "play") {
+      await vi.waitFor(() => expect(FakeAudio.latest).not.toBe(first));
+      FakeAudio.latest!.onerror?.();
+    }
+    await reading;
+    expect(said).toEqual(ending === "stop" ? [] : [{ text: sentences.slice(1).join(""), rate: 1.15 }]);
+    expect(speaker.state).toEqual({ status: "idle" });
+    expect(seen.filter((state) => state !== "speaking")).toEqual(["idle"]);
+  });
+
   it("aborts preparation when stopped instead of leaving a request alive", async () => {
     let signal: AbortSignal | undefined;
     vi.stubGlobal(

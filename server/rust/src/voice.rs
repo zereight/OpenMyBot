@@ -7,6 +7,7 @@ use hyper::StatusCode;
 use omb_gate::json::is_js_space;
 use serde_json::{Value, json};
 
+use crate::korean_numbers;
 use crate::reply::{self, Reply};
 use crate::routes::{Refused, Server};
 use crate::routines::text;
@@ -79,7 +80,12 @@ impl Server {
         if self.turns.closing() || !python.exists() {
             return Err(missing());
         }
-        let asked = json!({ "text": said, "language": text(body, "language") });
+        let language = text(body, "language");
+        let said = match language.split('-').next() {
+            Some("ko") => korean_numbers::said(said),
+            _ => said.to_owned(),
+        };
+        let asked = json!({ "text": said, "language": language });
         match self.voice.say(&python, HELPER, &asked) {
             Ok(Some(clip)) => Ok(reply::private("audio/wav", clip)),
             Ok(None) => Err(missing()),
