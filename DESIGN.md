@@ -249,9 +249,11 @@ element's job and never a pixel value:
   brought and says it is merged. A file opens its lines below it, coloured by
   its language as a code block is; a file no grammar fits stays plain. It is read
   when it opens and when Read again is pressed, never by itself, and asks no
-  AI. Ask for a pull request writes the request in the message box and the
-  person sends it: the bot commits and pushes by its own rules, the app never
-  does.
+  AI. A file's speaker is the one exception: pressed, it has AI tell from the
+  file's commits, its lines and this chat what changed and why, shows that under
+  the file and reads it out with this computer's own voice. Ask for a pull
+  request writes the request in the message box and the person sends it: the bot
+  commits and pushes by its own rules, the app never does.
 - **A bot's way of working is drawn beside its instructions.** Way of working,
   in the bot panel under Instructions (Advanced: in the same section), opens a
   pop-up that draws who the bot is, the steps it works in with the jumps between
