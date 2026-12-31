@@ -22,7 +22,6 @@ interface SpeakOptions {
   botId?: string;
   messageId?: string;
   playbackRate?: number;
-  /** Speaks with this device's own voice for that language, whatever voice service is set up. */
   onDevice?: { lang: string };
   /** A stream not yet ended has played every block pushed so far. */
   onDrained?: () => void;
@@ -53,6 +52,17 @@ type TtsPrepareBody = TtsErrorBody & { ready?: boolean; utterances?: string[] };
 
 const IDLE: SpeechSnapshot = { status: "idle" };
 const PREFETCH_WINDOW = 3;
+const SHORTEST_BLOCK = 20;
+
+function spokenBlocks(text: string, lang: string): string[] {
+  const blocks: string[] = [];
+  for (const { segment } of new Intl.Segmenter(lang, { granularity: "sentence" }).segment(text.trim())) {
+    const last = blocks.length - 1;
+    if (last >= 0 && blocks[last]!.length < SHORTEST_BLOCK) blocks[last] += segment;
+    else blocks.push(segment);
+  }
+  return blocks;
+}
 
 export class Speaker {
   private snapshot: SpeechSnapshot = IDLE;
@@ -141,17 +151,26 @@ export class Speaker {
     await stream.end();
   }
 
-  /** Reads out what `write` makes; stopping meanwhile ends its request. Rejects when `write` fails, unless it was stopped. */
   async speakOnDevice(write: (signal: AbortSignal) => Promise<string>, lang: string, messageId: string): Promise<void> {
-    const stream = this.begin({ messageId, onDevice: { lang } });
-    const { signal } = this.request!;
+    const opts: SpeakOptions = { messageId, onDevice: { lang } };
+    const system = this.begin(opts);
+    const controller = this.request!;
+    const { signal } = controller;
+    let text: string;
     try {
-      stream.push(await write(signal));
+      text = await write(signal);
     } catch (error) {
       if (signal.aborted) return;
-      stream.cancel();
+      system.cancel();
       throw error;
     }
+    const natural = (block: string) => this.sound("/api/read-out", { text: block, language: lang }, signal);
+    const blocks = spokenBlocks(text, lang);
+    const first = blocks.length ? await natural(blocks[0]!).catch(() => null) : null;
+    const stream = first
+      ? this.networkStream(opts, () => !signal.aborted, controller, async (block) => (block === blocks[0] ? first : natural(block)))
+      : system;
+    for (const block of first ? blocks : [text]) stream.push(block);
     await stream.end();
   }
 
@@ -214,7 +233,12 @@ export class Speaker {
     };
   }
 
-  private networkStream(opts: SpeakOptions, live: () => boolean, controller: AbortController): SpeechStream {
+  private networkStream(
+    opts: SpeakOptions,
+    live: () => boolean,
+    controller: AbortController,
+    sound = (block: string) => this.sound("/api/tts/speak", { text: block, voiceId: opts.voiceId }, controller.signal),
+  ): SpeechStream {
     type Rendered = { blob: Blob; error?: never } | { blob?: never; error: unknown };
     const pending: string[] = [];
     let closed = false;
@@ -232,7 +256,7 @@ export class Speaker {
     };
     const render = (utterance: string, block: number): Promise<Rendered> => {
       recordBlockTiming(opts.messageId, block, "renderStart");
-      return this.render(utterance, opts.voiceId, controller.signal).then(
+      return sound(utterance).then(
         (blob) => {
           recordBlockTiming(opts.messageId, block, "renderDone");
           return { blob };
@@ -414,11 +438,11 @@ export class Speaker {
     return body.utterances ?? [];
   }
 
-  private async render(text: string, voiceId: string | undefined, signal: AbortSignal): Promise<Blob> {
-    const res = await serverFetch("/api/tts/speak", {
+  private async sound(path: string, asked: object, signal: AbortSignal): Promise<Blob> {
+    const res = await serverFetch(path, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text, voiceId }),
+      body: JSON.stringify(asked),
       signal,
     });
     if (!res.ok) {

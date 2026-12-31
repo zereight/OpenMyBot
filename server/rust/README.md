@@ -97,6 +97,19 @@ node scripts/server-parity.mjs --data <the copy> --node <port> --rust <port>
 
 `--tokens` adds signed-in requests and `--pages` the app's files. It compares status, content type and body byte for byte, and names what it leaves out (`leftOut`). A route counts as ported when this finds no difference.
 
+## The natural voice
+
+The speakers that explain a reply or a changed file ask `POST /api/read-out` for each sentence. It runs
+[Supertonic](https://github.com/supertone-inc/supertonic) from `~/.cache/supertonic-tts/venv` (`src/voice.py`) and
+answers 503 where that is missing, so the window reads with the system's voice. Nothing is downloaded or sent by the
+app. To install it, with the model's OpenRAIL-M licence in mind (about 500 MB):
+
+```bash
+uv venv --python 3.11 ~/.cache/supertonic-tts/venv
+uv pip install --python ~/.cache/supertonic-tts/venv/bin/python 'supertonic==1.3.1'
+~/.cache/supertonic-tts/venv/bin/python -c 'from supertonic import TTS; TTS()'
+```
+
 ## One turn, as Node runs it
 
 ```sh

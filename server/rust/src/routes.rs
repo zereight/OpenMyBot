@@ -52,6 +52,7 @@ use crate::startup;
 use crate::stored::Text;
 use crate::tidy::Tidying;
 use crate::turns::Turns;
+use crate::voice::Voice;
 use crate::waits::Waits;
 use crate::way::Ways;
 use crate::webhooks::{Webhook, Webhooks};
@@ -89,6 +90,7 @@ pub struct Server {
     pub goals: Goals,
     pub sides: Sides,
     pub ways: Ways,
+    pub voice: Voice,
     pub media: Links,
     pub memory: Memory,
     pub board: Board,
@@ -503,6 +505,7 @@ impl Server {
             | Change::Explain
             | Change::TellReply
             | Change::ContinueAfterLimit
+            | Change::ReadOut
             | Change::Way(_)
             | Change::OrderBots
             | Change::OrderSections
@@ -516,6 +519,7 @@ impl Server {
             Change::Progress => return self.progress(body),
             Change::Explain => return self.explain_change(body),
             Change::TellReply => return self.explain_reply(body),
+            Change::ReadOut => return self.read_out(body),
             Change::Way(bot) => return self.draw_way(bot, body),
             Change::SuggestReply => return self.suggest_reply(body),
             Change::RefreshModels(id) => {
@@ -635,6 +639,7 @@ impl Server {
             | Change::Progress
             | Change::Explain
             | Change::TellReply
+            | Change::ReadOut
             | Change::Way(_)
             | Change::SuggestReply
             | Change::RefreshModels(_)
@@ -1909,6 +1914,7 @@ enum Change {
     Progress,
     Explain,
     TellReply,
+    ReadOut,
     Way(String),
     SuggestReply,
     RefreshModels(String),
@@ -1964,6 +1970,7 @@ impl Change {
             ("POST", ["side-question", "progress"]) => return Some(Self::Progress),
             ("POST", ["explain-change"]) => return Some(Self::Explain),
             ("POST", ["explain-reply"]) => return Some(Self::TellReply),
+            ("POST", ["read-out"]) => return Some(Self::ReadOut),
             ("POST", ["bots", bot, "way-of-working"]) => return word(bot).map(Self::Way),
             ("DELETE", ["side-question", id]) => return word(id).map(Self::DropSide),
             ("PUT", ["bots", "order"]) => return Some(Self::OrderBots),
