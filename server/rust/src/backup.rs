@@ -12,15 +12,15 @@ use crate::routes::{Refused, Server};
 use crate::routines::text;
 use crate::sessions::now;
 use crate::turns::{Line, Turn, row};
-use crate::{history, pi_app, usage_limit};
+use crate::{admission, history, pi_app, usage_limit};
 
 const MINUTE: i64 = 60_000;
 /// How long a refusal that names no end holds a model.
 const UNNAMED: i64 = 30 * MINUTE;
 /// A model is asked again after this at the latest: credits may have been bought meanwhile.
 const LONGEST: i64 = 6 * 60 * MINUTE;
-const LIMITS: [&str; 3] = ["usage limit", "quota", "not included in your weekly usage"];
-const SIGN_INS: [&str; 12] = [
+pub(crate) const LIMITS: [&str; 3] = ["usage limit", "quota", "not included in your weekly usage"];
+pub(crate) const SIGN_INS: [&str; 12] = [
     "authentication required",
     "could not authenticate",
     "not authenticated",
@@ -108,20 +108,30 @@ impl Backups {
 impl Server {
     /// The backup a turn of this conversation runs on now, if its own model is held.
     pub(crate) fn backup_for(&self, record: &Value, thread: &str) -> Option<Switch> {
-        let tasks = record["tasks"].as_array()?;
-        let task = tasks.iter().find(|task| task["threadId"] == thread)?;
-        let own = task
-            .get("modelSelection")
-            .unwrap_or(&record["modelSelection"]);
+        let own = admission::selection(record, thread);
         let from = model_of(own)?;
         let why = {
             let held = self.backups.held();
             held.get(&from)?.why
         };
+        let selection = self.backup_of(own)?;
+        let to = model_of(&selection)?;
+        Some(Switch {
+            from,
+            to,
+            why,
+            selection,
+        })
+    }
+
+    /// The backup of a model, unless it is held itself.
+    pub(crate) fn backup_of(&self, own: &Value) -> Option<Value> {
         let config = pi_app::config_file(&self.data).ok()?;
         let chosen = &config["automaticRecovery"];
         let to = model_of(&chosen["backup"]).filter(|_| chosen["enabled"] == true)?;
-        if to == from || self.backups.held().contains_key(&to) || !pi_app::is_pi(&self.data, &to.0)
+        if Some(&to) == model_of(own).as_ref()
+            || self.backups.held().contains_key(&to)
+            || !pi_app::is_pi(&self.data, &to.0)
         {
             return None;
         }
@@ -132,12 +142,7 @@ impl Server {
         {
             selection["effort"] = effort.into();
         }
-        Some(Switch {
-            from,
-            to,
-            why,
-            selection,
-        })
+        Some(selection)
     }
 
     /// The line that tells the conversation, once for each time its model is held.
@@ -154,13 +159,7 @@ impl Server {
         if !first {
             return Ok(());
         }
-        let name = |(instance, model): &Model| {
-            let list = pi_app::models(&self.data, instance);
-            let options = list["options"].as_array();
-            let option = options.and_then(|all| all.iter().find(|one| one["id"] == **model));
-            let label = option.and_then(|option| option["label"].as_str());
-            label.unwrap_or(model).to_owned()
-        };
+        let name = |(instance, model): &Model| pi_app::model_label(&self.data, instance, model);
         let (from, to) = (name(&switch.from), name(&switch.to));
         let (code, what) = match switch.why {
             Why::Limit => ("failoverLimit", "reached its usage limit"),

@@ -76,8 +76,9 @@ pub struct RunEnd<'a> {
     pub said: &'a str,
     pub stopped: bool,
     pub error: Option<&'a str>,
-    /// Teammates it handed work to have not all answered.
     pub hands_on: bool,
+    pub no_retry: bool,
+    pub suppress_notify: bool,
 }
 
 impl RunOf {
@@ -500,7 +501,10 @@ impl Server {
                 let why = "The engine stopped without saying why (stop reason: cancelled).";
                 book.failed(&run.id, why, ended.said, true)
             }
-            (false, Some(why)) => book.failed(&run.id, why, ended.said, false),
+            (false, Some(why)) => {
+                let trouble = book.failed(&run.id, why, ended.said, ended.no_retry);
+                trouble.filter(|_| !ended.suppress_notify)
+            }
         });
         if let Err(error) = settled.and_then(|lost| self.tell_trouble(lost)) {
             eprintln!(

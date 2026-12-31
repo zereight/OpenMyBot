@@ -263,6 +263,13 @@ element's job and never a pixel value:
   under a bot's reply has AI put the reply in easier words when pressed and reads
   that out on this computer. Nothing is added to the chat, and it stops when the
   chat is left. With a voice service the speaker reads the reply itself.
+- **Check before done speaks in one line.** A bot with it on has another model
+  compare a finished answer or goal with the request, without tools, and fixes
+  what that finds, at most twice. The chat reads as working meanwhile and Stop
+  ends it. Each check leaves one quiet line that opens what it said; an answer
+  it sent back folds to one line. Only a clear pass reads as checked: anything
+  else says what is still open, or why it was not checked. Short replies and
+  questions are not checked.
 - **Natural voice.** Both speakers read with Supertonic, sentence by sentence,
   where it is installed on the computer; the text never leaves it. Where it is
   not, or can't say a sentence, the system's own voice reads the rest instead.

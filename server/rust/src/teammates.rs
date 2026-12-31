@@ -1138,6 +1138,7 @@ impl Server {
     pub(crate) fn forget_work(self: &Arc<Self>, threads: &[String]) {
         for thread in threads {
             self.forget_goal(thread);
+            self.checks.forget(thread);
             self.stop_waiting(thread);
         }
         if let Err(error) = self.forget_files(threads) {

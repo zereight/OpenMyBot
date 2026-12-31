@@ -3306,7 +3306,6 @@
   "botSettings.checkWork.title": "ตรวจสอบก่อนทำเสร็จ",
   "botSettings.checkWork.help": "บอทหรือ AI อีกตัวจะตรวจคำตอบแต่ละข้อกับคำขอของคุณก่อนนับว่าเสร็จ โดยตรวจได้สูงสุด {checks} ครั้งและแก้ได้ {fixes} ครั้งต่อคำตอบ แต่ละครั้งใช้ AI เต็มหนึ่งรอบ",
   "botSettings.checkWork.checker": "ตรวจโดย",
-  "botSettings.checkWork.ownThread": "เธรดของตัวเองบน AI อื่น",
   "settings.threadCleanup.title": "ล้างบันทึกเหตุการณ์",
   "settings.threadCleanup.subtitle": "ตัดบันทึกที่เธรดสะสมระหว่างทำงาน",
   "settings.threadCleanup.retention.enable": "ลบบันทึกเหตุการณ์ของเธรดที่เสร็จแล้วหลัง",

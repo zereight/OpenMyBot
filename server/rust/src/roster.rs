@@ -59,6 +59,8 @@ pub struct Bot {
     working: Vec<String>,
     /// Those of them where the turn waits for the owner's answer.
     asking: Vec<String>,
+    /// Those where an answer is being checked between turns.
+    checking: Vec<String>,
 }
 
 /// What a finished turn leaves on its conversation.
@@ -231,6 +233,7 @@ impl Roster {
                     about: about(&json)?,
                     json,
                     working: Vec::new(),
+                    checking: Vec::new(),
                     asking: Vec::new(),
                 })
             })
@@ -636,6 +639,7 @@ impl Roster {
             about: serde_json::from_str(json.get())?,
             json,
             working: Vec::new(),
+            checking: Vec::new(),
             asking: Vec::new(),
         };
         self.bots.insert(0, bot);
@@ -1018,6 +1022,16 @@ impl Roster {
             bot.asking.retain(|one| one != thread);
             if working {
                 bot.working.push(thread.to_owned());
+            }
+        }
+    }
+
+    /// Whether clients are told an answer is being checked there, which reads as work. Nothing of it is saved.
+    pub fn check(&mut self, bot: &str, thread: &str, checking: bool) {
+        if let Some(bot) = self.bots.iter_mut().find(|one| one.about.id == bot) {
+            bot.checking.retain(|one| one != thread);
+            if checking {
+                bot.checking.push(thread.to_owned());
             }
         }
     }
@@ -1438,7 +1452,7 @@ impl Bot {
     /// Whether a turn runs there, and whether it waits for the owner.
     pub fn at_work(&self, thread: &str) -> (bool, bool) {
         let has = |list: &[String]| list.iter().any(|one| one == thread);
-        (has(&self.working), has(&self.asking))
+        (has(&self.working) || has(&self.checking), has(&self.asking))
     }
 
     /// One conversation by itself: the main one under the title it was saved with, which a list calls "Main".
@@ -1506,7 +1520,8 @@ impl Bot {
         for key in BOT_PRIVATE {
             bot.remove(key);
         }
-        tell_activity(&mut bot, !self.working.is_empty(), !self.asking.is_empty());
+        let working = !self.working.is_empty() || !self.checking.is_empty();
+        tell_activity(&mut bot, working, !self.asking.is_empty());
         if granting {
             bot.put("approvalMode", &"ask");
             bot.put("autoApprove", &false);
@@ -1543,6 +1558,7 @@ impl Bot {
                 json,
                 working: self.working.clone(),
                 asking: self.asking.clone(),
+                checking: self.checking.clone(),
             })
         };
         let next = read(&bot)?;
@@ -2026,6 +2042,7 @@ mod tests {
             about: serde_json::from_str(json).unwrap(),
             json: RawValue::from_string(json.into()).unwrap(),
             working: Vec::new(),
+            checking: Vec::new(),
             asking: Vec::new(),
         };
         let pick = |default| ThreadEdit {
@@ -2065,6 +2082,7 @@ mod tests {
             about: serde_json::from_str(json).unwrap(),
             json: RawValue::from_string(json.into()).unwrap(),
             working: Vec::new(),
+            checking: Vec::new(),
             asking: Vec::new(),
         };
         let shown = |gone: &[&str]| {
@@ -2090,6 +2108,7 @@ mod tests {
             about: serde_json::from_str(json).unwrap(),
             json: RawValue::from_string(json.into()).unwrap(),
             working: Vec::new(),
+            checking: Vec::new(),
             asking: Vec::new(),
         };
         assert_eq!(bot.main_thread(), Some("old"));
@@ -2110,6 +2129,7 @@ mod tests {
             about: serde_json::from_str(json).unwrap(),
             json: RawValue::from_string(json.into()).unwrap(),
             working: Vec::new(),
+            checking: Vec::new(),
             asking: Vec::new(),
         };
         let opened = bot.with_thread("new", Some("key"), true).unwrap();

@@ -3470,7 +3470,6 @@
   "botSettings.checkWork.title": "Periksa sebelum selesai",
   "botSettings.checkWork.help": "Bot atau AI lain memeriksa setiap jawaban yang sudah selesai terhadap permintaan Anda sebelum jawaban itu dianggap selesai: hingga {checks} pemeriksaan dan {fixes} perbaikan per jawaban, masing-masing satu giliran AI penuh.",
   "botSettings.checkWork.checker": "Diperiksa oleh",
-  "botSettings.checkWork.ownThread": "Percakapan tersendiri di AI lain",
   "settings.threadCleanup.title": "Pembersihan log peristiwa",
   "settings.threadCleanup.subtitle": "Pangkas log yang menumpuk selama percakapan berjalan.",
   "settings.threadCleanup.retention.enable": "Hapus log peristiwa percakapan yang sudah selesai setelah",

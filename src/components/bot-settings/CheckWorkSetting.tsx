@@ -7,7 +7,7 @@ import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { Select } from "../Select";
 import { Switch } from "../SettingsPrimitives";
 
-const OWN_THREAD = "";
+const AUTOMATIC = "";
 
 /** Check before done: a switch, and once it is on, who checks. */
 export function CheckWorkSetting({ bot, bare = false }: { bot: Bot; bare?: boolean }) {
@@ -21,9 +21,9 @@ export function CheckWorkSetting({ bot, bare = false }: { bot: Bot; bare?: boole
   const picker = on && (
     <label htmlFor={pickerId} className="mt-3 flex items-center gap-3 text-[13px] text-ink-secondary">
       <span className="shrink-0">{t("botSettings.checkWork.checker")}</span>
-      <Select id={pickerId} size="sm" className="min-w-0 max-w-[260px]" value={bot.checkWork?.checker ?? OWN_THREAD}
-        onChange={(event) => set(event.target.value === OWN_THREAD ? {} : { checker: event.target.value })}>
-        <option value={OWN_THREAD}>{t("botSettings.checkWork.ownThread")}</option>
+      <Select id={pickerId} size="sm" className="min-w-0 max-w-[260px]" value={bot.checkWork?.checker ?? AUTOMATIC}
+        onChange={(event) => set(event.target.value === AUTOMATIC ? {} : { checker: event.target.value })}>
+        <option value={AUTOMATIC}>{t("botSettings.checkWork.automatic")}</option>
         {others.split("\n").filter(Boolean).map((entry) => {
           const [id, name] = entry.split("\u0000") as [string, string];
           return <option key={id} value={id}>{name}</option>;

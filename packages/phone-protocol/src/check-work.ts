@@ -1,8 +1,7 @@
 /** Check before done, a bot's setting (`WireBot.checkWork`). Present: an answer that finishes the person's request in
  * the bot's own chat is checked against that request before it is final; absent or null: off. */
 export interface CheckWork {
-  /** The bot that checks. Absent: a thread of the bot's own on another provider's model, or on its own model when no
-   * other is connected. */
+  /** The bot that checks. Absent: the backup model, or the bot's own model when no backup is set. */
   checker?: string;
 }
 
