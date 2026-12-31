@@ -5,7 +5,7 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -156,6 +156,8 @@ pub(crate) struct Git<'a> {
     until: Instant,
     /// Where what git makes goes instead of the repository, and the repository's own objects.
     pub(crate) scratch: Option<(PathBuf, PathBuf)>,
+    /// The repository when it is not the folder's own.
+    apart: Option<&'a Path>,
 }
 
 impl<'a> Git<'a> {
@@ -165,6 +167,7 @@ impl<'a> Git<'a> {
             config: vec![("core.fsmonitor".into(), "false")],
             until,
             scratch: None,
+            apart: None,
         };
         let asked = [
             "config",
@@ -195,10 +198,45 @@ impl<'a> Git<'a> {
         Ok(git)
     }
 
+    /// Works on the folder with the repository `dir`, and with nobody's settings.
+    pub(crate) fn apart(folder: &'a Path, dir: &'a Path, until: Instant) -> Self {
+        let config = [
+            ("core.fsmonitor", "false"),
+            ("core.hooksPath", "/dev/null"),
+            ("core.excludesFile", "/dev/null"),
+            ("core.attributesFile", "/dev/null"),
+            ("user.name", "OpenMyBot"),
+            ("user.email", "turns@openmybot.invalid"),
+            ("commit.gpgSign", "false"),
+        ];
+        Self {
+            repo: folder,
+            config: config.map(|(key, value)| (key.into(), value)).into(),
+            until,
+            scratch: None,
+            apart: Some(dir),
+        }
+    }
+
+    pub(crate) fn set(&mut self, key: &str, value: &'static str) {
+        self.config.push((key.into(), value));
+    }
+
     /// What git says, at most `most` bytes of it, and whether that is all.
     pub(crate) fn run(
         &self,
         args: &[&str],
+        most: u64,
+        fine: &[i32],
+    ) -> Result<(Vec<u8>, bool), String> {
+        self.feed(args, Vec::new(), most, fine)
+    }
+
+    /// The same, with something for it to read.
+    pub(crate) fn feed(
+        &self,
+        args: &[&str],
+        given: Vec<u8>,
         most: u64,
         fine: &[i32],
     ) -> Result<(Vec<u8>, bool), String> {
@@ -219,7 +257,10 @@ impl<'a> Git<'a> {
             .env("GIT_LITERAL_PATHSPECS", "1")
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_CONFIG_COUNT", self.config.len().to_string())
-            .stdin(Stdio::null())
+            .stdin(match given.is_empty() {
+                true => Stdio::null(),
+                false => Stdio::piped(),
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         for (at, (key, value)) in self.config.iter().enumerate() {
@@ -232,7 +273,17 @@ impl<'a> Git<'a> {
                 .env("GIT_OBJECT_DIRECTORY", scratch)
                 .env("GIT_ALTERNATE_OBJECT_DIRECTORIES", objects);
         }
+        if let Some(dir) = self.apart {
+            command
+                .env("GIT_DIR", dir)
+                .env("GIT_WORK_TREE", self.repo)
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null");
+        }
         let mut child = command.spawn().map_err(|why| failed(&why.to_string()))?;
+        if let Some(mut asks) = child.stdin.take() {
+            thread::spawn(move || asks.write_all(&given));
+        }
         let out = child.stdout.take().expect("its output is piped");
         let (told, hear) = mpsc::channel();
         thread::spawn(move || {
@@ -605,7 +656,7 @@ impl Server {
                 .as_array()
                 .is_some_and(|files| !files.is_empty())
         });
-        let body = json!({ "repos": repos, "checkouts": found.len() });
+        let body = json!({ "repos": repos, "checkouts": found.len(), "turns": self.kept_turns(thread, &folder) });
         Ok(reply::json(StatusCode::OK, &body))
     }
 

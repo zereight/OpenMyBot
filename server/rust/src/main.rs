@@ -55,6 +55,7 @@ mod programs;
 mod progress;
 mod prompt;
 mod pull_request;
+mod put_back;
 mod questions;
 mod reactions;
 mod recall;
@@ -254,6 +255,7 @@ fn server(arguments: &Arguments) -> Result<Arc<Server>, String> {
         ways: Ways::default(),
         backups: Default::default(),
         checks: Default::default(),
+        folders: Default::default(),
         voice: Default::default(),
         media: Default::default(),
         memory: Memory::default(),
@@ -326,7 +328,14 @@ async fn tidy_memories(server: Arc<Server>) {
         tokio::time::sleep(rest).await;
         rest = Duration::from_secs(10 * 60);
         let server = server.clone();
-        if let Err(error) = tokio::task::spawn_blocking(move || server.tidy_due()).await {
+        if let Err(error) = tokio::task::spawn_blocking(move || {
+            if !server.turns.any() {
+                put_back::sweep(&server.data);
+            }
+            server.tidy_due()
+        })
+        .await
+        {
             eprintln!("omb-server: a tidy-up of the memories broke off: {error}");
         }
     }

@@ -259,6 +259,10 @@ element's job and never a pixel value:
   and goes with the person's next message. The request's last
   paragraph, which the person can delete, has the bot follow the pull request
   until it can be merged, and leaves merging to the person.
+  Above the checkouts it lists what each answer changed in the chat's folder,
+  the newest three first. Put files back returns those files to what they were
+  before that answer, without asking first, because Undo is in its place
+  afterwards. A file that changed since is left alone and named.
 - **A reply's speaker explains it.** With no voice service set up, the speaker
   under a bot's reply has AI put the reply in easier words when pressed and reads
   that out on this computer. Nothing is added to the chat, and it stops when the

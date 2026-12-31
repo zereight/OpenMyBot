@@ -15,6 +15,7 @@ use serde_json::Value;
 use crate::engine;
 use crate::inbox;
 use crate::messages::{Error, Messages};
+use crate::put_back;
 use crate::stored;
 
 const LOG_MAX: u64 = 64 * 1024 * 1024;
@@ -163,6 +164,7 @@ impl Leftovers {
 pub fn remove(data: &Path, messages: &Messages, gone: &[Leftovers]) {
     for one in gone {
         let thread = &one.thread;
+        put_back::forget(data, thread);
         for name in [
             format!("messages-{thread}.json"),
             format!("messages-{thread}.json.imported"),

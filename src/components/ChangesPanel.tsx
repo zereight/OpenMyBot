@@ -17,6 +17,7 @@ import { isNewChatThread } from "@/state/new-chat";
 import { plainPreviewText } from "../../shared/plain-preview";
 import { BesidePanel } from "./BesidePanel";
 import { LineComment, LineCommentButton, LineCommentForm } from "./LineComments";
+import { TurnFiles, type ChangedTurn } from "./TurnFiles";
 import { ConflictLine, conflictsOf, ThreadPill, type WorkBranch } from "./work-branch";
 
 const THREADS_SHOWN = 3;
@@ -48,9 +49,10 @@ interface ChangedRepo {
 interface Changes {
   repos: ChangedRepo[];
   checkouts: number;
+  turns?: ChangedTurn[];
 }
 
-/** Beside a bot's chat: what its checkouts changed. Read when it opens and when asked, by git alone. */
+/** Beside a bot's chat: what its answers and its checkouts changed. Read when it opens and when asked, by git alone. */
 export function ChangesPanel({ bot: profile }: { bot: Bot }) {
   const { id, threadId } = currentTaskBot(profile);
   return <ThreadChanges key={threadId} botId={id} threadId={threadId} />;
@@ -74,7 +76,7 @@ function ThreadChanges({ botId, threadId }: { botId: string; threadId: string })
     }
   }, [threadId]);
   useEffect(() => { if (!fresh) void refresh(); }, [fresh, refresh]);
-  const repos = read?.changes.repos ?? [];
+  const repos = read?.changes.repos ?? [], turns = read?.changes.turns ?? [];
   const empty = fresh || read?.changes.checkouts === 0 ? "changedFiles.noRepo" : read ? "changedFiles.none" : "changedFiles.reading";
   return (
     <BesidePanel title={t("changedFiles.title")} closeLabel={t("changedFiles.close")} data-changes=""
@@ -87,7 +89,8 @@ function ThreadChanges({ botId, threadId }: { botId: string; threadId: string })
       }>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 pb-3 text-[13px] leading-[18px]">
         {failed && <p role="alert" className="text-danger">{t("changedFiles.failed")}</p>}
-        {repos.length === 0 && !(failed && !read) && <p role="status" className="text-ink-secondary">{t(empty)}</p>}
+        {repos.length + turns.length === 0 && !(failed && !read) && <p role="status" className="text-ink-secondary">{t(empty)}</p>}
+        {turns.length > 0 && <TurnFiles threadId={threadId} turns={turns} onChanged={refresh} />}
         {read && repos.map((repo) => <Repo key={repo.path} botId={botId} threadId={threadId} repo={repo} at={read.at} />)}
       </div>
     </BesidePanel>
@@ -153,7 +156,7 @@ function Conflicts({ threadId, checkout, branch }: { threadId: string; checkout:
   });
 }
 
-/** What the person sends the bot, which commits by its own rules: the app itself changes nothing in a checkout. */
+/** What the person sends the bot, which commits by its own rules: the app itself commits nothing. */
 function pullRequestAsk(path: string, branch: string | null, against: string): string {
   const ask = branch === null || `origin/${branch}` === against
     ? t("changedFiles.askNewBranch", { path, against })

@@ -208,3 +208,24 @@ it("puts comments on lines in the message box, sends nothing, and lets go of the
   expect(host.querySelector("[data-line-comment]")).toBeNull();
   setFileCommentStatus("t11", fileCommentsFor("t11")[1]!.id, "resolved");
 });
+
+it("puts an answer's files back and undoes it, and names the ones it left alone", async () => {
+  const turn = { turn: "one", at: Date.now(), putBack: false, files: [{ path: "src/a.ts", state: "changed" }, { path: "new.md", state: "added" }] };
+  const older = [1, 2, 3].map((n) => ({ ...turn, turn: `older-${n}` }));
+  api.mockResolvedValueOnce({ repos: [], checkouts: 0, turns: [turn, ...older] });
+  show("t20");
+  await vi.waitFor(() => expect(host.querySelectorAll("[data-changed-turn]")).toHaveLength(3));
+  expect(host.textContent).not.toContain("has not worked in a Git repository");
+  press("Show earlier answers: 1");
+  expect(host.querySelectorAll("[data-changed-turn]")).toHaveLength(4);
+  api.mockResolvedValueOnce({ left: ["src/a.ts"] }).mockResolvedValueOnce({ repos: [], checkouts: 0, turns: [{ ...turn, putBack: true }, ...older] });
+  press("Put back the files of");
+  await vi.waitFor(() => expect(host.querySelector("[data-left-alone]")?.textContent).toContain("src/a.ts"));
+  expect(api.mock.calls[1]).toEqual(["/api/threads/t20/put-back", { method: "POST", body: JSON.stringify({ turn: "one", undo: false }) }]);
+  await vi.waitFor(() => expect(host.textContent).toContain("Put back · Files: 2"));
+  await vi.waitFor(() => expect(host.querySelector("[aria-busy=true]")).toBeNull());
+  api.mockRejectedValueOnce(new ApiError("busy", 409));
+  press("Undo putting back");
+  await vi.waitFor(() => expect(host.querySelector('[role="alert"]')?.textContent).toContain("A bot is working in this folder"));
+  expect(JSON.parse(api.mock.calls.at(-1)![1].body)).toEqual({ turn: "one", undo: true });
+});

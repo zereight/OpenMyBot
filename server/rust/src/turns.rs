@@ -1437,7 +1437,13 @@ impl Server {
         let mut heard = Heard::default();
         let mut session = None;
         self.memory.turn_starts(&self.data, &turn.bot);
+        let launch = &turn.plan.launch;
+        if launch.own_folder {
+            let _ = engine::private_dir(&launch.cwd);
+        }
+        let watched = self.watch_folder(&turn.bot, &turn.thread, &launch.cwd);
         let outcome = self.ask(&turn, &mut heard, &mut session);
+        let watched = watched.and_then(|watched| watched.turn_ended(&turn.thread, &turn.id));
         self.memory.turn_ends(&self.data, &turn.bot, &turn.thread);
         let (stopped, rule) = {
             let mut state = self.turns.state();
@@ -1528,6 +1534,9 @@ impl Server {
                 "omb-server: {} does not wait for its usage limit: {error}",
                 turn.thread
             );
+        }
+        if let Some(watched) = watched {
+            watched.finish();
         }
         self.report_automations();
         self.drain();
