@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -55,7 +55,7 @@ pub struct Pi {
     steering: Steering,
     stdout: BufReader<ChildStdout>,
     private: PathBuf,
-    /// How much the model it runs can read at once.
+    started: Instant,
     window: Option<u64>,
 }
 
@@ -211,6 +211,22 @@ impl Usage {
         }
         if read > 0 {
             self.context = Some(read + count("output"));
+        }
+    }
+
+    pub fn merge(&mut self, other: Usage) {
+        self.input += other.input;
+        self.cached += other.cached;
+        self.output += other.output;
+        self.cost = match (self.cost, other.cost) {
+            (Some(a), Some(b)) => Some(a + b),
+            (a, b) => a.or(b),
+        };
+        if other.context.is_some() {
+            self.context = other.context;
+        }
+        if other.window.is_some() {
+            self.window = other.window;
         }
     }
 }
@@ -385,6 +401,10 @@ impl Launch {
         if let Some(receipt) = &receipt {
             config.insert("scopeReadyPath".into(), receipt.to_string_lossy().into());
         }
+        config.insert(
+            "mcpPidsPath".into(),
+            private.join("mcp-pids.json").to_string_lossy().into(),
+        );
         let (port, token) = &self.agents;
         if *port > 0 {
             let program = std::env::current_exe().map_err(failed)?;
@@ -410,6 +430,19 @@ impl Launch {
             .open(&servers)
             .and_then(|mut file| file.write_all(Value::from(config).to_string().as_bytes()))
             .map_err(failed)?;
+        let bash_env = private.join("bash-env.sh");
+        let pgids_file = private.join("bash-pgids.log");
+        let quoted_log = pgids_file.to_string_lossy().replace('\'', "'\\''");
+        let hook = format!(
+            "unset BASH_ENV\n_omb_p=$(/bin/ps -o pgid= -p $$ 2>/dev/null)\n[ -n \"$_omb_p\" ] && printf '%s\\n' \"$_omb_p\" >> '{quoted_log}' 2>/dev/null\nunset _omb_p\n:\n"
+        );
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&bash_env)
+            .and_then(|mut file| file.write_all(hook.as_bytes()))
+            .map_err(failed)?;
         let mut command = command(&self.cli, &self.environment, self.agent_dir.as_deref());
         command
             .args(["--mode", "rpc", "--session-dir"])
@@ -427,6 +460,9 @@ impl Launch {
             .arg(&system)
             .current_dir(&self.cwd)
             .env("OMB_MCP_CONFIG", &servers);
+        if !self.environment.iter().any(|(name, _)| name == "BASH_ENV") {
+            command.env("BASH_ENV", &bash_env);
+        }
         let errors = File::create(private.join("stderr.log")).map_err(failed)?;
         let mut child = command
             .stdin(Stdio::piped())
@@ -443,6 +479,7 @@ impl Launch {
             stdout: BufReader::new(child.stdout.take().expect("stdout was piped")),
             child,
             private,
+            started: Instant::now(),
             window: None,
         })
     }
@@ -484,6 +521,33 @@ pub fn uuid() -> String {
 impl Pi {
     pub fn id(&self) -> u32 {
         self.child.id()
+    }
+
+    pub fn mcp_pids(&self) -> Vec<u32> {
+        let Ok(raw) = fs::read_to_string(self.private.join("mcp-pids.json")) else {
+            return Vec::new();
+        };
+        serde_json::from_str::<Vec<u32>>(&raw).unwrap_or_default()
+    }
+
+    pub fn tracked_pgids(&self) -> Vec<u32> {
+        let Ok(raw) = fs::read_to_string(self.private.join("bash-pgids.log")) else {
+            return Vec::new();
+        };
+        let mut seen = Vec::new();
+        for line in raw.lines() {
+            if let Ok(pgid) = line.trim().parse::<u32>()
+                && pgid > 1
+                && !seen.contains(&pgid)
+            {
+                seen.push(pgid);
+            }
+        }
+        seen
+    }
+
+    pub fn started_at(&self) -> Instant {
+        self.started
     }
 
     fn send(&mut self, frame: &Value) -> Result<(), String> {
@@ -728,6 +792,29 @@ mod tests {
         assert_eq!(usage, read);
         usage.add(&serde_json::json!({ "input": 0, "output": 0, "cost": { "total": 0 } }));
         assert_eq!(usage, read, "a call that failed changes nothing");
+
+        let mut merged = Usage {
+            input: 100,
+            cached: 50,
+            output: 20,
+            cost: Some(0.1),
+            context: Some(120),
+            window: Some(200_000),
+        };
+        merged.merge(Usage {
+            input: 80,
+            cached: 40,
+            output: 10,
+            cost: Some(0.05),
+            context: Some(150),
+            window: Some(200_000),
+        });
+        assert_eq!(merged.input, 180);
+        assert_eq!(merged.cached, 90);
+        assert_eq!(merged.output, 30);
+        assert!((merged.cost.unwrap() - 0.15).abs() < 1e-9);
+        assert_eq!(merged.context, Some(150));
+        assert_eq!(merged.window, Some(200_000));
     }
 
     fn scripted(root: &Path, script: &str, environment: Vec<(String, String)>) -> Launch {
@@ -808,7 +895,11 @@ mod tests {
         for name in names {
             let shells_own = ["PWD", "SHLVL", "_", "__CF_USER_TEXT_ENCODING"].contains(&name);
             assert!(
-                name == "SEEN" || name == "OMB_MCP_CONFIG" || PASSED.contains(&name) || shells_own,
+                name == "SEEN"
+                    || name == "OMB_MCP_CONFIG"
+                    || name == "BASH_ENV"
+                    || PASSED.contains(&name)
+                    || shells_own,
                 "{name}"
             );
         }

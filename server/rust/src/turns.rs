@@ -44,6 +44,7 @@ use crate::stored;
 use crate::teammates::{Asker, WorkEnd, WorkOf};
 use crate::tidy;
 use crate::tool_text;
+use crate::unfinished;
 use crate::usage_limit;
 use crate::widget;
 use crate::widgets::Press;
@@ -96,8 +97,9 @@ struct Running {
     asker: Option<Asker>,
     token: String,
     attached: usize,
-    /// What the owner said for good, until the bot saves something.
     rule: Option<String>,
+    delivered: bool,
+    deferred: bool,
 }
 
 impl Turns {
@@ -214,11 +216,34 @@ impl Turns {
         running.asker.clone()
     }
 
-    /// What the owner said for good in this turn is saved.
     pub fn rule_saved(&self, thread: &str) {
         if let Some(running) = self.state().running.get_mut(thread) {
             running.rule = None;
         }
+    }
+
+    pub fn mark_delivered(&self, thread: &str) {
+        if let Some(running) = self.state().running.get_mut(thread) {
+            running.delivered = true;
+        }
+    }
+
+    pub fn mark_deferred(&self, thread: &str) {
+        if let Some(running) = self.state().running.get_mut(thread) {
+            running.deferred = true;
+        }
+    }
+
+    pub fn turn_flags(&self, thread: &str) -> (bool, bool, bool) {
+        let state = self.state();
+        let Some(running) = state.running.get(thread) else {
+            return (true, false, false);
+        };
+        (
+            state.closing || running.stopped,
+            running.delivered,
+            running.deferred,
+        )
     }
 
     pub fn closing(&self) -> bool {
@@ -1683,10 +1708,37 @@ impl Server {
                 None => turn.words.clone(),
             };
             let text = format!("{}\n\n{text}", turn.plan.clock);
-            pi.prompt(&text, &turn.pictures, |said| {
+            let mut usage = pi.prompt(&text, &turn.pictures, |said| {
                 self.hear(turn, heard, said)
                     .map_err(|error| format!("the turn could not be stored: {error}"))
-            })
+            })?;
+            let (stopped, delivered, deferred) = self.turns.turn_flags(&turn.thread);
+            let work = turn.work.as_ref().map(|work| work.id.as_str());
+            if turn.goal.is_none()
+                && !stopped
+                && !deferred
+                && !self.awaits_teammates(work, &turn.id)
+            {
+                let extra_pgids = pi.tracked_pgids();
+                let max_age = pi.started_at().elapsed().as_secs().saturating_add(2);
+                let children =
+                    unfinished::live_children(pi.id(), &extra_pgids, &pi.mcp_pids(), max_age);
+                let empty_reply =
+                    heard.words.trim().is_empty() && heard.said.is_none() && !delivered;
+                if let Some(signal) = unfinished::Signal::of(children, empty_reply)
+                    && !self.turns.is_stopped(&turn.thread)
+                {
+                    self.keep_words(turn, heard)
+                        .map_err(|error| format!("the turn could not be stored: {error}"))?;
+                    let nudge = unfinished::nudge_prompt(&signal);
+                    let more = pi.prompt(&nudge, &[], |said| {
+                        self.hear(turn, heard, said)
+                            .map_err(|error| format!("the turn could not be stored: {error}"))
+                    })?;
+                    usage.merge(more);
+                }
+            }
+            Ok(usage)
         })();
         if let Some(running) = self.turns.state().running.get_mut(&turn.thread) {
             running.pid = None;
@@ -1820,6 +1872,7 @@ impl Server {
             }
             Said::Asked { request, frame } => {
                 self.keep_words(turn, heard)?;
+                self.turns.mark_delivered(&turn.thread);
                 match Question::of(frame, &turn.plan.held) {
                     Some(question) => self.show_question(turn, request, question)?,
                     None => self.approve(turn, request, frame)?,
