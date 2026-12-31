@@ -47,6 +47,7 @@ export function fileCommentPlaceLabel(anchor: FileCommentAnchor): string {
   if (anchor.kind === "page") return t("fileComments.page", { page: anchor.page });
   if (anchor.kind === "cells") return t("fileComments.cells", { sheet: anchor.sheet, cells: anchor.cells });
   if (anchor.kind === "passage") return t("fileComments.passage");
+  if (anchor.kind === "removed") return t("changedFiles.removedLine", { line: anchor.startLine });
   return anchor.startLine === anchor.endLine ? t("fileComments.line", { line: anchor.startLine }) : t("fileComments.lines", { start: anchor.startLine, end: anchor.endLine });
 }
 

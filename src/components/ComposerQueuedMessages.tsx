@@ -124,7 +124,7 @@ export function QueuedComposerMessages({
       )}
       <ul className="divide-y divide-hairline/25" aria-label={t("composer.queued.list")}>
         {items.map((item, index) => {
-          const label = queuedMessageLabel(item.text);
+          const label = queuedMessageLabel(item.text) || t("fileComments.title");
           return <li key={item.queueId} className="flex min-h-10 min-w-0 items-center gap-2 px-2.5 py-1.5">
             <CornerDownRight
               size={14}

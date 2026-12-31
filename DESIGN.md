@@ -253,7 +253,10 @@ element's job and never a pixel value:
   file's commits, its lines and this chat what changed and why, shows that under
   the file and reads it out on this computer (Natural voice, below). Ask for a pull
   request writes the request in the message box and the person sends it: the bot
-  commits and pushes by its own rules, the app never does. The request's last
+  commits and pushes by its own rules, the app never does. A + on the line under
+  the pointer, or moved with the arrow keys, opens a note below it: the comment
+  waits in the message box as one on a previewed file does, stays under its line,
+  and goes with the person's next message. The request's last
   paragraph, which the person can delete, has the bot follow the pull request
   until it can be merged, and leaves merging to the person.
 - **A reply's speaker explains it.** With no voice service set up, the speaker

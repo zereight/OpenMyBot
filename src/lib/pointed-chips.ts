@@ -1,7 +1,7 @@
 // The parts of a bot's page the person pointed at, waiting in the composer for their next message.
 import { useSyncExternalStore } from "react";
 import { POINT_LIMITS, type PointedElement } from "../../shared/app-frame/point";
-import { anchorIn, FILE_COMMENT_LIMITS, isStoredFileComment, type FileComment } from "../../shared/file-comment";
+import { anchorIn, FILE_COMMENT_LIMITS, isStoredFileComment, lineStart, type FileComment } from "../../shared/file-comment";
 import { storeDraftPart, storedDraftPart } from "./drafts";
 import { randomUuid } from "./random-uuid";
 
@@ -198,7 +198,7 @@ export function reattachFileComments(threadId: string, path: string, source: str
   setComments(threadId, (comment) => {
     if (comment.path !== path || comment.status === "resolved" || comment.anchor.kind !== "lines") return comment;
     const old = comment.anchor;
-    const found = anchorIn(source, comment.quote, comment.before, comment.after, old.start);
+    const found = anchorIn(source, comment.quote, comment.before, comment.after, old.end ? old.start : lineStart(source, old.startLine));
     if (!found) {
       if (comment.status === "sent") return { ...comment, status: "resolved", gone: true };
       return comment.status !== "queued" ? { ...comment, status: "resolved" } : comment.gone ? comment : { ...comment, gone: true };
