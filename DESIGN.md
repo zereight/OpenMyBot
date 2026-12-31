@@ -262,7 +262,13 @@ element's job and never a pixel value:
   chat is left. With a voice service the speaker reads the reply itself.
 - **Natural voice.** Both speakers read with Supertonic, sentence by sentence,
   where it is installed on the computer; the text never leaves it. Where it is
-  not, or can't say the first sentence, the system's own voice reads instead.
+  not, or can't say a sentence, the system's own voice reads the rest instead.
+  Explanations play at 1.5 times normal speed. The model itself speaks at its
+  normal speed and the player speeds the sound up: asked to speak faster, the
+  model skips words. Korean numbers reach it written out in words: it slurs
+  digits.
+  WebKit's rate for the system's voice is not a multiple: 1.15 sounds 1.5 times
+  as fast, and 1.5 almost three times.
 - **A bot's way of working is drawn beside its chat.** Way of working, in the
   bot panel under Instructions (Advanced: in the same section), opens in the
   side chat's place (a pop-up in a narrow window) and draws who the bot is, the

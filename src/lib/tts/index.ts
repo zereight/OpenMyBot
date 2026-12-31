@@ -53,6 +53,8 @@ type TtsPrepareBody = TtsErrorBody & { ready?: boolean; utterances?: string[] };
 const IDLE: SpeechSnapshot = { status: "idle" };
 const PREFETCH_WINDOW = 3;
 const SHORTEST_BLOCK = 20;
+const NATURAL_VOICE_RATE = 1.5 / 1.05;
+const SYSTEM_VOICE_RATE = 1.15;
 
 function spokenBlocks(text: string, lang: string): string[] {
   const blocks: string[] = [];
@@ -152,7 +154,7 @@ export class Speaker {
   }
 
   async speakOnDevice(write: (signal: AbortSignal) => Promise<string>, lang: string, messageId: string): Promise<void> {
-    const opts: SpeakOptions = { messageId, onDevice: { lang } };
+    const opts: SpeakOptions = { messageId, onDevice: { lang }, playbackRate: SYSTEM_VOICE_RATE };
     const system = this.begin(opts);
     const controller = this.request!;
     const { signal } = controller;
@@ -167,8 +169,15 @@ export class Speaker {
     const natural = (block: string) => this.sound("/api/read-out", { text: block, language: lang }, signal);
     const blocks = spokenBlocks(text, lang);
     const first = blocks.length ? await natural(blocks[0]!).catch(() => null) : null;
+    const live = () => !signal.aborted;
     const stream = first
-      ? this.networkStream(opts, () => !signal.aborted, controller, async (block) => (block === blocks[0] ? first : natural(block)))
+      ? this.networkStream(
+        { ...opts, playbackRate: NATURAL_VOICE_RATE },
+        live,
+        controller,
+        async (block) => (block === blocks[0] ? first : natural(block)),
+        (rest) => this.speakWithLocalSystem(rest, opts, live),
+      )
       : system;
     for (const block of first ? blocks : [text]) stream.push(block);
     await stream.end();
@@ -238,6 +247,7 @@ export class Speaker {
     live: () => boolean,
     controller: AbortController,
     sound = (block: string) => this.sound("/api/tts/speak", { text: block, voiceId: opts.voiceId }, controller.signal),
+    readRest?: (rest: string) => Promise<void>,
   ): SpeechStream {
     type Rendered = { blob: Blob; error?: never } | { blob?: never; error: unknown };
     const pending: string[] = [];
@@ -291,6 +301,7 @@ export class Speaker {
         }
         const rendered = await next;
         if ("error" in rendered) {
+          if (readRest && live()) return readRest(pending.slice(at).join(""));
           if (live()) {
             this.set({ ...IDLE, error: rendered.error instanceof Error ? rendered.error.message : String(rendered.error) });
           }
@@ -304,6 +315,7 @@ export class Speaker {
         this.set({ status: "speaking", botId: opts.botId, messageId: opts.messageId, caption: pending[at]! });
         const played = await this.play(rendered.blob, live, opts.messageId, at, opts.playbackRate ?? 1);
         if (!played || !live()) {
+          if (readRest && live()) return readRest(pending.slice(at).join(""));
           if (live()) this.set({ ...IDLE, error: t("voice.error.clip") });
           controller.abort();
           return;
