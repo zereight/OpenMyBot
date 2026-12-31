@@ -127,7 +127,7 @@ export function AttachmentPreviewDialog({
       >
         <header className="flex shrink-0 flex-col gap-1 border-b sm:flex-row sm:items-center sm:justify-between sm:gap-4 border-white/10 bg-black/45 px-4 py-3">
           <div className="min-w-0">
-            <div className="truncate text-[13px] font-medium text-white">{current.name}</div>
+            <div className="truncate text-[13px] font-medium text-white" title={current.name}>{current.name}</div>
             <div className="text-[11px] text-white/50">
               {items.length > 1
                 ? t("attach.position", { index: activeIndex + 1, count: items.length })
@@ -139,7 +139,7 @@ export function AttachmentPreviewDialog({
               type="button"
               onClick={zoom.scale === 1 ? undefined : () => zoom.step(-1)}
               aria-disabled={zoom.scale === 1}
-              className="flex size-9 items-center justify-center rounded-lg text-white/65 hover:bg-white/10 hover:text-white aria-disabled:pointer-events-none aria-disabled:opacity-40"
+              className="flex size-9 items-center justify-center rounded-lg text-white/65 hover:bg-white/10 hover:text-white active:bg-white/20 aria-disabled:pointer-events-none aria-disabled:opacity-40"
               aria-label={t("attach.zoomOut")}
               title={t("attach.zoomOut")}
             >
@@ -149,7 +149,7 @@ export function AttachmentPreviewDialog({
               type="button"
               onClick={zoom.scale === 1 ? undefined : zoom.reset}
               aria-disabled={zoom.scale === 1}
-              className="h-9 min-w-12 rounded-lg px-1.5 text-[12px] tabular-nums text-white/65 hover:bg-white/10 hover:text-white aria-disabled:pointer-events-none"
+              className="h-9 min-w-12 rounded-lg px-1.5 text-[12px] tabular-nums text-white/65 hover:bg-white/10 hover:text-white active:bg-white/20 aria-disabled:pointer-events-none"
               aria-label={t("attach.zoomReset")}
               title={t("attach.zoomReset")}
             >
@@ -159,7 +159,7 @@ export function AttachmentPreviewDialog({
               type="button"
               onClick={zoom.scale >= PREVIEW_ZOOM_MAX ? undefined : () => zoom.step(1)}
               aria-disabled={zoom.scale >= PREVIEW_ZOOM_MAX}
-              className="flex size-9 items-center justify-center rounded-lg text-white/65 hover:bg-white/10 hover:text-white aria-disabled:pointer-events-none aria-disabled:opacity-40"
+              className="flex size-9 items-center justify-center rounded-lg text-white/65 hover:bg-white/10 hover:text-white active:bg-white/20 aria-disabled:pointer-events-none aria-disabled:opacity-40"
               aria-label={t("attach.zoomIn")}
               title={t("attach.zoomIn")}
             >
