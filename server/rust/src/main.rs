@@ -254,6 +254,11 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         work: Default::default(),
         port: arguments.port,
     });
+    if arguments.own
+        && let Err(error) = server.end_cut_turns()
+    {
+        eprintln!("omb-server: the turns a restart cut were not told: {error}");
+    }
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, arguments.port));
     let listener = TcpListener::bind(address)
         .await

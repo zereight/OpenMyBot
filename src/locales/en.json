@@ -5976,6 +5976,8 @@
   "limits.markerDrop": "Drop a bot or an automation here to run it when {engine}'s limit resets",
   "limits.callNotOnReset": "A call keeps its time. Drop a bot or an automation on a reset instead.",
   "chat.limit.continueAt": "Continue at {time} when your limit resets",
+  "chat.cut.continue": "Continue",
+  "chat.cut.continueWords": "Continue where you were cut off. First check what is already done, so nothing is done twice.",
   "routines.limitReset.option": "When my AI limit resets",
   "routines.limitReset.engine": "Which AI",
   "routines.limitReset.repeat": "How often",
