@@ -234,7 +234,11 @@ fn has_unsafe_regex_construct(pattern: &str) -> bool {
     false
 }
 
-fn pattern_list(value: &Value, regex: bool, label: &str) -> Result<Vec<Pattern>, String> {
+fn pattern_list(
+    value: &Value,
+    regex: bool,
+    label: &str,
+) -> Result<(Vec<Pattern>, Vec<String>), String> {
     let list = value
         .as_array()
         .filter(|list| !list.is_empty() && list.len() <= MAX_PATTERNS_PER_LIST)
@@ -245,6 +249,7 @@ fn pattern_list(value: &Value, regex: bool, label: &str) -> Result<Vec<Pattern>,
         })?;
     let mut seen = HashSet::new();
     let mut patterns = Vec::new();
+    let mut raw_list = Vec::new();
     for raw in list {
         let text = raw
             .as_str()
@@ -268,9 +273,10 @@ fn pattern_list(value: &Value, regex: bool, label: &str) -> Result<Vec<Pattern>,
         };
         if seen.insert(text) {
             patterns.push(pattern);
+            raw_list.push(text.to_owned());
         }
     }
-    Ok(patterns)
+    Ok((patterns, raw_list))
 }
 
 fn field_name(text: &str) -> bool {
@@ -280,7 +286,33 @@ fn field_name(text: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-'))
 }
 
-fn parse_match(value: &Value) -> Result<Match, String> {
+#[derive(PartialEq, Eq, Hash)]
+struct CanonicalMatch {
+    regex: bool,
+    patterns: Vec<String>,
+    all_patterns: Vec<String>,
+    exclude_patterns: Vec<String>,
+    fields: Vec<String>,
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct CanonicalSignature {
+    tools: Vec<String>,
+    matcher: Option<CanonicalMatch>,
+}
+
+struct ParsedMatch {
+    matcher: Match,
+    json: Value,
+    canonical: CanonicalMatch,
+}
+
+fn sorted(mut list: Vec<String>) -> Vec<String> {
+    list.sort();
+    list
+}
+
+fn parse_match(value: &Value) -> Result<ParsedMatch, String> {
     let record = value
         .as_object()
         .ok_or("Guardrail match must be an object.")?;
@@ -296,10 +328,11 @@ fn parse_match(value: &Value) -> Result<Match, String> {
     }) {
         return Err(format!("Unknown guardrail match field: {key}."));
     }
-    let regex = match record.get("kind") {
-        None | Some(Value::Null) => false,
-        Some(Value::String(kind)) if kind == "contains" => false,
-        Some(Value::String(kind)) if kind == "regex" => true,
+    let (regex, explicit_kind) = match record.get("kind") {
+        None => (false, None),
+        Some(Value::Null) => (false, Some("contains")),
+        Some(Value::String(kind)) if kind == "contains" => (false, Some("contains")),
+        Some(Value::String(kind)) if kind == "regex" => (true, Some("regex")),
         Some(_) => return Err("Guardrail match.kind must be \"contains\" or \"regex\".".into()),
     };
     let list = |key: &str| {
@@ -307,14 +340,18 @@ fn parse_match(value: &Value) -> Result<Match, String> {
             .get(key)
             .map(|value| pattern_list(value, regex, &format!("match.{key}")))
             .transpose()
-            .map(Option::unwrap_or_default)
     };
-    let (patterns, all) = (list("patterns")?, list("allPatterns")?);
+    let (patterns, raw_patterns) = list("patterns")?.unzip();
+    let (all, raw_all) = list("allPatterns")?.unzip();
+    let patterns = patterns.unwrap_or_default();
+    let all = all.unwrap_or_default();
     if patterns.is_empty() && all.is_empty() {
         return Err("Guardrail match requires patterns or allPatterns.".into());
     }
-    let exclude = list("excludePatterns")?;
+    let (exclude, raw_exclude) = list("excludePatterns")?.unzip();
+    let exclude = exclude.unwrap_or_default();
     let mut fields: Vec<String> = Vec::new();
+    let has_fields = record.contains_key("fields");
     if let Some(value) = record.get("fields") {
         let list = value
             .as_array()
@@ -333,44 +370,116 @@ fn parse_match(value: &Value) -> Result<Match, String> {
             }
         }
     }
-    Ok(Match {
-        patterns,
-        all,
-        exclude,
-        fields,
+    let mut json = Map::new();
+    if let Some(kind) = explicit_kind {
+        json.insert("kind".into(), Value::String(kind.into()));
+    }
+    if let Some(list) = &raw_patterns {
+        json.insert("patterns".into(), list.clone().into());
+    }
+    if let Some(list) = &raw_all {
+        json.insert("allPatterns".into(), list.clone().into());
+    }
+    if let Some(list) = &raw_exclude {
+        json.insert("excludePatterns".into(), list.clone().into());
+    }
+    if has_fields {
+        json.insert("fields".into(), fields.clone().into());
+    }
+    let canonical = CanonicalMatch {
+        regex,
+        patterns: sorted(raw_patterns.unwrap_or_default()),
+        all_patterns: sorted(raw_all.unwrap_or_default()),
+        exclude_patterns: sorted(raw_exclude.unwrap_or_default()),
+        fields: sorted(fields.clone()),
+    };
+    Ok(ParsedMatch {
+        matcher: Match {
+            patterns,
+            all,
+            exclude,
+            fields,
+        },
+        json: Value::Object(json),
+        canonical,
     })
 }
 
-fn valid_example(raw: &Value) -> bool {
-    match raw {
-        Value::String(text) => {
-            !js_trim(text).is_empty()
-                && utf16_len(text) <= MAX_EXAMPLE_LENGTH
-                && !message_control(text)
+enum Example {
+    Command(String),
+    Call { tool: String, input: Value },
+}
+
+impl Example {
+    fn to_json(&self) -> Value {
+        match self {
+            Self::Command(text) => Value::String(text.clone()),
+            Self::Call { tool, input } => {
+                let mut map = Map::new();
+                map.insert("tool".into(), Value::String(tool.clone()));
+                map.insert("input".into(), input.clone());
+                Value::Object(map)
+            }
         }
-        Value::Object(call) => {
-            call.keys().all(|key| key == "tool" || key == "input")
-                && call
-                    .get("tool")
-                    .and_then(Value::as_str)
-                    .is_some_and(|tool| {
-                        !js_trim(tool).is_empty()
-                            && utf16_len(tool) <= MAX_SELECTOR_LENGTH
-                            && !strict_control(tool)
-                    })
-                && call.get("input").is_some_and(|input| {
-                    input.is_object() && stringified_len(input) <= MAX_EXAMPLE_LENGTH
-                })
+    }
+
+    fn shown(&self) -> String {
+        match self {
+            Self::Command(text) => serde_json::to_string(text).expect("string serializes"),
+            Self::Call { tool, input } => {
+                format!(
+                    "{tool} {}",
+                    serde_json::to_string(input).expect("object serializes")
+                )
+            }
         }
-        _ => false,
     }
 }
 
-fn check_examples(value: &Value, has_fields: bool) -> Result<(), String> {
+struct ParsedExamples {
+    deny: Vec<Example>,
+    allow: Vec<Example>,
+    json: Value,
+}
+
+fn parse_example(raw: &Value) -> Option<Example> {
+    match raw {
+        Value::String(text) => (!js_trim(text).is_empty()
+            && utf16_len(text) <= MAX_EXAMPLE_LENGTH
+            && !message_control(text))
+        .then(|| Example::Command(text.clone())),
+        Value::Object(call) => {
+            if !call.keys().all(|key| key == "tool" || key == "input") {
+                return None;
+            }
+            let tool = call.get("tool").and_then(Value::as_str)?;
+            if js_trim(tool).is_empty()
+                || utf16_len(tool) > MAX_SELECTOR_LENGTH
+                || strict_control(tool)
+            {
+                return None;
+            }
+            let input = call.get("input")?;
+            if !input.is_object() || stringified_len(input) > MAX_EXAMPLE_LENGTH {
+                return None;
+            }
+            Some(Example::Call {
+                tool: js_trim(tool).to_owned(),
+                input: input.clone(),
+            })
+        }
+        _ => None,
+    }
+}
+
+fn parse_examples(value: &Value, has_fields: bool) -> Result<ParsedExamples, String> {
     let record = value
         .as_object()
         .filter(|record| record.keys().all(|key| key == "deny" || key == "allow"))
         .ok_or("Guardrail examples must be an object with \"deny\" and/or \"allow\" lists.")?;
+    let mut deny = Vec::new();
+    let mut allow = Vec::new();
+    let mut json = Map::new();
     for side in ["deny", "allow"] {
         let Some(list) = record.get(side) else {
             continue;
@@ -383,26 +492,47 @@ fn check_examples(value: &Value, has_fields: bool) -> Result<(), String> {
                     "Guardrail examples.{side} must list 1 to {MAX_EXAMPLES_PER_LIST} examples."
                 )
             })?;
+        let mut parsed = Vec::with_capacity(list.len());
+        let mut json_list = Vec::with_capacity(list.len());
         for raw in list {
             if raw.is_string() && has_fields {
                 return Err(format!(
                     "Guardrail examples.{side} must be {{\"tool\",\"input\"}} calls when match.fields is set, so each example fills the fields the rule reads."
                 ));
             }
-            if !valid_example(raw) {
-                return Err(format!(
+            let example = parse_example(raw).ok_or_else(|| {
+                format!(
                     "Guardrail examples.{side} has an invalid example: use a command string or a {{\"tool\",\"input\"}} call."
-                ));
-            }
+                )
+            })?;
+            json_list.push(example.to_json());
+            parsed.push(example);
+        }
+        json.insert(side.into(), Value::Array(json_list));
+        if side == "deny" {
+            deny = parsed;
+        } else {
+            allow = parsed;
         }
     }
-    if record.is_empty() {
+    if json.is_empty() {
         return Err("Guardrail examples need a \"deny\" or \"allow\" list.".into());
     }
-    Ok(())
+    Ok(ParsedExamples {
+        deny,
+        allow,
+        json: Value::Object(json),
+    })
 }
 
-pub fn parse_tool_guardrails(value: Option<&Value>) -> Result<Vec<Rule>, String> {
+struct ParsedRule {
+    rule: Rule,
+    json: Value,
+    signature: CanonicalSignature,
+    examples: Option<ParsedExamples>,
+}
+
+fn parse_normalized(value: Option<&Value>) -> Result<Vec<ParsedRule>, String> {
     let Some(value) = value else {
         return Ok(Vec::new());
     };
@@ -414,7 +544,7 @@ pub fn parse_tool_guardrails(value: Option<&Value>) -> Result<Vec<Rule>, String>
             "At most {MAX_RULES} tool guardrail rules are allowed."
         ));
     }
-    let mut rules: Vec<Rule> = Vec::new();
+    let mut rules: Vec<ParsedRule> = Vec::new();
     for entry in list {
         let entry = entry
             .as_object()
@@ -436,7 +566,7 @@ pub fn parse_tool_guardrails(value: Option<&Value>) -> Result<Vec<Rule>, String>
         if id.is_empty() || utf16_len(id) > MAX_ID_LENGTH || strict_control(id) {
             return Err("Tool guardrail rule id must be 1 to 64 printable characters.".into());
         }
-        if rules.iter().any(|rule| rule.id == id) {
+        if rules.iter().any(|parsed| parsed.rule.id == id) {
             return Err(format!("Duplicate tool guardrail rule id: {id}."));
         }
         let enabled = match entry.get("enabled") {
@@ -454,27 +584,45 @@ pub fn parse_tool_guardrails(value: Option<&Value>) -> Result<Vec<Rule>, String>
                 ));
             }
         };
-        let tools = entry
+        let raw_tools = entry
             .get("tools")
             .and_then(Value::as_array)
             .filter(|tools| !tools.is_empty() && tools.len() <= MAX_TOOLS_PER_RULE)
             .ok_or_else(|| {
                 format!("Guardrail \"{id}\" must specify 1 to {MAX_TOOLS_PER_RULE} tool selectors.")
-            })?
-            .iter()
-            .map(|raw| raw.as_str().and_then(|raw| parse_selector(js_trim(raw))))
-            .collect::<Option<Vec<Selector>>>()
-            .ok_or_else(|| format!("Guardrail \"{id}\" has an invalid tool selector."))?;
-        let matcher = entry
+            })?;
+        let mut seen_tools = HashSet::new();
+        let mut tools = Vec::new();
+        let mut tool_names = Vec::new();
+        for raw in raw_tools {
+            let trimmed = raw
+                .as_str()
+                .map(js_trim)
+                .ok_or_else(|| format!("Guardrail \"{id}\" has an invalid tool selector."))?;
+            let selector = parse_selector(trimmed)
+                .ok_or_else(|| format!("Guardrail \"{id}\" has an invalid tool selector."))?;
+            if seen_tools.insert(trimmed) {
+                tools.push(selector);
+                tool_names.push(trimmed.to_owned());
+            }
+        }
+        let parsed_match = entry
             .get("match")
             .map(parse_match)
             .transpose()
             .map_err(|error| format!("Guardrail \"{id}\": {error}"))?;
-        if let Some(examples) = entry.get("examples") {
-            let has_fields = matcher.as_ref().is_some_and(|m| !m.fields.is_empty());
-            check_examples(examples, has_fields)
-                .map_err(|error| format!("Guardrail \"{id}\": {error}"))?;
-        }
+        let examples = match entry.get("examples") {
+            None => None,
+            Some(examples) => {
+                let has_fields = parsed_match
+                    .as_ref()
+                    .is_some_and(|m| !m.matcher.fields.is_empty());
+                Some(
+                    parse_examples(examples, has_fields)
+                        .map_err(|error| format!("Guardrail \"{id}\": {error}"))?,
+                )
+            }
+        };
         let message = js_trim(
             entry
                 .get("message")
@@ -487,16 +635,132 @@ pub fn parse_tool_guardrails(value: Option<&Value>) -> Result<Vec<Rule>, String>
                 "Guardrail \"{id}\" message must be 1 to {MAX_MESSAGE_LENGTH} characters."
             ));
         }
-        rules.push(Rule {
-            id: id.to_owned(),
-            message: message.to_owned(),
-            enabled,
-            logs,
-            tools,
-            matcher,
+        let mut json = Map::new();
+        json.insert("id".into(), Value::String(id.to_owned()));
+        if !enabled {
+            json.insert("enabled".into(), Value::Bool(false));
+        }
+        if logs {
+            json.insert("mode".into(), Value::String("log".into()));
+        }
+        json.insert("tools".into(), tool_names.clone().into());
+        let (matcher, canonical_match) = match parsed_match {
+            Some(parsed) => {
+                json.insert("match".into(), parsed.json);
+                (Some(parsed.matcher), Some(parsed.canonical))
+            }
+            None => (None, None),
+        };
+        if let Some(examples) = &examples {
+            json.insert("examples".into(), examples.json.clone());
+        }
+        json.insert("message".into(), Value::String(message.to_owned()));
+        rules.push(ParsedRule {
+            rule: Rule {
+                id: id.to_owned(),
+                message: message.to_owned(),
+                enabled,
+                logs,
+                tools,
+                matcher,
+            },
+            json: Value::Object(json),
+            signature: CanonicalSignature {
+                tools: sorted(tool_names),
+                matcher: canonical_match,
+            },
+            examples,
         });
     }
     Ok(rules)
+}
+
+pub fn parse_tool_guardrails(value: Option<&Value>) -> Result<Vec<Rule>, String> {
+    parse_normalized(value).map(|rules| rules.into_iter().map(|parsed| parsed.rule).collect())
+}
+
+pub fn normalize_tool_guardrails(value: Option<&Value>) -> Result<Option<Value>, String> {
+    let rules = parse_normalized(value)?;
+    Ok((!rules.is_empty())
+        .then(|| Value::Array(rules.into_iter().map(|parsed| parsed.json).collect())))
+}
+
+fn example_matches(rule: &Rule, example: &Example) -> bool {
+    match example {
+        Example::Command(text) => rule
+            .matcher
+            .as_ref()
+            .is_none_or(|matcher| matches_arguments(matcher, &Value::String(text.clone()))),
+        Example::Call { tool, input } => {
+            let identity = parse_raw_tool_identity(tool);
+            rule.tools
+                .iter()
+                .any(|selector| selects(selector, identity, input))
+                && rule
+                    .matcher
+                    .as_ref()
+                    .is_none_or(|matcher| matches_arguments(matcher, input))
+        }
+    }
+}
+
+pub fn tool_guardrail_example_failures(value: Option<&Value>) -> Result<Option<String>, String> {
+    let rules = parse_normalized(value)?;
+    let mut failures = Vec::new();
+    for parsed in &rules {
+        let Some(examples) = &parsed.examples else {
+            continue;
+        };
+        for example in &examples.deny {
+            if !example_matches(&parsed.rule, example) {
+                failures.push(format!(
+                    "\"{}\" lets deny example {} through",
+                    parsed.rule.id,
+                    example.shown()
+                ));
+            }
+        }
+        for example in &examples.allow {
+            if example_matches(&parsed.rule, example) {
+                failures.push(format!(
+                    "\"{}\" blocks allow example {}",
+                    parsed.rule.id,
+                    example.shown()
+                ));
+            }
+        }
+    }
+    Ok((!failures.is_empty()).then(|| {
+        format!(
+            "Guardrail examples disagree with their rules: {}. Fix the match or the example.",
+            failures.join("; ")
+        )
+    }))
+}
+
+pub fn tool_guardrails_widens(previous: Option<&Value>, next: Option<&Value>) -> bool {
+    let Ok(after) = parse_normalized(next) else {
+        return false;
+    };
+    let Ok(before) = parse_normalized(previous) else {
+        return true;
+    };
+    let before_enforced: Vec<CanonicalSignature> = before
+        .into_iter()
+        .filter(|parsed| parsed.rule.enabled && !parsed.rule.logs)
+        .map(|parsed| parsed.signature)
+        .collect();
+    if before_enforced.is_empty() {
+        return false;
+    }
+    let after_signatures: HashSet<CanonicalSignature> = after
+        .into_iter()
+        .filter(|parsed| parsed.rule.enabled && !parsed.rule.logs)
+        .map(|parsed| parsed.signature)
+        .collect();
+    before_enforced
+        .iter()
+        .any(|signature| !after_signatures.contains(signature))
 }
 
 fn matches_glob(pattern: &str, candidate: &str) -> bool {
@@ -922,4 +1186,277 @@ pub fn read_policy_file(path: &str) -> Result<Policy, String> {
         }
     };
     Ok(Policy::new(rules, protected_paths, log))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn normalize_matches_node_rules_and_keeps_example_order() {
+        assert_eq!(normalize_tool_guardrails(None).unwrap(), None);
+        assert_eq!(normalize_tool_guardrails(Some(&json!([]))).unwrap(), None);
+        assert!(normalize_tool_guardrails(Some(&json!(null))).is_err());
+
+        let normalized = normalize_tool_guardrails(Some(&json!([{
+            "id": "  no-push ",
+            "enabled": true,
+            "mode": "enforce",
+            "tools": [" native:shell ", "native:shell", "mcp:github:*"],
+            "match": {
+                "kind": null,
+                "patterns": ["push", "push"],
+                "fields": [" command ", "command"]
+            },
+            "examples": {
+                "deny": [
+                    {"tool": " Bash ", "input": {"command": "git push"}},
+                    {"tool": "Bash", "input": {"command": "git push"}}
+                ]
+            },
+            "message": "  Use omb-push. "
+        }])))
+        .unwrap()
+        .unwrap();
+
+        assert_eq!(
+            normalized,
+            json!([{
+                "id": "no-push",
+                "tools": ["native:shell", "mcp:github:*"],
+                "match": {
+                    "kind": "contains",
+                    "patterns": ["push"],
+                    "fields": ["command"]
+                },
+                "examples": {
+                    "deny": [
+                        {"tool": "Bash", "input": {"command": "git push"}},
+                        {"tool": "Bash", "input": {"command": "git push"}}
+                    ]
+                },
+                "message": "Use omb-push."
+            }])
+        );
+
+        let log_rule = normalize_tool_guardrails(Some(&json!([{
+            "id": "watch",
+            "enabled": false,
+            "mode": "log",
+            "tools": ["*"],
+            "message": "Watch."
+        }])))
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            log_rule,
+            json!([{
+                "id": "watch",
+                "enabled": false,
+                "mode": "log",
+                "tools": ["*"],
+                "message": "Watch."
+            }])
+        );
+
+        let too_long_tool = format!(" {} ", "a".repeat(MAX_SELECTOR_LENGTH));
+        assert!(
+            normalize_tool_guardrails(Some(&json!([{
+                "id": "r",
+                "tools": ["*"],
+                "examples": { "deny": [{ "tool": too_long_tool, "input": {} }] },
+                "message": "No."
+            }])))
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn example_failures_match_node_checks_and_messages() {
+        let direct_push =
+            |examples: Value, extra_match: Option<Value>, enabled: bool, mode: &str| {
+                let mut rule = json!({
+                    "id": "no-direct-git-push",
+                    "enabled": enabled,
+                    "mode": mode,
+                    "tools": ["native:shell"],
+                    "match": extra_match.unwrap_or_else(|| json!({
+                        "kind": "regex",
+                        "patterns": ["(^|[;&|])\\s*[^;&|'\"]*\\bgit\\b[^;&|'\"]*\\spush\\b"]
+                    })),
+                    "examples": examples,
+                    "message": "No."
+                });
+                if enabled {
+                    rule.as_object_mut().unwrap().remove("enabled");
+                }
+                if mode == "enforce" {
+                    rule.as_object_mut().unwrap().remove("mode");
+                }
+                json!([rule])
+            };
+
+        let ok = direct_push(
+            json!({
+                "deny": ["git push origin feat/x"],
+                "allow": ["git stash list", "omb-push -u origin feat/x"]
+            }),
+            None,
+            true,
+            "enforce",
+        );
+        assert_eq!(tool_guardrail_example_failures(Some(&ok)).unwrap(), None);
+
+        let bad = direct_push(
+            json!({
+                "deny": ["git pull"],
+                "allow": ["git stash push -m wip"]
+            }),
+            None,
+            true,
+            "enforce",
+        );
+        assert_eq!(
+            tool_guardrail_example_failures(Some(&bad))
+                .unwrap()
+                .as_deref(),
+            Some(
+                "Guardrail examples disagree with their rules: \"no-direct-git-push\" lets deny example \"git pull\" through; \"no-direct-git-push\" blocks allow example \"git stash push -m wip\". Fix the match or the example."
+            )
+        );
+
+        let call_allow = direct_push(
+            json!({
+                "allow": [{
+                    "tool": "Bash",
+                    "input": { "command": "git log --oneline", "description": "Check commits before a push" }
+                }]
+            }),
+            None,
+            true,
+            "enforce",
+        );
+        let msg = tool_guardrail_example_failures(Some(&call_allow))
+            .unwrap()
+            .unwrap();
+        assert!(msg.contains(
+            "blocks allow example Bash {\"command\":\"git log --oneline\",\"description\":\"Check commits before a push\"}"
+        ));
+
+        let on_command = json!({
+            "kind": "regex",
+            "patterns": ["\\bgit\\s+push\\b"],
+            "fields": ["command"]
+        });
+        assert_eq!(
+            tool_guardrail_example_failures(Some(&direct_push(
+                json!({ "deny": [{ "tool": "Bash", "input": { "command": "git push" } }] }),
+                Some(on_command.clone()),
+                true,
+                "enforce",
+            )))
+            .unwrap(),
+            None
+        );
+        assert!(
+            tool_guardrail_example_failures(Some(&direct_push(
+                json!({ "deny": [{ "tool": "Read", "input": { "command": "git push" } }] }),
+                Some(on_command),
+                true,
+                "enforce",
+            )))
+            .unwrap()
+            .unwrap()
+            .contains("lets deny example Read {\"command\":\"git push\"} through")
+        );
+
+        for (enabled, mode) in [(false, "enforce"), (true, "log")] {
+            let disabled_or_log = direct_push(json!({ "deny": ["git pull"] }), None, enabled, mode);
+            assert!(
+                tool_guardrail_example_failures(Some(&disabled_or_log))
+                    .unwrap()
+                    .is_some()
+            );
+        }
+    }
+
+    #[test]
+    fn widens_matches_node_policy_and_fails_closed_on_corrupt_previous() {
+        let base = json!({
+            "id": "pr",
+            "tools": ["native:shell"],
+            "match": { "patterns": ["bitbucket.org"] },
+            "message": "No."
+        });
+        let more = json!({ "id": "more", "tools": ["*"], "message": "No." });
+        let disabled = json!({
+            "id": "pr",
+            "enabled": false,
+            "tools": ["native:shell"],
+            "match": { "patterns": ["bitbucket.org"] },
+            "message": "No."
+        });
+        let log_copy = json!({
+            "id": "pr",
+            "mode": "log",
+            "tools": ["native:shell"],
+            "match": { "patterns": ["bitbucket.org"] },
+            "message": "No."
+        });
+
+        assert!(!tool_guardrails_widens(
+            Some(&json!([base])),
+            Some(&json!([base, more]))
+        ));
+        assert!(!tool_guardrails_widens(
+            Some(&json!([base])),
+            Some(&json!([{
+                "id": "pr",
+                "tools": ["native:shell"],
+                "match": { "patterns": ["bitbucket.org"] },
+                "message": "Ask @PRCreator."
+            }]))
+        ));
+        assert!(!tool_guardrails_widens(
+            Some(&json!([disabled])),
+            Some(&json!([base]))
+        ));
+        assert!(tool_guardrails_widens(
+            Some(&json!([{ "id": "r" }])),
+            Some(&json!([base]))
+        ));
+        assert!(tool_guardrails_widens(
+            Some(&json!(null)),
+            Some(&json!([base]))
+        ));
+        assert!(tool_guardrails_widens(Some(&json!(null)), None));
+        assert!(tool_guardrails_widens(
+            Some(&json!([base])),
+            Some(&json!([]))
+        ));
+        assert!(tool_guardrails_widens(Some(&json!([base])), None));
+        assert!(tool_guardrails_widens(
+            Some(&json!([base])),
+            Some(&json!([disabled]))
+        ));
+        assert!(tool_guardrails_widens(
+            Some(&json!([base])),
+            Some(&json!([log_copy]))
+        ));
+        assert!(!tool_guardrails_widens(
+            Some(&json!([log_copy])),
+            Some(&json!([base]))
+        ));
+        assert!(!tool_guardrails_widens(
+            Some(&json!([log_copy])),
+            Some(&json!([]))
+        ));
+        assert!(!tool_guardrails_widens(Some(&json!([log_copy])), None));
+        assert!(!tool_guardrails_widens(
+            Some(&json!([base])),
+            Some(&json!({ "bad": true }))
+        ));
+    }
 }

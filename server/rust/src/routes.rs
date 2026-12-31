@@ -163,7 +163,8 @@ impl Server {
             self.events
                 .open(request.headers(), since.as_deref(), form, allowed.until)
         } else {
-            self.route(request, url, allowed.session).await
+            self.route(request, url, allowed.session, allowed.window)
+                .await
         };
         if let Some(cookie) = allowed.cookie {
             let cookie = cookie
@@ -213,6 +214,7 @@ impl Server {
         request: Request<Incoming>,
         url: Url,
         viewer: Option<String>,
+        from_window: bool,
     ) -> Reply {
         let session = viewer.is_some();
         let method = request.method().clone();
@@ -237,7 +239,7 @@ impl Server {
                     Change::OpenFile(thread, id) if body["media"] == true => {
                         self.media_link(thread, id, &body, viewer.as_deref())
                     }
-                    _ => self.changed(&change, &body, pinned),
+                    _ => self.changed(&change, &body, pinned, from_window),
                 }
                 .unwrap_or_else(|refused| refused.reply(url.path()))
             };
@@ -487,6 +489,7 @@ impl Server {
         change: &Change,
         body: &Value,
         pinned: bool,
+        from_window: bool,
     ) -> Result<Reply, Refused> {
         if !self.messages.owned() {
             return Err(Refused::Failed(Error::NotOwned));
@@ -692,7 +695,7 @@ impl Server {
                 StatusCode::NOT_IMPLEMENTED,
                 "a signed-in device's change of a bot is not ported to omb-server".into(),
             )),
-            Change::EditBot(bot) => self.edit_bot(&mut roster, bot, body),
+            Change::EditBot(bot) => self.edit_bot(&mut roster, bot, body, from_window),
             Change::DeleteBot(_) if pinned => Err(Refused::Asked(
                 StatusCode::NOT_IMPLEMENTED,
                 "a signed-in device's deletion of a bot is not ported to omb-server".into(),
@@ -1032,6 +1035,7 @@ impl Server {
         roster: &mut Roster,
         id: &str,
         body: &Value,
+        from_window: bool,
     ) -> Result<Reply, Refused> {
         let refused = |status, why: &str| Refused::Asked(status, why.to_owned());
         let wrong = |why: &str| refused(StatusCode::BAD_REQUEST, why);
@@ -1071,6 +1075,27 @@ impl Server {
         {
             let why = "A bot is working right now, so this change has to wait. Try again once every bot is idle.";
             return Err(refused(StatusCode::CONFLICT, why));
+        }
+        if asked.contains_key("toolGuardrails") {
+            let next = patch
+                .iter()
+                .find(|(name, _)| *name == "toolGuardrails")
+                .and_then(|(_, value)| value.as_ref());
+            if omb_gate::guardrails::tool_guardrails_widens(before.get("toolGuardrails"), next)
+                && !from_window
+            {
+                if self.gate.window.is_some() {
+                    let why = "Changing or removing enforced tool guardrails has to come from the desktop app.";
+                    return Err(refused(StatusCode::FORBIDDEN, why));
+                }
+                if self.turns.any() {
+                    let why = "A bot is working right now, so this change has to come from the desktop app or a paired device. Try again once every bot is idle.";
+                    return Err(refused(StatusCode::CONFLICT, why));
+                }
+                eprintln!(
+                    "omb-server: bot {id}: toolGuardrails loosened through the local API with no desktop window"
+                );
+            }
         }
         let of = |record: &Value| {
             let on = record["browser"] != false && record["computer"] != "off";

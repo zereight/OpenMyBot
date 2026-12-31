@@ -27,7 +27,7 @@ const CROPS: [&str; 4] = ["mascot", "circle", "rounded", "square"];
 const FACES: [&str; 2] = ["white", "black"];
 const MATERIALS: [&str; 3] = ["fluffy", "matte", "metallic"];
 const SOUL_MAX: usize = 24_000;
-const KNOWN: [&str; 31] = [
+const KNOWN: [&str; 32] = [
     "name",
     "title",
     "description",
@@ -59,6 +59,7 @@ const KNOWN: [&str; 31] = [
     "keepThreadModels",
     "requireAvailableModel",
     "memoryUpkeep",
+    "toolGuardrails",
 ];
 
 static BODIES: LazyLock<Vec<String>> = LazyLock::new(|| {
@@ -142,6 +143,18 @@ pub fn read(
     if let Some(cwd) = asked.get("cwd") {
         let cwd = folder(cwd).map_err(|why| (StatusCode::BAD_REQUEST, why))?;
         patch.push(("cwd", cwd.map(Value::String)));
+    }
+    if let Some(raw) = asked.get("toolGuardrails") {
+        let input = (!raw.is_null()).then_some(raw);
+        let normalized = omb_gate::guardrails::normalize_tool_guardrails(input)
+            .map_err(|why| (StatusCode::BAD_REQUEST, why))?;
+        if let Some(failures) =
+            omb_gate::guardrails::tool_guardrail_example_failures(normalized.as_ref())
+                .map_err(|why| (StatusCode::BAD_REQUEST, why))?
+        {
+            return Err((StatusCode::BAD_REQUEST, failures));
+        }
+        patch.push(("toolGuardrails", normalized));
     }
     browser(data, asked, &mut patch)?;
     if asked.get("hidden") == Some(&Value::Bool(true)) {
@@ -506,7 +519,6 @@ mod tests {
             "approvalMode",
             "autoApprove",
             "alwaysAllow",
-            "toolGuardrails",
             "toolScope",
             "toolsOff",
             "connectorScopes",
@@ -519,6 +531,12 @@ mod tests {
             let refused = asked(json!({ "name": "N", name: null })).unwrap_err();
             assert_eq!(refused.0, StatusCode::NOT_IMPLEMENTED, "{name}");
         }
+        let mixed = asked(json!({
+            "toolGuardrails": [{ "id": "r", "tools": ["*"], "message": "No." }],
+            "toolScope": { "deny": ["native:bash"] }
+        }))
+        .unwrap_err();
+        assert_eq!(mixed.0, StatusCode::NOT_IMPLEMENTED);
         for place in ["cloud", "vm", "local"] {
             let refused = asked(json!({ "computer": place })).unwrap_err();
             assert_eq!(refused.0, StatusCode::NOT_IMPLEMENTED, "{place}");
@@ -584,6 +602,71 @@ mod tests {
             json!(3),
         ] {
             assert!(folder(&path).is_err(), "{path}");
+        }
+    }
+
+    #[test]
+    fn tool_guardrails_are_normalized_and_examples_checked() {
+        let added = asked(json!({
+            "toolGuardrails": [{
+                "id": " no-push ",
+                "mode": "enforce",
+                "tools": [" native:shell ", "native:shell"],
+                "match": { "patterns": ["git push"] },
+                "examples": { "deny": ["git push origin main"], "allow": ["git status"] },
+                "message": " Use omb-push. "
+            }]
+        }))
+        .unwrap();
+        assert_eq!(
+            added,
+            [(
+                "toolGuardrails",
+                Some(json!([{
+                    "id": "no-push",
+                    "tools": ["native:shell"],
+                    "match": { "patterns": ["git push"] },
+                    "examples": { "deny": ["git push origin main"], "allow": ["git status"] },
+                    "message": "Use omb-push."
+                }]))
+            )]
+        );
+
+        for cleared in [json!(null), json!([])] {
+            assert_eq!(
+                asked(json!({ "toolGuardrails": cleared })).unwrap(),
+                [("toolGuardrails", None)]
+            );
+        }
+
+        for wrong in [
+            json!({ "toolGuardrails": {} }),
+            json!({ "toolGuardrails": [{ "id": "r", "tools": ["browser"], "message": "No." }] }),
+            json!({
+                "toolGuardrails": [{
+                    "id": "bad-ex",
+                    "tools": ["native:shell"],
+                    "match": { "patterns": ["git push"] },
+                    "examples": { "deny": ["git status"] },
+                    "message": "No."
+                }]
+            }),
+            json!({
+                "toolGuardrails": [{
+                    "id": "bad-log-ex",
+                    "mode": "log",
+                    "tools": ["native:shell"],
+                    "match": { "patterns": ["git push"] },
+                    "examples": { "allow": ["git push"] },
+                    "message": "No."
+                }]
+            }),
+        ] {
+            assert_eq!(
+                asked(wrong.clone()).unwrap_err().0,
+                StatusCode::BAD_REQUEST,
+                "{wrong}"
+            );
         }
     }
 }

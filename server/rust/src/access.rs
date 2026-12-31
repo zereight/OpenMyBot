@@ -128,6 +128,7 @@ pub struct Allowed {
     pub until: Option<f64>,
     /// That session; none for the owner on this computer.
     pub session: Option<String>,
+    pub window: bool,
 }
 
 pub struct Gate {
@@ -150,6 +151,7 @@ impl Gate {
                 cookie: None,
                 until: None,
                 session: None,
+                window: true,
             });
         }
         if let Some(token) = bearer(headers).filter(|token| token.starts_with("omb_sess_")) {
@@ -162,6 +164,7 @@ impl Gate {
                 cookie: None,
                 until: Some(session.expires_at),
                 session: Some(session.key().to_owned()),
+                window: false,
             });
         }
         if let Some(token) = cookie(headers, &self.cookie_name).filter(|token| !token.is_empty()) {
@@ -185,12 +188,14 @@ impl Gate {
                 cookie: Some(cookie),
                 until: Some(session.expires_at),
                 session: Some(session.key().to_owned()),
+                window: false,
             });
         }
         local_program(headers).map(|()| Allowed {
             cookie: None,
             until: None,
             session: None,
+            window: false,
         })
     }
 
@@ -355,6 +360,10 @@ mod tests {
     use hyper::header::HeaderName;
 
     fn judged(headers: &[(&str, &str)]) -> Result<(), Refusal> {
+        judged_method(&Method::GET, headers).map(|_| ())
+    }
+
+    fn judged_method(method: &Method, headers: &[(&str, &str)]) -> Result<Allowed, Refusal> {
         let gate = Gate {
             sessions: Sessions::default(),
             cookie_name: "omb_session_1_x".into(),
@@ -367,7 +376,40 @@ mod tests {
                 (name, value.parse().unwrap())
             })
             .collect();
-        gate.judge(&Method::GET, &headers).map(|_| ())
+        gate.judge(method, &headers)
+    }
+
+    #[test]
+    fn window_flag_is_only_set_for_verified_desktop_window() {
+        let from_window = judged_method(
+            &Method::PATCH,
+            &[
+                ("host", "127.0.0.1:8799"),
+                ("origin", "http://127.0.0.1:8799"),
+                ("cookie", "omb_window=the-window"),
+            ],
+        )
+        .unwrap();
+        assert!(from_window.window);
+
+        let missing_origin = judged_method(
+            &Method::PATCH,
+            &[
+                ("host", "127.0.0.1:8799"),
+                ("cookie", "omb_window=the-window"),
+            ],
+        );
+        assert_eq!(missing_origin.err(), Some(Refusal::NotOwnPage));
+
+        let forged_origin = judged_method(
+            &Method::PATCH,
+            &[
+                ("host", "127.0.0.1:8799"),
+                ("origin", "http://127.0.0.1:8799"),
+            ],
+        )
+        .unwrap();
+        assert!(!forged_origin.window);
     }
 
     #[test]
