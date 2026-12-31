@@ -11,7 +11,7 @@ const shiki = vi.hoisted(() => ({ codeToHtml: vi.fn(async (code: string) => `<pr
 vi.mock("shiki/core", () => ({
   createHighlighterCore: async () => ({ codeToHtml: (code: string) => shiki.codeToHtml(code), loadLanguage: async () => undefined }),
 }));
-vi.mock("shiki/engine/javascript", () => ({ createJavaScriptRegexEngine: () => ({}) }));
+vi.mock("shiki/engine/oniguruma", () => ({ createOnigurumaEngine: async () => ({}) }));
 
 class FarObserver {
   static all: FarObserver[] = [];
