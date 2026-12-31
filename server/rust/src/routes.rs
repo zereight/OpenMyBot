@@ -54,6 +54,7 @@ use crate::turns::Turns;
 use crate::waits::Waits;
 use crate::way::Ways;
 use crate::webhooks::{Webhook, Webhooks};
+use crate::work::Work;
 
 const DEFAULT_PAGE: usize = 50;
 const PAGE_MAX: f64 = 200.0;
@@ -89,6 +90,7 @@ pub struct Server {
     pub media: Links,
     pub memory: Memory,
     pub board: Board,
+    pub work: Work,
     pub port: u16,
 }
 
@@ -252,7 +254,8 @@ impl Server {
             }
             let own_files = match &route {
                 Route::Memory(_, look) => *look != Look::Capacity,
-                Route::Changes(_) | Route::ChangedFile(_) | Route::Way(_) => true,
+                Route::Changes(_) | Route::ChangedFile(_) => true,
+                Route::Way(_) | Route::Work => true,
                 Route::Learned | Route::McpServers | Route::Prompt(_) => true,
                 _ => false,
             };
@@ -306,6 +309,7 @@ impl Server {
             Route::ChangedFile(thread) => {
                 self.changed_file(thread, asked.raw("repo"), asked.raw("path"))
             }
+            Route::Work => self.work(asked.raw("repo")),
             Route::Picture(thread, id) => self.picture(thread, id),
             Route::Output(thread, id) => self.output(thread, id),
             Route::Page(thread, id) => {
@@ -2244,6 +2248,8 @@ enum Route {
     Changes(String),
     Way(String),
     ChangedFile(String),
+    /// The repositories conversations worked in, or one's branches.
+    Work,
     Picture(String, String),
     Output(String, String),
     Notifications,
@@ -2351,6 +2357,7 @@ impl Route {
             "/api/org-library/skills" => return Some(Self::OrganizationSkills),
             "/api/skills-library" => return Some(Self::Library),
             "/api/profile/learned" => return Some(Self::Learned),
+            "/api/work" => return Some(Self::Work),
             _ => {}
         }
         if let Some(id) = path.strip_prefix("/api/bots/") {
