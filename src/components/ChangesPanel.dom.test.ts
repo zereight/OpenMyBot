@@ -63,7 +63,7 @@ it("writes the request in the message box, once and before what is there, and se
   setDraft(localStorage, "bot:bot:t3", "mine");
   ask(0)!.click();
   ask(0)!.click();
-  expect(draft()).toMatch(/^In \/w\/app, commit the changes on the branch feat\/x and open a pull request into origin\/main\.[^\n]*\n\nmine$/);
+  expect(draft()).toMatch(/^In \/w\/app, commit the changes on the branch feat\/x and open a pull request into origin\/main\.[^\n]*\n\nIf the pull request is on GitHub, [^\n]*do not merge it\.\n\nmine$/);
   setDraft(localStorage, "bot:bot:t3", "");
   ask(1)!.click();
   expect(draft()).toContain("In /w/two, move the changes to a new branch");

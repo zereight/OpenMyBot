@@ -152,9 +152,10 @@ function Conflicts({ threadId, checkout, branch }: { threadId: string; checkout:
 
 /** What the person sends the bot, which commits by its own rules: the app itself changes nothing in a checkout. */
 function pullRequestAsk(path: string, branch: string | null, against: string): string {
-  return branch === null || `origin/${branch}` === against
+  const ask = branch === null || `origin/${branch}` === against
     ? t("changedFiles.askNewBranch", { path, against })
     : t("changedFiles.askBranch", { path, branch, against });
+  return `${ask}\n\n${t("changedFiles.askFollow")}`;
 }
 
 function FileRow({ botId, threadId, repo, file, at }: { botId: string; threadId: string; repo: string; file: ChangedFile; at: number }) {

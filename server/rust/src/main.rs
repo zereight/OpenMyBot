@@ -50,6 +50,7 @@ mod pi_models;
 mod programs;
 mod progress;
 mod prompt;
+mod pull_request;
 mod questions;
 mod reactions;
 mod recall;

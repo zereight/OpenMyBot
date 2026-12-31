@@ -168,6 +168,12 @@ fn protected_paths(data: &Path) -> Vec<String> {
     absolute.chain(under_home).collect()
 }
 
+/// Whether the bot may run programs of its own choice, and so could ask what a program here is asked for it.
+pub fn runs_programs(bot: &Value) -> bool {
+    let scope = bot.get("toolScope").map(Scope::parse).transpose();
+    scope.is_ok_and(|scope| scope.is_none_or(|(scope, _)| scope.allows("bash")))
+}
+
 /// `data` must be absolute.
 pub fn of(data: &Path, bot: &Value) -> Result<Limits, String> {
     let rules = match bot.get("toolGuardrails") {
@@ -212,6 +218,16 @@ pub fn of(data: &Path, bot: &Value) -> Result<Limits, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bot_kept_from_the_shell_runs_no_programs() {
+        let runs = |scope: Value| runs_programs(&json!({ "toolScope": scope }));
+        assert!(runs_programs(&json!({})));
+        assert!(runs(json!({ "deny": ["native:edit"] })));
+        assert!(!runs(json!({ "deny": ["native:bash"] })));
+        assert!(!runs(json!({ "allow": ["native:read"] })));
+        assert!(!runs(json!("broken")));
+    }
 
     #[test]
     fn pi_is_started_and_configured_as_the_node_server_does() {

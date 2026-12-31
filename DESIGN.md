@@ -253,7 +253,9 @@ element's job and never a pixel value:
   file's commits, its lines and this chat what changed and why, shows that under
   the file and reads it out on this computer (Natural voice, below). Ask for a pull
   request writes the request in the message box and the person sends it: the bot
-  commits and pushes by its own rules, the app never does.
+  commits and pushes by its own rules, the app never does. The request's last
+  paragraph, which the person can delete, has the bot follow the pull request
+  until it can be merged, and leaves merging to the person.
 - **A reply's speaker explains it.** With no voice service set up, the speaker
   under a bot's reply has AI put the reply in easier words when pressed and reads
   that out on this computer. Nothing is added to the chat, and it stops when the
