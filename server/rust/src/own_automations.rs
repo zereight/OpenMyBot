@@ -612,19 +612,19 @@ impl Server {
         ))
     }
 
-    fn check_backs(&self) -> Result<Vec<Value>, Error> {
+    pub(crate) fn check_backs(&self) -> Result<Vec<Value>, Error> {
         let kept = stored::read(&self.data, FILE)?;
         let kept: Value = kept.map_or(Ok(Value::Null), |kept| stored::lossy(&kept))?;
         Ok(kept["checkBacks"].as_array().cloned().unwrap_or_default())
     }
 
-    fn keep_check_backs(&self, kept: &[Value]) -> Result<(), Error> {
+    pub(crate) fn keep_check_backs(&self, kept: &[Value]) -> Result<(), Error> {
         let kept = json!({ "version": 1, "checkBacks": kept });
         stored::write(&self.data, FILE, &serde_json::to_string_pretty(&kept)?)
     }
 
     /// The quiet line in the conversation that says how the later look stands.
-    fn show_check_back(
+    pub(crate) fn show_check_back(
         &self,
         record: &Value,
         status: &str,
@@ -640,6 +640,9 @@ impl Server {
         let name = lines::line(&lines::language(&self.data), key, &[("when", &when)]);
         let tool = json!({ "name": name, "ok": status != "failed" });
         let mut line = json!({ "id": record["id"], "dueAt": record["dueAt"], "status": status, "note": record["note"] });
+        if !record["limit"].is_null() {
+            line["limit"] = true.into();
+        }
         for (name, value) in more {
             line[*name] = value.clone();
         }
@@ -845,10 +848,15 @@ impl Server {
             kept[place]["startingAt"] = at.into();
             self.keep_check_backs(&kept)?;
             match self.start_look(&bot, &thread, &record, at) {
-                Ok(()) => {
+                Ok(started) => {
                     kept.remove(place);
                     self.keep_check_backs(&kept)?;
-                    self.show_check_back(&record, "started", &[("startedAt", at.into())])?;
+                    match started {
+                        true => {
+                            self.show_check_back(&record, "started", &[("startedAt", at.into())])?
+                        }
+                        false => self.show_check_back(&record, "cancelled", &[])?,
+                    };
                 }
                 Err(Refused::Failed(error)) => return Err(error),
                 Err(refused) => {
@@ -875,13 +883,14 @@ impl Server {
         Ok(next)
     }
 
+    /// False where what it waited for is over.
     fn start_look(
         self: &Arc<Self>,
         bot: &str,
         thread: &str,
         record: &Value,
         at: i64,
-    ) -> Result<(), Refused> {
+    ) -> Result<bool, Refused> {
         let gate = self.turns.gate(thread);
         let _alone = gate
             .lock()
@@ -892,6 +901,10 @@ impl Server {
                 hyper::StatusCode::CONFLICT,
                 "its conversation was busy".into(),
             ));
+        }
+        let again = record["limit"]["again"].as_u64();
+        if again.is_some() && !self.still_limited(record)? {
+            return Ok(false);
         }
         let due = record["dueAt"].as_i64().unwrap_or(0);
         let late = match at - due > LATE {
@@ -914,13 +927,15 @@ impl Server {
             text(record, "zone"),
             text(record, "note")
         );
+        let words = again.map_or(words, |_| Self::limit_words(record));
         let line = Line {
             unseen: true,
+            limited: again.unwrap_or(0) as u8,
             ..Line::of(&words)
         };
         let earlier = self.earlier(thread)?;
         self.start(&mut roster, bot, thread, &line, earlier)
-            .map(drop)
+            .map(|_| true)
     }
 }
 

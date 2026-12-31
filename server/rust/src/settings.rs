@@ -37,7 +37,7 @@ enum Kind {
 }
 
 /// The section, the member, what it takes, and whether null takes it out.
-const MEMBERS: [(&str, &str, Kind, bool); 27] = [
+const MEMBERS: [(&str, &str, Kind, bool); 28] = [
     ("profile", "name", Kind::Text(0, usize::MAX), false),
     ("profile", "email", Kind::Text(0, usize::MAX), false),
     ("profile", "aboutMe", Kind::Text(0, 24_000), false),
@@ -74,6 +74,7 @@ const MEMBERS: [(&str, &str, Kind, bool); 27] = [
     ("features", "suggestedReplies", Kind::Switch, false),
     ("features", "promotions", Kind::Switch, false),
     ("features", "pointAndAsk", Kind::Switch, false),
+    ("features", "continueAfterLimit", Kind::Switch, false),
     ("privacy", "offTheGrid", Kind::Switch, false),
     ("privacy", "usageData", Kind::Switch, false),
     ("privacy", "dailyCheckin", Kind::Switch, false),

@@ -81,6 +81,7 @@ fn status(config: &Value, off_the_grid: bool, do_not_track: bool) -> Value {
         ("features", "suggestedReplies"),
         ("features", "promotions"),
         ("features", "pointAndAsk"),
+        ("features", "continueAfterLimit"),
     ] {
         if !config[group][name].is_null() {
             out[group][name] = config[group][name].clone();
@@ -411,6 +412,7 @@ mod tests {
             "suggestedReplies",
             "promotions",
             "pointAndAsk",
+            "continueAfterLimit",
         ] {
             assert_eq!(
                 ours["features"][name], case["node"]["features"][name],

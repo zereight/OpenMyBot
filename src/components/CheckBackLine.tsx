@@ -22,8 +22,8 @@ export function checkBackWhen(at: number, now = Date.now()): string {
 
 export function checkBackText(line: Line, now = Date.now()): string {
   switch (line.status) {
-    case "pending": return t("chat.checkBack.pending", { when: checkBackWhen(line.dueAt, now) });
-    case "started": return t("chat.checkBack.started", { when: checkBackWhen(line.startedAt ?? line.dueAt, now) });
+    case "pending": return t(line.limit ? "chat.checkBack.limitPending" : "chat.checkBack.pending", { when: checkBackWhen(line.dueAt, now) });
+    case "started": return t(line.limit ? "chat.checkBack.limitStarted" : "chat.checkBack.started", { when: checkBackWhen(line.startedAt ?? line.dueAt, now) });
     case "failed": return t("chat.checkBack.failed", { when: checkBackWhen(line.dueAt, now) });
     default: return t("chat.checkBack.cancelled");
   }

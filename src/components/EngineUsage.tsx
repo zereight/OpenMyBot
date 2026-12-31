@@ -23,7 +23,8 @@ import { threadUpdatedLabel } from "./SidebarThreadRow";
 export function useLimitResetContinue(botId: string | undefined, threadId: string | undefined, resetsAt: number | undefined) {
   const dispatch = useStoreDispatch();
   const [state, setState] = useState<"idle" | "working" | "set">("idle");
-  if (!botId || !threadId || !resetsAt || resetsAt <= Date.now() || state === "set") return undefined;
+  const waits = useStoreSelector((s) => Boolean(resetsAt) && s.bots.some((bot) => bot.id === botId && bot.threadId === threadId && bot.messages.some((message) => message.checkBack?.limit && message.checkBack.status === "pending")));
+  if (!botId || !threadId || !resetsAt || resetsAt <= Date.now() || state === "set" || waits) return undefined;
   return {
     label: t("chat.limit.continueAt", { time: resetTime(resetsAt) }),
     onClick: () => {

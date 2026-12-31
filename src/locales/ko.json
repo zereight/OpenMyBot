@@ -4577,6 +4577,8 @@
   "limits.markerDrop": "{engine} 한도가 초기화될 때 실행하려면 봇이나 자동화를 여기에 놓으세요",
   "limits.callNotOnReset": "통화는 시간이 고정돼요. 대신 봇이나 자동화를 초기화 시점에 놓으세요.",
   "chat.limit.continueAt": "한도가 초기화되는 {time}에 이어서 하기",
+  "chat.checkBack.limitPending": "사용 한도가 풀리면 {when}에 이어서 할게요",
+  "chat.checkBack.limitStarted": "사용 한도가 풀려서 {when}에 이어서 했어요",
   "routines.limitReset.option": "내 AI 한도가 초기화될 때",
   "routines.limitReset.engine": "어느 AI",
   "routines.limitReset.repeat": "반복",

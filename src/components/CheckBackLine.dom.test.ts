@@ -67,3 +67,13 @@ it("reads today's time alone and a date beyond the week", () => {
 it("is never folded into the turn's tool steps", () => {
   expect(isToolStep({ id: "m", role: "bot", kind: "activity", at: 0, tool: { name: "Will check back", ok: true }, checkBack: line() } as never)).toBe(false);
 });
+
+it("says it continues after a usage limit, and can be cancelled like any other", async () => {
+  vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+  try {
+    expect((await draw(line({ limit: true }))).textContent).toBe("Will continue Fri 9:00 AM, once the usage limit resets·Cancel");
+    expect((await draw(line({ limit: true, status: "started" }))).textContent).toBe("Continued Fri 9:00 AM, after the usage limit reset");
+  } finally {
+    vi.useRealTimers();
+  }
+});

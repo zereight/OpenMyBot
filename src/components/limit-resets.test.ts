@@ -316,6 +316,15 @@ describe("the chat", () => {
     await vi.waitFor(() => expect(container.textContent).not.toContain("Continue at"));
   });
 
+  it("offers no second Continue while the conversation already waits for the limit", () => {
+    const before = fixture.state;
+    const waiting = { id: "l", role: "bot", kind: "activity", at: NOW, checkBack: { id: "c", dueAt: RESET, status: "pending", note: "", limit: true } };
+    fixture.state = { ...before, bots: [{ ...bot, threadId: "t-1", messages: [waiting] }] };
+    const container = mount(createElement(FailedTurnRow, { tool: failedTurnTool("limit", { limitResetsAt: RESET }), engine: undefined, botId: "scout", threadId: "t-1", onRetry: vi.fn() }));
+    expect(container.textContent).not.toContain("Continue at");
+    fixture.state = before;
+  });
+
   it("offers Retry as before once the reset has passed, or when the engine named no reset", () => {
     const passed = mount(createElement(FailedTurnRow, { tool: failedTurnTool("limit", { limitResetsAt: NOW - 1 }), engine: undefined, botId: "scout", threadId: "t-1", onRetry: vi.fn() }));
     expect(passed.textContent).toContain("Retry");
