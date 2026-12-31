@@ -76,6 +76,7 @@ mod way;
 mod webhooks;
 mod widget;
 mod widgets;
+mod work;
 
 use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -239,6 +240,7 @@ async fn serve(arguments: &Arguments) -> Result<(), String> {
         media: Default::default(),
         memory: Memory::default(),
         board: Board::open(&arguments.data, arguments.own)?,
+        work: Default::default(),
         port: arguments.port,
     });
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, arguments.port));
