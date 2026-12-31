@@ -43,6 +43,7 @@ pub struct Notification {
 #[derive(Clone, Copy, PartialEq)]
 pub enum News {
     Done,
+    Failed,
     Question,
     RoutineFailed,
     Wait,
@@ -53,6 +54,7 @@ impl News {
     fn words(self) -> (&'static str, &'static str) {
         match self {
             Self::Done => ("done", "server.notify.done"),
+            Self::Failed => ("incident", "server.notify.incident"),
             Self::Question => ("question", "server.notify.question"),
             Self::RoutineFailed => ("routine-failed", "server.notify.routineFailed"),
             Self::Wait => ("wait", "server.notify.wait"),
