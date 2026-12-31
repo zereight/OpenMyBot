@@ -27,6 +27,7 @@ const DEEPEST: i64 = 4;
 const MOST: usize = 100;
 const BRIEF_MAX: usize = 12_000;
 const STOPPED: &str = "Stopped by user";
+const STOPPED_BY_GIVER: &str = "Stopped by the bot that asked for it";
 const CUT_TWICE: &str = "Interrupted by another OpenMyBot restart after resuming once; not resumed again. Some of its steps may already have taken effect.";
 
 const RULES: &str = "\n\nYou can reach every other bot on this team, in every department, for advice or bounded work your task needs; when the person asks you to write to, ask or loop in a bot, do it yourself with coordinate_bots; nobody has to set anything up first. Teammates are peers, not staff, with their own permissions: you cannot grant them your access, answer for them or create bots. Bring one in only when your task needs what they know; do the rest yourself.
@@ -1034,6 +1035,103 @@ impl Server {
             said.push("It is not settled. Its result resumes you on its own; do not wait on it in this turn.".into());
         }
         Ok(said.join("\n"))
+    }
+
+    /// Stops or continues one piece of work this conversation handed on itself.
+    pub(crate) fn handoff(
+        self: &Arc<Self>,
+        asker: &Asker,
+        asked: &Value,
+    ) -> Result<String, String> {
+        let id = text(asked, "id").trim();
+        let _alone = self
+            .handing
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let failed = |error: Error| {
+            eprintln!("omb-server: the hand-off {id} was not changed: {error}");
+            "the hand-off could not be changed now; try again".to_owned()
+        };
+        let node = self.board.get(id).map_err(failed)?;
+        let node = node.filter(|node| {
+            !node["parentId"].is_null()
+                && node["requester"]["botId"] == *asker.bot
+                && node["requester"]["threadId"] == *asker.thread
+        });
+        let node = node.ok_or(format!(
+            "No hand-off {id} was started by this conversation: take the id from your coordinate_bots receipt."
+        ))?;
+        match text(asked, "action") {
+            "stop" => match self.take_back(&node).map_err(failed)? {
+                Some(status) => Ok(format!(
+                    "Hand-off {id} had already ended ({status}); nothing was stopped."
+                )),
+                None => Ok(format!(
+                    "Stopped hand-off {id} and what it handed on. No report comes back; what it already did stays done, so check that before handing the work on again."
+                )),
+            },
+            "continue" => {
+                let message = text(asked, "follow_up").trim();
+                if message.is_empty() {
+                    return Err("continue needs follow_up: what the teammate does next".into());
+                }
+                if !ended(&node) {
+                    return Err(format!(
+                        "hand-off {id} is still {}; stop it first, or let it finish",
+                        text(&node, "status")
+                    ));
+                }
+                let live = self.board.live_in(thread_of(&node)).map_err(failed)?;
+                let live = live.iter().find(|one| {
+                    !one["parentId"].is_null() && one["requester"]["botId"] == *asker.bot
+                });
+                if let Some(live) = live {
+                    return Err(format!(
+                        "a follow-up in that conversation is still open ({}); stop that one, or continue it once it ends",
+                        text(live, "id")
+                    ));
+                }
+                self.coordinate(
+                    asker,
+                    &json!({
+                        "bot_ids": [bot_of(&node)],
+                        "message": message,
+                        "thread": thread_of(&node),
+                        "rework": true,
+                        "consult": node["mode"] == "consult",
+                    }),
+                )
+            }
+            _ => Err("handoff takes action (\"stop\" or \"continue\") and id".into()),
+        }
+    }
+
+    /// Ends work for the bot that gave it, which needs no turn to hear so. How it had ended, where it had.
+    fn take_back(self: &Arc<Self>, node: &Value) -> Result<Option<String>, Error> {
+        {
+            let gate = self.turns.gate(thread_of(node));
+            let _not_starting = gate
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let now = self.board.get(text(node, "id"))?;
+            let mut own = now.unwrap_or_else(|| node.clone());
+            if ended(&own) {
+                return Ok(Some(text(&own, "status").to_owned()));
+            }
+            own["reply"] = "none".into();
+            self.cancel_work(&own, STOPPED_BY_GIVER)?;
+        }
+        let Some(giver) = self.board.get(text(node, "parentId"))? else {
+            return Ok(None);
+        };
+        let idle = ["waiting", "resume"].contains(&text(&giver, "status"));
+        if idle && giver["requester"]["runId"].is_null() {
+            let children = self.board.children(text(&giver, "id"))?;
+            if !children.iter().any(awaited) {
+                self.cancel_work(&giver, STOPPED_BY_GIVER)?;
+            }
+        }
+        Ok(None)
     }
 
     /// Ends what a deleted conversation or bot was to do.

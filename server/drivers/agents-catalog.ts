@@ -213,6 +213,15 @@ const TOOL_DEFINITIONS = [
     } },
   },
   {
+    name: "handoff",
+    description: "Stop or continue a hand-off when asked. Only a stopped or finished one continues, with follow_up.",
+    inputSchema: { type: "object", additionalProperties: false, properties: {
+      action: { type: "string", enum: ["stop", "continue"] },
+      id: { type: "string", description: "requestId from the coordinate_bots receipt." },
+      follow_up: { type: "string", description: "For continue: what the teammate does next." },
+    }, required: ["action", "id"] },
+  },
+  {
     name: "list_bots",
     description:
       "List every other bot (agent) you can contact, in every department, with its department, model and current status. Call this to discover exact teammate IDs before assigning work or asking advice with coordinate_bots.",
