@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Condvar, Mutex, PoisonError};
 
 use rusqlite::{
     Connection, OpenFlags, OptionalExtension, Params, Row, TransactionBehavior, params,
@@ -22,7 +22,7 @@ use crate::peer;
 use crate::stored::Text;
 
 const TOOL_OUTPUT_PREVIEW: usize = 1_000;
-const MOST_IDLE_READERS: usize = 4;
+const READERS: usize = 8;
 
 pub enum Place {
     Newest,
@@ -40,9 +40,44 @@ pub struct Page {
 }
 
 pub struct Messages {
-    file: PathBuf,
     writer: Option<Mutex<Connection>>,
-    idle_readers: Mutex<Vec<Connection>>,
+    readers: Readers,
+}
+
+struct Readers {
+    idle: Mutex<Vec<Connection>>,
+    returned: Condvar,
+}
+
+impl Readers {
+    fn borrow(&self) -> Reader<'_> {
+        let idle = self.idle.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut idle = self
+            .returned
+            .wait_while(idle, |idle| idle.is_empty())
+            .unwrap_or_else(PoisonError::into_inner);
+        Reader {
+            database: idle.pop(),
+            from: self,
+        }
+    }
+}
+
+struct Reader<'a> {
+    database: Option<Connection>,
+    from: &'a Readers,
+}
+
+impl Drop for Reader<'_> {
+    fn drop(&mut self) {
+        let mut idle = self
+            .from
+            .idle
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        idle.extend(self.database.take());
+        self.from.returned.notify_one();
+    }
 }
 
 fn connect(file: &Path, mode: OpenFlags) -> Result<Connection, rusqlite::Error> {
@@ -114,15 +149,19 @@ impl Messages {
         let file = data.join("messages.db");
         let open = || {
             let writer = owned.then(|| connect(&file, OpenFlags::SQLITE_OPEN_READ_WRITE));
-            let reader = connect(&file, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-            Ok((writer.transpose()?.map(Mutex::new), reader))
+            let readers = (0..READERS)
+                .map(|_| connect(&file, OpenFlags::SQLITE_OPEN_READ_ONLY))
+                .collect::<Result<_, _>>()?;
+            Ok((writer.transpose()?.map(Mutex::new), readers))
         };
-        let (writer, reader) =
+        let (writer, idle) =
             open().map_err(|error: rusqlite::Error| format!("{}: {error}", file.display()))?;
         Ok(Self {
-            file,
             writer,
-            idle_readers: Mutex::new(vec![reader]),
+            readers: Readers {
+                idle: Mutex::new(idle),
+                returned: Condvar::new(),
+            },
         })
     }
 
@@ -216,22 +255,9 @@ impl Messages {
         &self,
         reading: impl FnOnce(&Connection) -> Result<T, Error>,
     ) -> Result<T, Error> {
-        let idle = || {
-            self.idle_readers
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-        };
-        let reader = idle().pop();
-        let mut database = match reader {
-            Some(reader) => reader,
-            None => connect(&self.file, OpenFlags::SQLITE_OPEN_READ_ONLY)?,
-        };
-        let read = reading(&*database.transaction()?);
-        let mut idle = idle();
-        if idle.len() < MOST_IDLE_READERS {
-            idle.push(database);
-        }
-        read
+        let mut reader = self.readers.borrow();
+        let database = reader.database.as_mut().expect("held until it is dropped");
+        reading(&*database.transaction()?)
     }
 
     pub fn owned(&self) -> bool {
@@ -932,6 +958,27 @@ mod tests {
                 Ok(())
             })
             .unwrap();
+    }
+
+    #[test]
+    fn a_crowd_of_reads_shares_the_connections_and_all_are_answered() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        let messages = messages(&[("a", "text", r#"{"id":"a"}"#)], None);
+        let (going, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let read = || {
+            messages.snapshot(|_| {
+                most.fetch_max(going.fetch_add(1, SeqCst) + 1, SeqCst);
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                going.fetch_sub(1, SeqCst);
+                Ok(())
+            })
+        };
+        std::thread::scope(|scope| {
+            let reads: Vec<_> = (0..READERS * 5).map(|_| scope.spawn(read)).collect();
+            assert!(reads.into_iter().all(|read| read.join().unwrap().is_ok()));
+        });
+        assert!(most.into_inner() <= READERS);
+        assert_eq!(messages.readers.idle.lock().unwrap().len(), READERS);
     }
 
     #[test]
