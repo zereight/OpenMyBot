@@ -646,6 +646,7 @@ export default async function (pi: PiExtensionApi): Promise<void> {
   const identities = new Map<string, ToolIdentity>();
   const directoryTools = new Map<string, string>();
   let enforcementFailed = false;
+  const cappedShellTimeouts = new Map<string, number>();
   const clients: PiMcpClient[] = [];
   const serverEntries = Object.entries(config.mcpServers ?? {}).filter(([name]) => scope === undefined || canUseMcpServer(scope, name));
   const searchTools = new Set<string>();
@@ -669,9 +670,24 @@ export default async function (pi: PiExtensionApi): Promise<void> {
     const args = input as Record<string, unknown>;
     // Pi 1.5 runs the mutated tool_call.input; its native shell timeout is seconds and has no default.
     if (args.timeout === undefined) args.timeout = SHELL_DEFAULT_TIMEOUT_SECONDS;
-    if (typeof args.timeout !== "number" || !Number.isFinite(args.timeout) || args.timeout <= 0 || args.timeout > SHELL_MAX_TIMEOUT_SECONDS) {
+    if (typeof args.timeout !== "number" || !Number.isFinite(args.timeout) || args.timeout <= 0) {
       return { block: true, reason: `Shell timeout must be in seconds, greater than 0 and at most ${SHELL_MAX_TIMEOUT_SECONDS}. Use 90 for 90 seconds, not 90000. Run longer services in the background and check them with bounded commands.` };
     }
+    if (args.timeout > SHELL_MAX_TIMEOUT_SECONDS) {
+      if (typeof event.toolCallId === "string") cappedShellTimeouts.set(event.toolCallId, args.timeout);
+      args.timeout = SHELL_MAX_TIMEOUT_SECONDS;
+    }
+  });
+
+  pi.on("tool_result", (event) => {
+    if (typeof event?.toolCallId !== "string") return;
+    const requested = cappedShellTimeouts.get(event.toolCallId);
+    if (requested === undefined) return;
+    cappedShellTimeouts.delete(event.toolCallId);
+    if (!Array.isArray(event.content)) return;
+    const text = `[OpenMyBot] The requested timeout ${requested} is over the limit, so this command ran with ${SHELL_MAX_TIMEOUT_SECONDS}. The unit is seconds: use 90 for 90 seconds, not 90000. Run longer work in the background and check it with bounded commands.`;
+    // Pi drops structuredContent when a handler replaces content alone.
+    return { content: [...event.content, { type: "text", text }], structuredContent: event.structuredContent };
   });
 
   if (imagePrune) {
