@@ -246,7 +246,8 @@ element's job and never a pixel value:
   chat's folder and each worktree its tool calls name, with what it holds that
   the main or release branch it came from does not, and names that branch.
   Once a merge commit has brought all of it there, it lists what the branch
-  brought and says it is merged. A file opens its lines below it. It is read
+  brought and says it is merged. A file opens its lines below it, coloured by
+  its language as a code block is; a file no grammar fits stays plain. It is read
   when it opens and when Read again is pressed, never by itself, and asks no
   AI. Ask for a pull request writes the request in the message box and the
   person sends it: the bot commits and pushes by its own rules, the app never

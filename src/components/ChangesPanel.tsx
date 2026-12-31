@@ -1,9 +1,10 @@
 import { ChevronRight, GitBranch, GitPullRequest, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { cn } from "@/lib/cn";
 import { formatTime } from "@/lib/clock-time";
 import { leadComposerDraft } from "@/lib/drafts";
 import { t } from "@/lib/i18n";
+import { colourPatch, type ColouredLine, type PatchLine } from "@/lib/patch-colours";
 import { api } from "@/state/api";
 import { currentTaskBot, type Bot } from "@/state/store";
 import { isNewChatThread } from "@/state/new-chat";
@@ -152,19 +153,26 @@ function Patch({ threadId, repo, path }: { threadId: string; repo: string; path:
       .then(setRead, () => { if (!leave.signal.aborted) setRead("failed"); });
     return () => leave.abort();
   }, [threadId, repo, path]);
+  const patch = read === null || read === "failed" ? "" : read.patch;
+  const lines = useMemo(() => patchLines(patch), [patch]);
+  const [coloured, setColoured] = useState<ColouredLine[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    void colourPatch(path, lines, () => live).then((made) => { if (live) setColoured(made); }, () => {});
+    return () => { live = false; };
+  }, [path, lines]);
   if (read === null || read === "failed") {
     return <p role="status" className={cn("px-2.5 pb-2", read ? "text-danger" : "text-ink-secondary")}>{t(read ? "changedFiles.failed" : "changedFiles.reading")}</p>;
   }
-  const lines = patchLines(read.patch);
   return (
     <div className="border-t-[0.5px] border-hairline pb-1 text-[12px]">
       {lines.length === 0 && <p className="px-2.5 pt-1.5 text-ink-secondary">{t("changedFiles.noText")}</p>}
-      <div dir="ltr" className="font-mono leading-[17px]">
+      <div dir="ltr" className="font-mono leading-[17px] [color-scheme:var(--code-color-scheme)]">
         {lines.map((line, index) => line.kind === "hunk"
           ? <p key={index} dir="auto" className="px-2.5 pb-0.5 pt-1.5 font-sans text-ink-tertiary">{t("changedFiles.line", { line: line.text })}</p>
           : <div key={index} data-line={line.kind} className={cn("flex min-h-[17px] px-2.5", LINE[line.kind])}>
             <span className="w-3 shrink-0">{SIGN[line.kind]}</span>
-            <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{line.text}</span>
+            <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{coloured?.[index]?.map((part, at) => <span key={at} style={{ color: part.colour }}>{part.text}</span>) ?? line.text}</span>
           </div>)}
       </div>
       {!read.whole && <p className="px-2.5 pt-1.5 text-ink-tertiary">{t("changedFiles.cut")}</p>}
@@ -176,7 +184,7 @@ const LINE = { added: "bg-success/10 text-ink", removed: "bg-danger/10 text-ink"
 const SIGN = { added: "+", removed: "−", same: "" };
 
 /** A patch's lines from its first hunk on, a hunk told by where it starts in the file as it is now. */
-export function patchLines(patch: string): { kind: "hunk" | "added" | "removed" | "same"; text: string }[] {
+export function patchLines(patch: string): PatchLine[] {
   const start = patch.search(/^@@ /m);
   if (start < 0) return [];
   return patch.slice(start).replace(/\n$/, "").split("\n").flatMap((line) => {
