@@ -2376,6 +2376,8 @@
   "chat.speak.needsVoice": "메시지를 소리 내어 읽으려면 이 에이전트의 프로필에서 목소리를 고르세요",
   "chat.speak.stop": "읽기 중지",
   "chat.speak.read": "소리 내어 읽기",
+  "chat.explainAloud": "음성으로 쉽게 설명",
+  "chat.explainAloudFailed": "이 답변을 설명하지 못했어요. 스피커를 다시 눌러 주세요.",
   "chat.voiceNote.play": "음성 메모 재생",
   "chat.voiceNote.pause": "음성 메모 일시 정지",
   "chat.voiceNote.seek": "음성 메모 탐색",
