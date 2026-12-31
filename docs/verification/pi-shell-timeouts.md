@@ -1,16 +1,17 @@
 # Pi shell timeouts
 
 Pi 1.5.0's native `bash` and `powershell` tools take `timeout` in seconds and
-have no default. OpenMyBot supplies 120 seconds when omitted and refuses
-values outside `(0, 900]` with a tool error explaining the unit. A refused
-command never starts, and Pi can continue the conversation after the error.
+have no default. OpenMyBot supplies 120 seconds when omitted. A value over 900
+runs with 900, and the tool result says so and names the unit. Zero, negative
+and non-numeric values are refused with a tool error. A refused command never
+starts, and Pi can continue the conversation after the error.
 Services that must outlive a command should run in the background and be
 checked with bounded commands.
 
 Run the extension and driver regressions:
 
 ```sh
-pnpm exec vitest run server/drivers/pi-mcp-extension.test.ts server/drivers/pi.test.ts server/drivers/pi-lifecycle.test.ts
+pnpm exec vitest run server/drivers/pi-shell-timeout.test.ts
 ```
 
 For the native CLI contract, pass an installed Pi executable explicitly:
