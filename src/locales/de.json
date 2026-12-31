@@ -1051,6 +1051,7 @@
   "sidebar.teamImportedMany": "{count} Bots hinzugefügt · vorhandene Bots und Chats bleiben",
   "sidebar.connectionsToFinish": "Offene Verbindungen unter Apps → MCP servers: {count}",
   "sidebar.nav.teamMap": "Teamkarte",
+  "work.title": "Laufende Arbeit",
   "sidebar.nav.automations": "Automatisierungen",
   "sidebar.nav.connectedApps": "Verbundene Apps",
   "sidebar.tools": "Werkzeuge",

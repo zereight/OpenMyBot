@@ -1890,6 +1890,7 @@
   "sidebar.connectionsToFinish": "Połączenia do dokończenia (Aplikacje → Serwery MCP): {count}",
   "sidebar.presetsImported": "Boty z ustawień wstępnych dodane do okna Nowy bot: {count}",
   "sidebar.nav.teamMap": "Mapa zespołu",
+  "work.title": "Praca w toku",
   "sidebar.nav.automations": "Automatyzacje",
   "sidebar.nav.connectedApps": "Połączone aplikacje",
   "sidebar.tools": "Narzędzia",

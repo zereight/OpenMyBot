@@ -1,4 +1,4 @@
-import { AppWindow, FolderOpen, FolderTree, GitBranch, Globe, Puzzle, Rocket, Sparkles, UsersRound, Zap } from "lucide-react";
+import { AppWindow, FolderGit2, FolderOpen, FolderTree, GitBranch, Globe, Puzzle, Rocket, Sparkles, UsersRound, Zap } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 
 import { useAppTriggers } from "@/lib/app-triggers";
@@ -123,7 +123,7 @@ export function SidebarFooterNav({
   const dispatch = useStoreDispatch();
   const advanced = useAdvancedMode();
   const webPanels = useWebPanels();
-  const workflows = useFeature("workflows"), skillFinder = useFeature("skillFinder"), teamMap = useFeature("teamMap");
+  const workflows = useFeature("workflows"), skillFinder = useFeature("skillFinder"), teamMap = useFeature("teamMap"), work = useFeature("work");
   const iconsOnly = density === "icons";
   const toolsLayout = useSidebarToolsLayout();
   const toolbar = advanced && !iconsOnly && toolsLayout === "toolbar";
@@ -194,6 +194,14 @@ export function SidebarFooterNav({
           onClick={() => dispatch({ type: "showTeamMap" })}
         />
       )}
+      {work && <NavRow
+        id="work"
+        label={t("work.title")}
+        iconsOnly={iconsOnly || toolbar}
+        active={activeView === "work"}
+        icon={(active) => <FolderGit2 size={iconSize} className={tone(active)} />}
+        onClick={() => dispatch({ type: "showWork" })}
+      />}
       {filesRow}
       <NavRow
         id="published-apps"

@@ -30,7 +30,7 @@ import { anySidePanel, botPanelFloats, panelsMovingSidebar, sidebarFoldsForPanel
 import { preloadConnectedApps } from "@/lib/connected-apps";
 import {
   ActivityPanel, AnnouncementsPage, BotSettingsDialog, ComputerPanel, FilesView, InboxPanel, InspectorPanel, KeyboardShortcutsModal, LocalVmWorkspace,
-  PluginsPanel, preloadScreens, PublishedAppsPage, RemoteAgentSettingsPanel, SkillBurgersPage, SkillsFinderPage, RemoteDesktopPanel, RoomPanel, SettingsModal, TeamFilesPage, TeamMapPage, TriggersPage,
+  PluginsPanel, preloadScreens, PublishedAppsPage, RemoteAgentSettingsPanel, SkillBurgersPage, SkillsFinderPage, RemoteDesktopPanel, RoomPanel, SettingsModal, TeamFilesPage, TeamMapPage, TriggersPage, WorkPage,
 } from "@/components/lazy-screens";
 import {
   CloudIntent, CloudWelcome, ForkPanel, GroupView, MemberApps, NoEngines, RoomFeedView, TeamWelcome, WebPanelPage,
@@ -233,7 +233,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   const roomPanelOpen = useRoomPanelShown({ group, state: { selectedId, activeView, settingsOpen }, simple: !advanced && !remoteClient });
   const appPreview = useAppPreview();
   const filePreview = useFilePreview();
-  const beside = useBesidePanel(), changes = useFeature("changes");
+  const beside = useBesidePanel(), changes = useFeature("changes"), work = useFeature("work");
   const besideBot = beside && (beside !== "changes" || changes) && sidebarInline && activeView === "chat" && !remoteClient && bot && !isPlaceId(bot.id) ? shownChat ?? bot : undefined;
   const previewBeside = previewHoldsChatSide(activeView, appPreview, filePreview);
   const sidePanels: OpenSidePanels = {
@@ -517,6 +517,8 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
         <SkillsFinderPage initialBotId={skillsFocusBotId} />
       ) : activeView === "published-apps" ? (
         <PublishedAppsPage />
+      ) : activeView === "work" && work ? (
+        <WorkPage />
       ) : activeView === "announcements" ? (
         <AnnouncementsPage />
       ) : activeView === "team-files" && config?.team ? (

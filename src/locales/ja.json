@@ -2616,6 +2616,7 @@
   "sidebar.connectionsToFinish": "「アプリ → MCP サーバー」で設定が必要な接続：{count} 件",
   "sidebar.presetsImported": "「新しいボット」に追加したプリセットボット：{count} 件",
   "sidebar.nav.teamMap": "チームマップ",
+  "work.title": "進行中の作業",
   "sidebar.menu.createTeam": "チームを作成",
   "sidebar.menu.role.owner": "オーナー",
   "sidebar.menu.role.admin": "管理者",
