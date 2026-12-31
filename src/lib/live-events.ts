@@ -20,8 +20,10 @@ let livePhaseNow: LivePhase = "idle";
 export function livePhase(): LivePhase {
   return livePhaseNow;
 }
+const isHiddenBrowser = (platform: Pick<LiveEventsPlatform, "isVisible">) =>
+  !globalThis.window?.ogb?.platform && !platform.isVisible();
 const holdReason = (platform: Pick<LiveEventsPlatform, "isOnline" | "isVisible">): LivePhase | null =>
-  !platform.isOnline() ? "offline" : !platform.isVisible() ? "hidden" : cloudAsleep() ? "asleep" : null;
+  !platform.isOnline() ? "offline" : isHiddenBrowser(platform) ? "hidden" : cloudAsleep() ? "asleep" : null;
 
 export function retryLiveEvents(): void {
   window.dispatchEvent(new Event(RETRY_LIVE_EVENTS));
@@ -296,14 +298,16 @@ export function openLiveEvents(
   let connect: () => void;
   const scheduleReconnect = () => {
     // A Cloud home that went to sleep: reconnecting would wake it. The person's next action does (src/lib/cloud-power.ts).
-    if (!stopped) livePhaseNow = holdReason(platform) ?? "retrying";
-    if (stopped || retryTimer !== null || !platform.isOnline() || !platform.isVisible() || cloudAsleep()) return;
+    if (stopped) return;
+    const hold = holdReason(platform);
+    livePhaseNow = hold ?? "retrying";
+    if (retryTimer !== null || hold) return;
     const exponent = Math.min(retryAttempt, 20);
     const delay = Math.min(retryMaxMs, retryMinMs * 2 ** exponent);
     retryAttempt += 1;
     retryTimer = setTimeout(() => {
       retryTimer = null;
-      if (!platform.isVisible()) return;
+      if (isHiddenBrowser(platform)) return;
       connect();
     }, delay);
   };
@@ -458,7 +462,7 @@ export function openLiveEvents(
 
   const recover = () => {
     // Background tabs suspend timers and network delivery: recover once on wake.
-    if (stopped || !platform.isOnline() || !platform.isVisible() || cloudAsleep()) return;
+    if (stopped || holdReason(platform)) return;
     if (source && sourceIsSocket && !helloReceived) return;
     if (!source || shouldReconnectLiveEvents(lastHeardAt, platform.now(), staleMs)) {
       reconnectNow(source !== null);
