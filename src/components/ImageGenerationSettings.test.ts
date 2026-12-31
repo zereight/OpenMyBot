@@ -97,7 +97,7 @@ describe("Image generation settings", () => {
     expect(view.querySelector('a[href="https://platform.openai.com/api-keys"]')?.textContent).toBe("Get a key");
     const connect = [...view.querySelectorAll("button")].find((button) => button.textContent === "Connect OpenAI")!;
     await act(async () => { connect.click(); });
-    expect(fixture.go).toHaveBeenCalledWith("ai", "ai-keys");
+    expect(fixture.go).toHaveBeenCalledWith("ai", "keys-focus");
     await act(async () => { root!.render(createElement(KeyFocusProbe)); });
     expect(asked).toMatchObject({ id: "openai", row: "openai" });
   });
@@ -250,7 +250,7 @@ describe("Image generation settings", () => {
     await mount({ configured: false, ready: false, connections: OPENROUTER_CONNECTED, primary: { provider: "modelgo", model: "gpt-image-2", configured: false }, fallback: null });
     expect(container.querySelector('a[href^="https://modelgo.ai/"]')?.textContent).toBe("Get a key");
     await act(async () => { [...container.querySelectorAll("button")].find((button) => button.textContent === "Connect ModelGo")!.click(); });
-    expect(fixture.go).toHaveBeenCalledWith("ai", "ai-keys");
+    expect(fixture.go).toHaveBeenCalledWith("ai", "keys-focus");
     await act(async () => { root!.render(createElement(KeyFocusProbe)); });
     expect(asked).toMatchObject({ row: "modelgo" });
   });
