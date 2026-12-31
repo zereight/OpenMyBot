@@ -108,7 +108,8 @@ const BOT: [&str; 55] = [
     "rewound",
     "memoryUpkeep",
 ];
-const THREAD: [&str; 39] = [
+const THREAD: [&str; 40] = [
+    "answering",
     "origin",
     "outside",
     "contextFloor",

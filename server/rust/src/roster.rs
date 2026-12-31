@@ -32,7 +32,8 @@ const BOT_PRIVATE: [&str; 10] = [
     "mainThreadKept",
     "home",
 ];
-const THREAD_PRIVATE: [&str; 9] = [
+const THREAD_PRIVATE: [&str; 10] = [
+    "answering",
     "resumeCursors",
     "lastInstanceId",
     "handedMessages",
@@ -68,6 +69,22 @@ pub struct Ended<'a> {
     pub unread: bool,
     /// The rewind this turn replayed is done with, and so is every session from before it.
     pub rewind_over: bool,
+}
+
+fn keep_session(bot: &mut Fields, task: &mut Fields, instance: &str, session: &str) {
+    let keep = |fields: &mut Fields| {
+        let mut cursors: Map<String, Value> = fields
+            .get("resumeCursors")
+            .and_then(|json| serde_json::from_str(json).ok())
+            .unwrap_or_default();
+        cursors.insert(instance.to_owned(), session.into());
+        fields.put("resumeCursors", &cursors);
+    };
+    keep(task);
+    if bot.get("threadId") == task.get("threadId") {
+        keep(bot);
+    }
+    task.put("lastInstanceId", &instance);
 }
 
 pub struct Room {
@@ -797,6 +814,59 @@ impl Roster {
         })
     }
 
+    pub fn answering(
+        &mut self,
+        data: &Path,
+        bot: &str,
+        thread: &str,
+        turn: &Value,
+    ) -> Result<(), Error> {
+        self.change(data, bot, thread, |_, task| task.put("answering", turn))
+    }
+
+    pub fn cut_turns(&self) -> Result<Vec<(String, String, Value)>, Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Task {
+            thread_id: String,
+            answering: Option<Value>,
+        }
+        #[derive(Deserialize)]
+        struct Owner {
+            #[serde(default)]
+            tasks: Vec<Task>,
+        }
+        let mut cut = Vec::new();
+        for bot in &self.bots {
+            let owner: Owner = serde_json::from_str(bot.json.get())?;
+            for task in owner.tasks {
+                if let Some(turn) = task.answering {
+                    cut.push((bot.id().to_owned(), task.thread_id, turn));
+                }
+            }
+        }
+        Ok(cut)
+    }
+
+    pub fn cut_told(&mut self, data: &Path, bot: &str, thread: &str) -> Result<(), Error> {
+        self.change(data, bot, thread, |_, task| {
+            task.remove("answering");
+            task.put("unread", &true);
+        })
+    }
+
+    pub fn opened(
+        &mut self,
+        data: &Path,
+        bot: &str,
+        thread: &str,
+        (instance, session): (&str, &str),
+    ) -> Result<(), Error> {
+        self.change(data, bot, thread, |bot, task| {
+            keep_session(bot, task, instance, session)
+        })
+    }
+
     /// The owner wrote into the running turn.
     pub fn wrote(&mut self, data: &Path, bot: &str, thread: &str, at: u64) -> Result<(), Error> {
         self.change(data, bot, thread, |_, task| task.put("askedAt", &at))
@@ -821,19 +891,7 @@ impl Roster {
                 }
             }
             if let Some(session) = ended.session {
-                let cursors = |fields: &mut Fields| {
-                    let mut cursors: Map<String, Value> = fields
-                        .get("resumeCursors")
-                        .and_then(|json| serde_json::from_str(json).ok())
-                        .unwrap_or_default();
-                    cursors.insert(ended.instance.to_owned(), session.into());
-                    fields.put("resumeCursors", &cursors);
-                };
-                cursors(task);
-                if bot.get("threadId") == task.get("threadId") {
-                    cursors(bot);
-                }
-                task.put("lastInstanceId", &ended.instance);
+                keep_session(bot, task, ended.instance, session);
             }
             if let Some((input, output)) = ended.usage {
                 let before: Value = task
@@ -852,6 +910,7 @@ impl Roster {
                     }),
                 );
             }
+            task.remove("answering");
             task.put("unread", &ended.unread);
         })
     }
@@ -1832,6 +1891,40 @@ impl Room {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_turn_the_server_died_in_is_found_and_its_session_resumed() {
+        let data = std::env::temp_dir().join(format!("omb-cut-{}", crate::engine::uuid()));
+        std::fs::create_dir(&data).unwrap();
+        let bots = r#"[{"id":"b","threadId":"t","name":"B","tasks":[{"threadId":"t","title":"x","createdAt":1},{"threadId":"u","title":"y","createdAt":2}]}]"#;
+        std::fs::write(data.join("bots.json"), bots).unwrap();
+        let turn = json!({ "turnId": "1", "asked": "m" });
+        let mut roster = Roster::read(&data).unwrap();
+        for thread in ["t", "u"] {
+            roster.answering(&data, "b", thread, &turn).unwrap();
+            roster.opened(&data, "b", thread, ("pi", "s")).unwrap();
+        }
+        let ended = Ended {
+            instance: "pi",
+            session: Some("s"),
+            usage: None,
+            unread: true,
+            rewind_over: false,
+        };
+        roster.end_turn(&data, "b", "u", &ended).unwrap();
+
+        let mut roster = Roster::read(&data).unwrap();
+        let cut = roster.cut_turns().unwrap();
+        assert_eq!(cut, [("b".to_owned(), "t".to_owned(), turn)]);
+        roster.cut_told(&data, "b", "t").unwrap();
+        let roster = Roster::read(&data).unwrap();
+        assert!(roster.cut_turns().unwrap().is_empty());
+        let task = &roster.bot("b").unwrap().record().unwrap()["tasks"][0];
+        assert_eq!(task["resumeCursors"], json!({ "pi": "s" }));
+        assert_eq!(task["lastInstanceId"], "pi");
+        assert_eq!(task["unread"], true);
+        std::fs::remove_dir_all(&data).unwrap();
+    }
 
     #[test]
     fn a_room_goes_on_without_a_deleted_bot() {

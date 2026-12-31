@@ -21,6 +21,7 @@ use crate::engine::{self, Said, Steered, Steering, Usage};
 use crate::followups::{self, Waiting};
 use crate::goals::{self, Goal, StepEnd};
 use crate::history;
+use crate::lines;
 use crate::mcp;
 use crate::messages::Error;
 use crate::notifications::News;
@@ -222,7 +223,22 @@ impl Turns {
     }
 }
 
-const CLOSED: &str = "OpenMyBot closed before this answer was done";
+const CUT: &str = "chat.notice.restartInterrupted";
+
+fn cut_row(turn: &str, asked: &str) -> Map<String, Value> {
+    let mut message = row("bot", "activity", None);
+    let name = format!("error: {}", lines::line("en", CUT, &[]));
+    message.insert(
+        "tool".into(),
+        json!({ "name": name, "ok": false, "nameCode": CUT }),
+    );
+    message.insert("turnId".into(), turn.into());
+    message.insert("requestMessageId".into(), asked.into());
+    message.insert("turnTerminal".into(), true.into());
+    message.insert("turnCompletedAt".into(), (now() as u64).into());
+    message.insert("turnSucceeded".into(), false.into());
+    message
+}
 
 struct Turn {
     bot: String,
@@ -244,6 +260,10 @@ struct Turn {
 }
 
 impl Turn {
+    fn is_owners(&self) -> bool {
+        (self.waits || self.limited > 0) && self.run.is_none() && self.goal.is_none()
+    }
+
     /// Its words go to a chat or a bot elsewhere, so nothing here is news to the owner.
     fn told_elsewhere(&self) -> bool {
         self.run
@@ -1209,6 +1229,10 @@ impl Server {
             let own = own.map(|run| run.id.as_str());
             roster.start_run(&self.data, id, thread, from, own, at)?;
         }
+        if turn.is_owners() {
+            let kept = json!({ "turnId": turn.id, "asked": turn.asked });
+            roster.answering(&self.data, id, thread, &kept)?;
+        }
         if shown {
             match line.instead_of {
                 None => drop(self.tell_line(thread, message, line.waited)?),
@@ -1393,8 +1417,7 @@ impl Server {
             };
             self.run_ended(run, &ended);
         }
-        let owners = (turn.waits || turn.limited > 0) && turn.run.is_none() && turn.goal.is_none();
-        let again = (owners && error.is_some() && !stopped).then_some(turn.limited + 1);
+        let again = (turn.is_owners() && error.is_some() && !stopped).then_some(turn.limited + 1);
         if let Err(error) = self.limit_after_turn(&turn.bot, &turn.thread, again) {
             eprintln!(
                 "omb-server: {} does not wait for its usage limit: {error}",
@@ -1442,6 +1465,14 @@ impl Server {
                 "session.started",
                 json!({ "sessionId": opened, "model": format!("{}/{}", launch.provider, launch.model) }),
             );
+            self.held_roster()
+                .opened(
+                    &self.data,
+                    &turn.bot,
+                    &turn.thread,
+                    (&turn.plan.instance, &opened),
+                )
+                .map_err(|error| format!("the session could not be kept: {error}"))?;
             *session = Some(opened);
             let text = match &turn.plan.preamble {
                 Some(preamble) => history::after(preamble, &turn.words),
@@ -1954,6 +1985,23 @@ impl Server {
         Ok(())
     }
 
+    pub(crate) fn end_cut_turns(&self) -> Result<(), Error> {
+        let mut roster = self.held_roster();
+        for (bot, thread, turn) in roster.cut_turns()? {
+            let asked = turn["asked"].as_str().unwrap_or_default();
+            let id = turn["turnId"].as_str().unwrap_or_default();
+            self.tell_line(&thread, cut_row(id, asked), None)?;
+            if self.messages.message(&thread, asked)?.is_some() {
+                self.mark(&thread, asked, &[("requestPending", false.into())])?;
+            }
+            roster.cut_told(&self.data, &bot, &thread)?;
+            let bot = roster.bot(&bot).expect("a change keeps the bot");
+            let why = lines::line(&lines::language(&self.data), CUT, &[]);
+            self.notify(News::Failed, bot, &thread, &why, &[])?;
+        }
+        Ok(())
+    }
+
     fn settle(
         &self,
         turn: &Turn,
@@ -1967,7 +2015,7 @@ impl Server {
         let succeeded = outcome.is_ok() && !stopped;
         let closed = stopped && self.turns.closing();
         let trouble = match &outcome {
-            _ if closed => Some(CLOSED.to_owned()),
+            _ if closed => Some(lines::line(&lines::language(&self.data), CUT, &[])),
             Err(why) if !stopped => Some(turn.plan.held.redact(why)),
             _ => None,
         };
@@ -2000,12 +2048,11 @@ impl Server {
             message.insert("turnSucceeded".into(), succeeded.into());
             self.tell_line(thread, message, None)?;
         }
-        if stopped {
+        if closed {
+            self.tell_line(thread, cut_row(&turn.id, &turn.asked), None)?;
+        } else if stopped {
             let mut message = row("bot", "activity", None);
-            let tool = match closed {
-                true => json!({ "name": CLOSED, "ok": false }),
-                false => json!({ "name": "stopped: You stopped this.", "ok": true }),
-            };
+            let tool = json!({ "name": "stopped: You stopped this.", "ok": true });
             message.insert("tool".into(), tool);
             message.insert("turnId".into(), turn.id.as_str().into());
             self.tell_line(thread, message, None)?;

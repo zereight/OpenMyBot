@@ -43,6 +43,19 @@ beforeEach(() => {
   fixture.bots = [{ id: "scout", name: "Scout", threadId: "t-scout", modelSelection: { instanceId: "openrouter", model: "free-model" } } as Bot];
 });
 
+describe("a turn a restart cut", () => {
+  const cut = { name: "error: turn interrupted — OpenMyBot restarted", ok: false as const, nameCode: "chat.notice.restartInterrupted" };
+  const row = (onRetry?: () => void) => renderToStaticMarkup(createElement(FailedTurnRow, { tool: cut, engine: undefined, onRetry, botId: "scout", threadId: "t-scout" }));
+
+  it("offers Continue in place of Retry, which would do the work again", () => {
+    expect(buttons(row(vi.fn()))).toEqual(["Continue"]);
+  });
+
+  it("offers nothing once the conversation went on", () => {
+    expect(buttons(row())).toEqual([]);
+  });
+});
+
 describe("a failed turn one setting fixes", () => {
   it("offers the bot's model picker when its AI is out of credits or limited, beside Retry", () => {
     for (const cause of [CREDITS, "Groq hit a rate limit (HTTP 429). Wait a minute, then run it again."]) {
