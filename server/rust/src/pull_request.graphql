@@ -1,0 +1,13 @@
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      state mergeable reviewDecision headRefOid
+      reviews(last: 30) { nodes { state submittedAt viewerDidAuthor } }
+      comments(last: 30) { nodes { createdAt viewerDidAuthor author { __typename } } }
+      commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 1) {
+        checkRunCountsByState { state count }
+        statusContextCountsByState { state count }
+      } } } } }
+    }
+  }
+}
