@@ -25,6 +25,7 @@ impl Running {
             .arg("--pages")
             .arg(&home)
             .env("HOME", &home)
+            .env("OMB_WEBHOOK_PORT", "0")
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
