@@ -308,6 +308,8 @@ pub(crate) struct Turn {
     pub limited: u8,
     /// It took over from one the conversation's own model refused.
     backup: bool,
+    /// What the answer before ran on, unless a line above already says that a backup took over from it.
+    ran_before: Option<Value>,
     /// The check whose findings it fixes.
     fixes: Option<Arc<Check>>,
 }
@@ -1295,7 +1297,8 @@ impl Server {
         if let Some(waited) = line.waited {
             message.insert("queueId".into(), waited.into());
         }
-        let turn = Turn {
+        let ran_before = ran_last(&history::open_path(&earlier.messages, leaf)).cloned();
+        let mut turn = Turn {
             bot: id.to_owned(),
             thread: thread.to_owned(),
             id: engine::uuid(),
@@ -1309,6 +1312,7 @@ impl Server {
             waits: shown && line.work.is_none(),
             limited: line.limited,
             backup: line.refused.is_some(),
+            ran_before,
             fixes: line.fixes.cloned(),
         };
         let at = message["at"].as_u64().expect("a row has a time");
@@ -1343,8 +1347,10 @@ impl Server {
                 self.mark(thread, &turn.asked, &[("requestPending", true.into())])?;
             }
         }
-        if let Some(switch) = &switch {
-            self.tell_backup(thread, switch)?;
+        if let Some(switch) = &switch
+            && self.tell_backup(thread, switch)?
+        {
+            turn.ran_before = None;
         }
         let answer = self.messages.message(thread, &turn.asked)?;
         let answer = answer.unwrap_or_else(|| "null".into());
@@ -2354,7 +2360,17 @@ impl Server {
                 ("turnCompletedAt", (now() as u64).into()),
             ];
             self.mark(thread, answer, &ended)?;
-            self.mark(thread, answer, &[("turnSucceeded", succeeded.into())])?;
+            let mut ended = vec![("turnSucceeded", succeeded.into())];
+            if succeeded {
+                let launch = &turn.plan.launch;
+                let model = format!("{}/{}", launch.provider, launch.model);
+                let ran_on = json!({ "instanceId": turn.plan.instance, "model": model });
+                if let Some(from) = turn.ran_before.as_ref().filter(|from| **from != ran_on) {
+                    ended.push(("modelSwitch", json!({ "from": from, "to": ran_on })));
+                }
+                ended.push(("ranOn", ran_on));
+            }
+            self.mark(thread, answer, &ended)?;
         }
         if let Err(why) = &outcome
             && !stopped
@@ -2456,6 +2472,12 @@ fn news_of<'a>(
 }
 
 /// Whether the owner has dealt with the card. What a bot answered in their place is still theirs to answer.
+/// What the newest finished answer ran on.
+fn ran_last<'a>(path: &[&'a Value]) -> Option<&'a Value> {
+    let mut ran = path.iter().rev().map(|one| &one["ranOn"]);
+    ran.find(|ran| !ran.is_null())
+}
+
 fn settled(card: &Value) -> bool {
     let answered = card["answered"]
         .as_str()
@@ -2504,6 +2526,23 @@ mod tests {
         assert!(news_of(false, why, said) == Some((News::Failed, "overloaded")));
         assert!(news_of(false, why, None) == Some((News::Failed, "overloaded")));
         assert!(news_of(false, None, said).is_none());
+    }
+
+    #[test]
+    fn the_model_before_is_the_open_branchs_newest_finished_answers() {
+        let on = |id: &str, parent: &str, model: &str| json!({ "id": id, "parentId": parent, "ranOn": { "model": model } });
+        let rows = [
+            on("a", "", "x"),
+            json!({ "id": "failed", "parentId": "a" }),
+            on("elsewhere", "a", "y"),
+        ];
+        let last = |leaf: &str| {
+            let ran = ran_last(&history::open_path(&rows, Some(leaf)));
+            ran.map(|ran| ran["model"].clone())
+        };
+        assert_eq!(last("failed"), Some("x".into()));
+        assert_eq!(last("elsewhere"), Some("y".into()));
+        assert_eq!(last("gone"), None);
     }
 
     #[test]

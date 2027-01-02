@@ -3416,6 +3416,8 @@
   "sideChat.step.now": "Now",
   "sideChat.step.waits": "Needs you",
   "sideChat.step.next": "Next",
+  "chat.modelSwitch": "Model changed",
+  "chat.modelSwitchAria": "Model changed from {from} to {to}",
   "changedFiles.title": "Changed files",
   "changedFiles.close": "Close changed files",
   "changedFiles.refresh": "Read again",
