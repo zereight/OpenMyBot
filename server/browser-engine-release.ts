@@ -20,10 +20,6 @@ const RELEASES = new Map<string, AgentBrowserReleaseAsset>([
     { target: "darwin-arm64", asset: "agent-browser-darwin-arm64", sha256: "bdd665cddefcc61488e0ffe383d7aee33d47b7a6b5b36dc75ae10d1e827826f7", bytes: 20087232 },
   ],
   [
-    "darwin-x64",
-    { target: "darwin-x64", asset: "agent-browser-darwin-x64", sha256: "4696167af4c90394c1cd1da78d461f39bd074d3e0d686ac57cf67b29e28b2171", bytes: 22157960 },
-  ],
-  [
     "linux-arm64",
     { target: "linux-arm64", asset: "agent-browser-linux-arm64", sha256: "dcdab91ae7ce8ee3bd6a189e3e5ce41b8f713e4b07c25cb18506b984960cd224", bytes: 20192928 },
   ],

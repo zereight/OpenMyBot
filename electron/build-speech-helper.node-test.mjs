@@ -34,8 +34,7 @@ test("the helper builds with Apple's toolchain even when another swiftc comes fi
     buildSpeechHelper({ bundle });
     const binary = join(bundle, "Contents", "MacOS", "speech-helper");
     const archs = execFileSync("/usr/bin/lipo", ["-archs", binary], { encoding: "utf8" });
-    assert.match(archs, /arm64/);
-    assert.match(archs, /x86_64/);
+    assert.equal(archs.trim(), "arm64");
     execFileSync("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundle]);
     assert.equal(existsSync(marker), false, "the PATH swiftc must not be used");
     assert.deepEqual(readdirSync(join(bundle, "Contents", "MacOS")), ["speech-helper"]);
@@ -44,7 +43,6 @@ test("the helper builds with Apple's toolchain even when another swiftc comes fi
 
 test("a failed build leaves no helper binary behind to be mistaken for a finished one", { skip }, () => {
   scratch(({ bundle }) => {
-    // A missing entitlements file makes the real codesign step fail after lipo has written the binary.
     assert.throws(() => buildSpeechHelper({ bundle, entitlements: join(bundle, "missing.plist") }));
     assert.deepEqual(readdirSync(join(bundle, "Contents", "MacOS")), []);
   });
