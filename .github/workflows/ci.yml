@@ -78,8 +78,8 @@ jobs:
 
   app:
     name: the macOS app (Rust tests and package)
-    runs-on: macos-latest
-    timeout-minutes: 40
+    runs-on: ${{ github.event_name == 'schedule' && 'macos-latest' || 'macos-26-intel' }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -92,7 +92,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:rust
       - run: swift test --package-path native/pointer
-      - run: pnpm package
+      - run: pnpm package --allow-intel
         env:
           NODE_OPTIONS: --max-old-space-size=4096
 
