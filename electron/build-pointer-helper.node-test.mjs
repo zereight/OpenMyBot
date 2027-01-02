@@ -68,7 +68,7 @@ test("buildPointerHelper uses Xcode's toolchain even when PATH shims and SWIFT_E
   const bundle = join(dir, "OpenMausBot Pointer.app");
   const marker = join(dir, "fake-tool-ran");
   mkdirSync(bin);
-  for (const name of ["swift", "swiftc", "lipo", "codesign"]) {
+  for (const name of ["swift", "swiftc", "codesign"]) {
     const fake = join(bin, name);
     writeFileSync(fake, `#!/bin/sh\ntouch "${marker}"\necho "fake ${name}" >&2\nexit 1\n`);
     chmodSync(fake, 0o755);

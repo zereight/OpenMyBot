@@ -11,7 +11,6 @@ const projectDir = path.dirname(electronDir);
 const packageDir = path.join(projectDir, "native", "pointer");
 
 const XCRUN = "/usr/bin/xcrun";
-const LIPO = "/usr/bin/lipo";
 const CODESIGN = "/usr/bin/codesign";
 
 export const pointerHelperBundle = path.join(electronDir, "resources", "OpenMausBot Pointer.app");
@@ -40,7 +39,7 @@ export function pointerHelperStale(bundle = pointerHelperBundle) {
 
 export function buildPointerHelper({ development = false, bundle = pointerHelperBundle, scratchPath } = {}) {
   const binary = path.join(bundle, "Contents", "MacOS", "pointer-helper");
-  const arches = development ? [] : ["--arch", "arm64", "--arch", "x86_64"];
+  const arches = development ? [] : ["--arch", "arm64"];
   const scratchArgs = scratchPath ? ["--scratch-path", scratchPath] : [];
   const args = ["build", "--package-path", packageDir, ...scratchArgs, "-c", development ? "debug" : "release", ...arches, "--product", "pointer-helper"];
   const env = toolEnv();
@@ -51,10 +50,6 @@ export function buildPointerHelper({ development = false, bundle = pointerHelper
   try {
     copyFileSync(path.join(packageDir, "Info.plist"), path.join(bundle, "Contents", "Info.plist"));
     copyFileSync(path.join(built, "pointer-helper"), binary);
-    if (!development) {
-      const archs = execFileSync(LIPO, ["-archs", binary], { timeout: 60_000, env }).toString();
-      if (!archs.includes("arm64") || !archs.includes("x86_64")) throw new Error(`pointer helper is not universal: ${archs.trim()}`);
-    }
     execFileSync(CODESIGN, ["--force", "--sign", "-", "--options", "runtime", bundle], { stdio: "inherit", timeout: 30_000, env });
   } catch (error) {
     rmSync(binary, { force: true });

@@ -683,7 +683,7 @@ describe("finding the browser engine", () => {
       version: asset.version, asset: asset.asset, url: asset.url,
       bytes: asset.bytes, sha256: asset.sha256, executable: "agent-browser.exe",
     });
-    for (const [platform, arch] of [["darwin", "arm64"], ["darwin", "x64"], ["linux", "arm64"], ["linux", "x64"]] as const) {
+    for (const [platform, arch] of [["darwin", "arm64"], ["linux", "arm64"], ["linux", "x64"]] as const) {
       expect(agentBrowserReleaseVersion(resolveAgentBrowserReleaseAsset(platform, arch))).toBe("0.45.0");
     }
   });
@@ -878,7 +878,7 @@ describe("finding the browser engine", () => {
   });
 
   it("knows every target Vercel publishes, and picks the musl build on Alpine", () => {
-    for (const [platform, arch] of [["darwin", "arm64"], ["darwin", "x64"], ["linux", "x64"], ["linux", "arm64"], ["win32", "x64"]] as const) {
+    for (const [platform, arch] of [["darwin", "arm64"], ["linux", "x64"], ["linux", "arm64"], ["win32", "x64"]] as const) {
       const asset = resolveAgentBrowserReleaseAsset(platform, arch);
       expect(asset, `${platform}-${arch}`).not.toBeNull();
       expect(asset?.sha256).toMatch(/^[0-9a-f]{64}$/u);

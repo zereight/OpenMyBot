@@ -34,7 +34,7 @@ function knownDirs(home: string = homedir()): string[] {
     join(home, ".claude", "local"), // claude "local install"
     ...(sealedFixture() ? [] : [
       "/opt/homebrew/bin", // brew, Apple silicon
-      "/usr/local/bin", // brew Intel / classic installs
+      "/usr/local/bin",
     ]),
     join(home, ".volta", "bin"),
     join(home, ".bun", "bin"),
