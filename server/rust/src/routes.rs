@@ -43,6 +43,7 @@ use crate::new_bot;
 use crate::notifications;
 use crate::pages::Pages;
 use crate::pi_app;
+use crate::put_back::Folders;
 use crate::reactions;
 use crate::reply::{self, Reply};
 use crate::roster::{Bot, ModelPick, Roster, Selection, ThreadEdit, UNTITLED};
@@ -98,6 +99,7 @@ pub struct Server {
     pub backups: Backups,
     pub preflight: crate::preflight::Preflight,
     pub checks: Checks,
+    pub folders: Folders,
     pub voice: Voice,
     pub media: Links,
     pub memory: Memory,
@@ -515,6 +517,7 @@ impl Server {
             | Change::Progress
             | Change::Explain
             | Change::TellReply
+            | Change::PutBack(_)
             | Change::ContinueAfterLimit
             | Change::ReadOut
             | Change::Way(_)
@@ -530,6 +533,7 @@ impl Server {
             Change::Progress => return self.progress(body),
             Change::Explain => return self.explain_change(body),
             Change::TellReply => return self.explain_reply(body),
+            Change::PutBack(thread) => return self.put_back(thread, body),
             Change::ReadOut => return self.read_out(body),
             Change::Way(bot) => return self.draw_way(bot, body),
             Change::SuggestReply => return self.suggest_reply(body),
@@ -650,6 +654,7 @@ impl Server {
             | Change::Progress
             | Change::Explain
             | Change::TellReply
+            | Change::PutBack(_)
             | Change::ReadOut
             | Change::Way(_)
             | Change::SuggestReply
@@ -1963,6 +1968,7 @@ enum Change {
     Progress,
     Explain,
     TellReply,
+    PutBack(String),
     ReadOut,
     Way(String),
     SuggestReply,
@@ -2019,6 +2025,7 @@ impl Change {
             ("POST", ["side-question", "progress"]) => return Some(Self::Progress),
             ("POST", ["explain-change"]) => return Some(Self::Explain),
             ("POST", ["explain-reply"]) => return Some(Self::TellReply),
+            ("POST", ["threads", thread, "put-back"]) => return word(thread).map(Self::PutBack),
             ("POST", ["read-out"]) => return Some(Self::ReadOut),
             ("POST", ["bots", bot, "way-of-working"]) => return word(bot).map(Self::Way),
             ("DELETE", ["side-question", id]) => return word(id).map(Self::DropSide),

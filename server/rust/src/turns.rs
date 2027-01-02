@@ -1472,6 +1472,10 @@ impl Server {
         let mut heard = Heard::default();
         let mut session = None;
         let launch = &turn.plan.launch;
+        if launch.own_folder {
+            let _ = engine::private_dir(&launch.cwd);
+        }
+        let watched = self.watch_folder(&turn.bot, &turn.thread, &launch.cwd);
         let target = preflight::loopback_target(launch.agent_dir.as_deref(), &launch.provider);
         let target_label = target.as_ref().map(|(host, port)| format!("{host}:{port}"));
         let delay = preflight::retry_delay();
@@ -1516,6 +1520,7 @@ impl Server {
             outcome = self.ask(&turn, &mut heard, &mut session);
             self.memory.turn_ends(&self.data, &turn.bot, &turn.thread);
         }
+        let watched = watched.and_then(|watched| watched.turn_ended(&turn.thread, &turn.id));
         let (stopped, rule) = {
             let mut state = self.turns.state();
             let running = state.running.get_mut(&turn.thread);
@@ -1645,6 +1650,9 @@ impl Server {
                 "omb-server: {} does not wait for its usage limit: {error}",
                 turn.thread
             );
+        }
+        if let Some(watched) = watched {
+            watched.finish();
         }
         self.report_automations();
         self.drain();
