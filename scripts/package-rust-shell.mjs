@@ -7,7 +7,7 @@ import { parseArgs } from "node:util";
 import { parse } from "yaml";
 import { talkPanelHtml } from "../electron/talk-panel.mjs";
 
-const HELP = `Usage: node scripts/package-rust-shell.mjs [--identity <name>] [--out <folder>] [--dry-run]
+const HELP = `Usage: node scripts/package-rust-shell.mjs [--identity <name>] [--out <folder>] [--allow-intel] [--dry-run]
 
 Assembles "OpenMyBot Rust.app" in release/rust-shell: the Rust shell as the app's program, with the Rust server, the
 built UI, Pi's extension and what drives the bots' browsers. It packages what is built and builds nothing ('pnpm package'
@@ -17,13 +17,14 @@ does both). The app needs pi installed. Apple silicon Macs only.
                      one every time macOS keeps what you allowed the app. Default: ad-hoc signing, as "OpenMyBot
                      Rust Test" with an identifier of its own, so it cannot undo what you allowed the signed app.
   --out <folder>     Where to put the app instead, within the checkout: an app that is there is replaced.
+  --allow-intel      Package on an Intel Mac too. CI checks the packaging there; the app itself is not supported.
   --dry-run          Print what would be copied and change nothing.
   --help, -h         Show this help.
 
 Prints one JSON object.`;
 
 const { values } = parseArgs({ options: {
-  identity: { type: "string", default: "-" }, out: { type: "string", default: join("release", "rust-shell") }, "dry-run": { type: "boolean", default: false },
+  identity: { type: "string", default: "-" }, out: { type: "string", default: join("release", "rust-shell") }, "allow-intel": { type: "boolean", default: false }, "dry-run": { type: "boolean", default: false },
   help: { type: "boolean", short: "h", default: false },
 } });
 if (values.help) {
@@ -34,7 +35,7 @@ const fail = (error) => {
   console.error(JSON.stringify({ error }, null, 2));
   process.exit(1);
 };
-if (process.platform !== "darwin" || process.arch !== "arm64") fail("The Rust shell runs on Apple silicon Macs only.");
+if (process.platform !== "darwin" || (process.arch !== "arm64" && !values["allow-intel"])) fail("The Rust shell runs on Apple silicon Macs only.");
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const builder = parse(readFileSync(join(repo, "electron-builder.yml"), "utf8"));
