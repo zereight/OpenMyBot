@@ -39,7 +39,7 @@ const PERSON: [&str; 18] = [
     "channelMode",
     "automated",
 ];
-const ANSWER: [&str; 28] = [
+const ANSWER: [&str; 30] = [
     "replyToId",
     "automation",
     "serverCard",
@@ -57,6 +57,8 @@ const ANSWER: [&str; 28] = [
     "turnTerminal",
     "turnCompletedAt",
     "turnSucceeded",
+    "ranOn",
+    "modelSwitch",
     "sentInTurn",
     "attachments",
     "textCode",

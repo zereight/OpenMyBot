@@ -444,6 +444,9 @@ export type CardAnswerer = (
 /** Opens every compaction summary written without a model (recent excerpts only); the chat labels stored records by it. */
 export const EXCERPT_SUMMARY_HEADER = "Historical excerpts in chronological order; newer corrections override older requests. These excerpts may omit earlier details.";
 
+/** An engine and one of its models. */
+export interface RanOn { instanceId: string; model: string }
+
 /** One transcript line, serialized as stored. */
 export interface WireMessage extends ServerTextLine, HelperIntroField, SetupCardFields, WaitLineField, CheckBackLineField, HandoffStatusField, BugReportField, EmailDraftField, DraftBlockField {
   roomRequest?: { id: string; phase: "request" | "result" };
@@ -571,6 +574,10 @@ export interface WireMessage extends ServerTextLine, HelperIntroField, SetupCard
    * with how sure it was. Absent on every other message; clients that do
    * not know it ignore it. */
   routedBy?: { provider: "jev" | "workersai" | "openrouter" | "custom" | "gemini"; probability: number };
+  /** On a bot's finished answer in its own conversation: what it ran on. */
+  ranOn?: RanOn;
+  /** On an answer another model gave than the one before it on its branch. */
+  modelSwitch?: { from: RanOn; to: RanOn };
   /** On a conversational bot's user line: the picker label of the quick model its reply ran on. */
   quickModel?: string;
   /** On a "Sent to" hand-off row: the done_when the sender set, redacted, so the chip can show what counts as finished. */

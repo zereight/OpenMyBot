@@ -8629,6 +8629,8 @@
   "sideChat.step.now": "진행 중",
   "sideChat.step.waits": "답 필요",
   "sideChat.step.next": "예정",
+  "chat.modelSwitch": "모델 바뀜",
+  "chat.modelSwitchAria": "모델이 {from}에서 {to}(으)로 바뀜",
   "changedFiles.title": "바뀐 파일",
   "changedFiles.close": "바뀐 파일 닫기",
   "changedFiles.refresh": "다시 읽기",

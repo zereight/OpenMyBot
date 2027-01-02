@@ -241,6 +241,10 @@ element's job and never a pixel value:
   person sends it. In a bot's thread opened beside another chat, `/btw` is a
   drawer over the composer instead, without Progress; on a phone-width window
   it is not offered.
+- **A model change leaves one line.** Where a finished answer ran on another
+  model than the answer before it, one thin line above the person's message
+  names both. Picking a model alone leaves none, and neither does an answer
+  below the notice that a backup took over, which names both already.
 - **Changed files sits where the side chat does.** Changed files in the chat's
   ⋯ takes that side, one panel at a time. It lists each Git checkout in the
   chat's folder and each worktree its tool calls name, with what it holds that

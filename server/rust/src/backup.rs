@@ -145,19 +145,19 @@ impl Server {
         Some(selection)
     }
 
-    /// The line that tells the conversation, once for each time its model is held.
+    /// The line that tells the conversation, once for each time its model is held. Whether it was told now.
     pub(crate) fn tell_backup(
         &self,
         thread: &str,
         switch: &Switch,
-    ) -> Result<(), crate::messages::Error> {
+    ) -> Result<bool, crate::messages::Error> {
         let first = self
             .backups
             .held()
             .get_mut(&switch.from)
             .is_some_and(|hold| hold.told.insert((thread.to_owned(), switch.to.clone())));
         if !first {
-            return Ok(());
+            return Ok(false);
         }
         let name = |(instance, model): &Model| pi_app::model_label(&self.data, instance, model);
         let (from, to) = (name(&switch.from), name(&switch.to));
@@ -175,7 +175,7 @@ impl Server {
                 "nameParams": { "from": from, "to": to },
             }),
         );
-        self.tell_line(thread, message, None).map(drop)
+        self.tell_line(thread, message, None).map(|_| true)
     }
 
     /// Starts a turn its model refused again on the backup, unless the conversation went on. Called with no lock held.
