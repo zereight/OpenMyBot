@@ -28,7 +28,6 @@ export interface ChromeForTestingRelease {
 
 const PLATFORMS: Record<string, string> = {
   "darwin-arm64": "mac-arm64",
-  "darwin-x64": "mac-x64",
   "win32-x64": "win64",
   "linux-x64": "linux64",
   "linux-arm64": "linux-arm64",
@@ -43,7 +42,6 @@ const PINS: Record<string, Omit<ChromeForTestingPin, "version">> = {
 
 const EXECUTABLES: Record<string, string> = {
   "mac-arm64": "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
-  "mac-x64": "chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
   win64: "chrome-win64/chrome.exe",
   linux64: "chrome-linux64/chrome",
   "linux-arm64": "chrome-linux-arm64/chrome",
